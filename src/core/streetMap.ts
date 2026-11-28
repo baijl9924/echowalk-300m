@@ -1,0 +1,405 @@
+import { ALL_BARRIER_IDS, BarrierId } from './accessibilityFacts';
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export interface TactileSegment {
+  id: string;
+  kind: 'line' | 'dot';
+  orientation: 'horizontal' | 'vertical';
+  rect: Rect;
+}
+
+export interface BlockingObstacle {
+  id: string;
+  barrierId?: BarrierId;
+  kind: 'wall' | 'curb' | 'bikes' | 'pole' | 'fence' | 'ebike' | 'cafe';
+  label: string;
+  rect: Rect;
+}
+
+export type SurfaceType = 'tactile-line' | 'tactile-dot' | 'crosswalk' | 'asphalt';
+
+export type RemodelState = Record<BarrierId, boolean>;
+
+/**
+ * 1600 x 640 world units representing a 300-meter city street from Home Gate to 24h Pharmacy.
+ * Straight distance from START_POS.x (90) to GOAL_POS.x (1510) = 1420 world units = 300.0 meters.
+ */
+export const WORLD_CONFIG = {
+  WIDTH: 1600,
+  HEIGHT: 640,
+  SIDEWALK_TOP: 112,
+  SIDEWALK_BOTTOM: 432,
+  MAIN_ROAD_TOP: 432,
+  MAIN_ROAD_BOTTOM: 596,
+  CROSSWALK_X: 836,
+  CROSSWALK_W: 124,
+  START_POS: { x: 90, y: 274 } as Point,
+  GOAL_POS: { x: 1510, y: 274 } as Point,
+  GOAL_RADIUS: 42,
+  PLAYER_RADIUS: 14,
+  PIXELS_PER_METER: 1420 / 300, // 4.7333... px per real meter
+} as const;
+
+/** Exact center coordinates for clickable barrier remodel pins on the revealed panoramic map */
+export const BARRIER_PIN_POSITIONS: Record<BarrierId, Point> = {
+  'bike-cluster-1': { x: 318, y: 270 },
+  'dead-end-pole': { x: 525, y: 274 },
+  'construction-fence': { x: 696, y: 244 },
+  'silent-crosswalk': { x: 898, y: 274 },
+  'ebike-block': { x: 1084, y: 274 },
+  'broken-tactile': { x: 1242, y: 248 },
+  'bike-cluster-2': { x: 1396, y: 274 },
+};
+
+export function createInitialRemodelState(): RemodelState {
+  return {
+    'bike-cluster-1': false,
+    'dead-end-pole': false,
+    'construction-fence': false,
+    'silent-crosswalk': false,
+    'ebike-block': false,
+    'broken-tactile': false,
+    'bike-cluster-2': false,
+  };
+}
+
+export function createAllFixedRemodelState(): RemodelState {
+  return {
+    'bike-cluster-1': true,
+    'dead-end-pole': true,
+    'construction-fence': true,
+    'silent-crosswalk': true,
+    'ebike-block': true,
+    'broken-tactile': true,
+    'bike-cluster-2': true,
+  };
+}
+
+export function countFixedBarriers(remodel: RemodelState): number {
+  let count = 0;
+  for (const id of ALL_BARRIER_IDS) {
+    if (remodel[id]) count += 1;
+  }
+  return count;
+}
+
+/**
+ * Compute street accessibility connectivity score (0..100).
+ * Real-world unfixed street starts at 26% (many broken/blocked segments);
+ * fixing all 7 barriers raises connectivity smoothly to 100%.
+ */
+export function computeAccessibilityConnectivity(remodel: RemodelState): number {
+  const fixed = countFixedBarriers(remodel);
+  return Math.round(26 + (fixed / ALL_BARRIER_IDS.length) * 74);
+}
+
+/**
+ * Static & dynamic solid blocking rectangles in the street world.
+ * Every unfixed barrier leaves a passable (but frustrating) detour corridor so
+ * players are never soft-locked.
+ */
+export function getActiveBlockingObstacles(remodel: RemodelState): BlockingObstacle[] {
+  const obstacles: BlockingObstacle[] = [
+    // Upper building shopfronts (split cleanly by the vertical side-street intersection)
+    {
+      id: 'wall-north-west',
+      kind: 'wall',
+      label: '沿街商铺墙面',
+      rect: { x: 0, y: 0, w: WORLD_CONFIG.CROSSWALK_X, h: WORLD_CONFIG.SIDEWALK_TOP },
+    },
+    {
+      id: 'wall-north-east',
+      kind: 'wall',
+      label: '沿街商铺与药店墙面',
+      rect: {
+        x: WORLD_CONFIG.CROSSWALK_X + WORLD_CONFIG.CROSSWALK_W,
+        y: 0,
+        w: WORLD_CONFIG.WIDTH - (WORLD_CONFIG.CROSSWALK_X + WORLD_CONFIG.CROSSWALK_W),
+        h: WORLD_CONFIG.SIDEWALK_TOP,
+      },
+    },
+    // Upper intersection curb guard so players stay on the sidewalk corridor
+    {
+      id: 'crosswalk-north-guard',
+      kind: 'curb',
+      label: '路口北侧机动车道边界',
+      rect: { x: WORLD_CONFIG.CROSSWALK_X, y: 0, w: WORLD_CONFIG.CROSSWALK_W, h: WORLD_CONFIG.SIDEWALK_TOP },
+    },
+    // Lower main-road curb guard (prevents stepping blindly into horizontal 4-lane road)
+    {
+      id: 'curb-south',
+      kind: 'curb',
+      label: '人行道南侧马路牙子',
+      rect: {
+        x: 0,
+        y: WORLD_CONFIG.SIDEWALK_BOTTOM,
+        w: WORLD_CONFIG.WIDTH,
+        h: WORLD_CONFIG.HEIGHT - WORLD_CONFIG.SIDEWALK_BOTTOM,
+      },
+    },
+    // Left & right world boundaries
+    {
+      id: 'wall-west',
+      kind: 'wall',
+      label: '小区大门西侧墙',
+      rect: { x: 0, y: 0, w: 32, h: WORLD_CONFIG.HEIGHT },
+    },
+    {
+      id: 'wall-east',
+      kind: 'wall',
+      label: '24小时药店东侧边界',
+      rect: { x: WORLD_CONFIG.WIDTH - 32, y: 0, w: 32, h: WORLD_CONFIG.HEIGHT },
+    },
+  ];
+
+  // Barrier 1: Shared bikes blocking the tactile line at x=286..350
+  if (!remodel['bike-cluster-1']) {
+    obstacles.push({
+      id: 'obs-bike-cluster-1',
+      barrierId: 'bike-cluster-1',
+      kind: 'bikes',
+      label: '违停共享单车群',
+      rect: { x: 286, y: 214, w: 64, h: 116 },
+    });
+  }
+
+  // Barrier 2: Concrete utility pole right on the unfixed tactile line.
+  // Even after remodel, the pole physically remains in place — what changes is that
+  // the tactile paving properly detours around it with warning dot tiles (per GB 50763)!
+  obstacles.push({
+    id: 'obs-dead-end-pole',
+    barrierId: remodel['dead-end-pole'] ? undefined : 'dead-end-pole',
+    kind: 'pole',
+    label: remodel['dead-end-pole'] ? '已做盲道绕行的电线杆' : '断头盲道直撞电线杆',
+    rect: { x: 508, y: 252, w: 34, h: 48 },
+  });
+
+  // Barrier 3: Unmarked construction fence blocking upper & center sidewalk (forces deep south detour)
+  if (!remodel['construction-fence']) {
+    obstacles.push({
+      id: 'obs-construction-fence',
+      barrierId: 'construction-fence',
+      kind: 'fence',
+      label: '占道施工围挡',
+      rect: { x: 660, y: 152, w: 74, h: 178 },
+    });
+  }
+
+  // Barrier 5: Delivery e-bikes parked across crosswalk exit
+  if (!remodel['ebike-block']) {
+    obstacles.push({
+      id: 'obs-ebike-block',
+      barrierId: 'ebike-block',
+      kind: 'ebike',
+      label: '占道外卖电动车',
+      rect: { x: 1052, y: 222, w: 64, h: 104 },
+    });
+  }
+
+  // Barrier 6: Cafe outdoor seating barrier invading the broken tactile stretch
+  if (!remodel['broken-tactile']) {
+    obstacles.push({
+      id: 'obs-broken-tactile-cafe',
+      barrierId: 'broken-tactile',
+      kind: 'cafe',
+      label: '商铺外摆围栏（盲道断裂段）',
+      rect: { x: 1192, y: 174, w: 102, h: 136 },
+    });
+  }
+
+  // Barrier 7: Last row of bikes 20m before pharmacy door
+  if (!remodel['bike-cluster-2']) {
+    obstacles.push({
+      id: 'obs-bike-cluster-2',
+      barrierId: 'bike-cluster-2',
+      kind: 'bikes',
+      label: '药店门口违停单车',
+      rect: { x: 1368, y: 218, w: 56, h: 112 },
+    });
+  }
+
+  return obstacles;
+}
+
+/**
+ * Active GB 50763 tactile paving segments along the 300m street.
+ * Shows both real-world broken design (running into pole, missing segment) and
+ * compliant rerouted tactile paving once remodeled.
+ */
+export function getActiveTactileSegments(remodel: RemodelState): TactileSegment[] {
+  const y = 262;
+  const h = 24;
+  const segs: TactileSegment[] = [
+    // Start warning dot pad outside home gate
+    {
+      id: 'tactile-start-dot',
+      kind: 'dot',
+      orientation: 'horizontal',
+      rect: { x: 76, y: y - 4, w: 32, h: h + 8 },
+    },
+    // Home -> Pole approach
+    {
+      id: 'tactile-seg-1',
+      kind: 'line',
+      orientation: 'horizontal',
+      rect: { x: 108, y, w: 344, h },
+    },
+  ];
+
+  if (remodel['dead-end-pole']) {
+    // Compliant GB 50763 detour cleanly routing south around the utility pole with dot warning corners!
+    segs.push(
+      {
+        id: 'tactile-pole-dot-1',
+        kind: 'dot',
+        orientation: 'horizontal',
+        rect: { x: 452, y, w: 28, h },
+      },
+      {
+        id: 'tactile-pole-v-down',
+        kind: 'line',
+        orientation: 'vertical',
+        rect: { x: 454, y: y + h, w: 24, h: 66 },
+      },
+      {
+        id: 'tactile-pole-dot-2',
+        kind: 'dot',
+        orientation: 'horizontal',
+        rect: { x: 452, y: y + h + 66, w: 28, h },
+      },
+      {
+        id: 'tactile-pole-bypass',
+        kind: 'line',
+        orientation: 'horizontal',
+        rect: { x: 480, y: y + h + 66, w: 94, h },
+      },
+      {
+        id: 'tactile-pole-dot-3',
+        kind: 'dot',
+        orientation: 'horizontal',
+        rect: { x: 574, y: y + h + 66, w: 28, h },
+      },
+      {
+        id: 'tactile-pole-v-up',
+        kind: 'line',
+        orientation: 'vertical',
+        rect: { x: 576, y: y + h, w: 24, h: 66 },
+      },
+      {
+        id: 'tactile-pole-dot-4',
+        kind: 'dot',
+        orientation: 'horizontal',
+        rect: { x: 574, y, w: 28, h },
+      },
+    );
+  } else {
+    // Infamous dead-end tactile paving running straight into the concrete utility pole!
+    segs.push({
+      id: 'tactile-dead-end-into-pole',
+      kind: 'line',
+      orientation: 'horizontal',
+      rect: { x: 452, y, w: 56, h },
+    });
+  }
+
+  // Post-pole -> Crosswalk west edge
+  segs.push(
+    {
+      id: 'tactile-seg-2',
+      kind: 'line',
+      orientation: 'horizontal',
+      rect: { x: 602, y, w: 204, h },
+    },
+    // West crosswalk warning dot strip
+    {
+      id: 'tactile-cross-west-dot',
+      kind: 'dot',
+      orientation: 'vertical',
+      rect: { x: 806, y: y - 10, w: 26, h: h + 20 },
+    },
+    // East crosswalk warning dot strip
+    {
+      id: 'tactile-cross-east-dot',
+      kind: 'dot',
+      orientation: 'vertical',
+      rect: { x: 964, y: y - 10, w: 26, h: h + 20 },
+    },
+    // Crosswalk east -> Start of broken section
+    {
+      id: 'tactile-seg-3',
+      kind: 'line',
+      orientation: 'horizontal',
+      rect: { x: 990, y, w: 186, h },
+    },
+  );
+
+  // Missing tactile stretch (only present once remodeled!)
+  if (remodel['broken-tactile']) {
+    segs.push({
+      id: 'tactile-seg-restored',
+      kind: 'line',
+      orientation: 'horizontal',
+      rect: { x: 1176, y, w: 144, h },
+    });
+  }
+
+  // Final approach -> 24h Pharmacy warning pad
+  segs.push(
+    {
+      id: 'tactile-seg-4',
+      kind: 'line',
+      orientation: 'horizontal',
+      rect: { x: 1320, y, w: 162, h },
+    },
+    {
+      id: 'tactile-goal-dot',
+      kind: 'dot',
+      orientation: 'horizontal',
+      rect: { x: 1482, y: y - 8, w: 36, h: h + 16 },
+    },
+  );
+
+  return segs;
+}
+
+export function pointInRect(x: number, y: number, r: Rect, pad = 0): boolean {
+  return x >= r.x - pad && x <= r.x + r.w + pad && y >= r.y - pad && y <= r.y + r.h + pad;
+}
+
+export function getSurfaceAt(x: number, y: number, remodel: RemodelState): SurfaceType {
+  if (
+    x >= WORLD_CONFIG.CROSSWALK_X &&
+    x <= WORLD_CONFIG.CROSSWALK_X + WORLD_CONFIG.CROSSWALK_W
+  ) {
+    return 'crosswalk';
+  }
+
+  const segs = getActiveTactileSegments(remodel);
+  // Check warning dots first so intersections take priority over lines
+  for (const s of segs) {
+    if (s.kind === 'dot' && pointInRect(x, y, s.rect, 6)) {
+      return 'tactile-dot';
+    }
+  }
+  for (const s of segs) {
+    if (s.kind === 'line' && pointInRect(x, y, s.rect, 6)) {
+      return 'tactile-line';
+    }
+  }
+  return 'asphalt';
+}
+
+export function pxToMeters(px: number): number {
+  return Math.round((px / WORLD_CONFIG.PIXELS_PER_METER) * 10) / 10;
+}

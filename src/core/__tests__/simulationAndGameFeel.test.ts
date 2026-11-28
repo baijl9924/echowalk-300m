@@ -1,0 +1,231 @@
+import { describe, expect, it } from 'vitest';
+import {
+  addTrauma,
+  createSimulationState,
+  SimInput,
+  stepSimulation,
+  triggerHitStop,
+} from '../simulation';
+import {
+  createAllFixedRemodelState,
+  createInitialRemodelState,
+  WORLD_CONFIG,
+} from '../streetMap';
+
+const IDLE_INPUT: SimInput = {
+  moveX: 0,
+  moveY: 0,
+  walkTarget: null,
+  triggerSonar: false,
+  shakeStrength: 1,
+};
+
+describe('simulation.ts physics, collisions, crosswalks & game-feel invariants', () => {
+  it('initializes at start position with an opening sonar wave and echo points', () => {
+    const state = createSimulationState();
+    expect(state.player.x).toBe(WORLD_CONFIG.START_POS.x);
+    expect(state.player.y).toBe(WORLD_CONFIG.START_POS.y);
+    expect(state.waves.length).toBeGreaterThanOrEqual(1);
+    expect(state.echoes.length).toBeGreaterThan(10);
+    expect(state.arrived).toBe(false);
+  });
+
+  it('moves player east smoothly on keyboard input and records real walked distance & trail', () => {
+    let state = createSimulationState();
+    for (let i = 0; i < 30; i += 1) {
+      state = stepSimulation(state, { ...IDLE_INPUT, moveX: 1 }, 1 / 60).state;
+    }
+    expect(state.player.x).toBeGreaterThan(WORLD_CONFIG.START_POS.x + 45);
+    expect(state.metrics.totalWalkedPx).toBeGreaterThan(45);
+    expect(state.metrics.trail.length).toBeGreaterThan(3);
+  });
+
+  it('supports click/tap-to-walk target navigation without keyboard input', () => {
+    let state = createSimulationState();
+    for (let i = 0; i < 40; i += 1) {
+      state = stepSimulation(
+        state,
+        { ...IDLE_INPUT, walkTarget: { x: 240, y: 274 } },
+        1 / 60,
+      ).state;
+    }
+    expect(state.player.x).toBeGreaterThan(150);
+  });
+
+  it('emits manual sonar event, increments sonarTaps, and spawns expanding wave + particles', () => {
+    const s0 = createSimulationState();
+    const { state, events } = stepSimulation(s0, { ...IDLE_INPUT, triggerSonar: true }, 1 / 60);
+    expect(state.metrics.sonarTaps).toBe(1);
+    expect(events.some((e) => e.type === 'sonar' && e.manual)).toBe(true);
+    expect(state.juice.particles.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('collides with bike-cluster-1 when walking straight along unfixed tactile paving', () => {
+    let state = createSimulationState(createInitialRemodelState(), false);
+    let bumpedBike = false;
+    for (let i = 0; i < 180; i += 1) {
+      const res = stepSimulation(state, { ...IDLE_INPUT, moveX: 1 }, 1 / 60);
+      state = res.state;
+      if (res.events.some((e) => e.type === 'bump' && e.barrierId === 'bike-cluster-1')) {
+        bumpedBike = true;
+        break;
+      }
+    }
+    expect(bumpedBike).toBe(true);
+    expect(state.metrics.bumps.length).toBeGreaterThanOrEqual(1);
+    expect(state.metrics.uniqueBarrierIdsHit).toContain('bike-cluster-1');
+    expect(state.juice.trauma).toBeGreaterThan(0.3);
+    expect(state.juice.hitStopRemaining).toBeGreaterThan(0.03);
+    expect(state.activeWhisper).toContain('共享单车');
+  });
+
+  it('game-feel check: overlapping hit-stops recover cleanly and trauma decays to exact 0', () => {
+    let state = createSimulationState();
+    // Fire first impact
+    addTrauma(state.juice, 0.45);
+    triggerHitStop(state.juice, 0.06);
+    // Advance 30ms real time, then fire second overlapping impact (per game-feel verification step 7!)
+    state = stepSimulation(state, IDLE_INPUT, 0.03).state;
+    expect(state.juice.hitStopRemaining).toBeGreaterThan(0);
+    addTrauma(state.juice, 0.45);
+    triggerHitStop(state.juice, 0.09);
+
+    // Advance 120ms real time -> hit-stop must be fully over
+    for (let i = 0; i < 4; i += 1) {
+      state = stepSimulation(state, IDLE_INPUT, 0.03).state;
+    }
+    expect(state.juice.hitStopRemaining).toBe(0);
+
+    // Advance 1.2s real time -> trauma must reach exact 0 and shake offset exact (0, 0)
+    for (let i = 0; i < 40; i += 1) {
+      state = stepSimulation(state, IDLE_INPUT, 0.03).state;
+    }
+    expect(state.juice.trauma).toBe(0);
+    expect(state.juice.shakeOffsetX).toBe(0);
+    expect(state.juice.shakeOffsetY).toBe(0);
+  });
+
+  it('respects shakeStrength = 0 accessibility setting (zero camera offset even under trauma)', () => {
+    let state = createSimulationState();
+    addTrauma(state.juice, 0.8);
+    state = stepSimulation(state, { ...IDLE_INPUT, shakeStrength: 0 }, 1 / 60).state;
+    expect(state.juice.shakeOffsetX).toBe(0);
+    expect(state.juice.shakeOffsetY).toBe(0);
+  });
+
+  it('never clips player outside sidewalk vertical bounds or world walls', () => {
+    let state = createSimulationState();
+    for (let i = 0; i < 120; i += 1) {
+      state = stepSimulation(state, { ...IDLE_INPUT, moveY: -1 }, 1 / 60).state;
+    }
+    expect(state.player.y).toBeGreaterThanOrEqual(
+      WORLD_CONFIG.SIDEWALK_TOP + WORLD_CONFIG.PLAYER_RADIUS - 0.1,
+    );
+
+    for (let i = 0; i < 240; i += 1) {
+      state = stepSimulation(state, { ...IDLE_INPUT, moveY: 1 }, 1 / 60).state;
+    }
+    expect(state.player.y).toBeLessThanOrEqual(
+      WORLD_CONFIG.SIDEWALK_BOTTOM - WORLD_CONFIG.PLAYER_RADIUS + 0.1,
+    );
+  });
+
+  it('emits audible crosswalk-chirp events ONLY when silent-crosswalk is fixed and light is green', () => {
+    const unfixed = createSimulationState(createInitialRemodelState(), false);
+    unfixed.player.x = 800;
+    unfixed.trafficLight.phase = 'green';
+    unfixed.trafficLight.timerSec = 5.0;
+    unfixed.trafficLight.chirpCooldown = 0;
+    const resUnfixed = stepSimulation(unfixed, IDLE_INPUT, 1 / 60);
+    expect(resUnfixed.events.some((e) => e.type === 'crosswalk-chirp')).toBe(false);
+
+    const fixed = createSimulationState(createAllFixedRemodelState(), true);
+    fixed.player.x = 800;
+    fixed.trafficLight.phase = 'green';
+    fixed.trafficLight.timerSec = 5.0;
+    fixed.trafficLight.chirpCooldown = 0;
+    const resFixed = stepSimulation(fixed, IDLE_INPUT, 1 / 60);
+    expect(resFixed.events.some((e) => e.type === 'crosswalk-chirp')).toBe(true);
+  });
+
+  it('cycles traffic light cleanly from red -> green -> red over time', () => {
+    let state = createSimulationState();
+    expect(state.trafficLight.phase).toBe('red');
+    for (let i = 0; i < 180; i += 1) {
+      state = stepSimulation(state, IDLE_INPUT, 1 / 30).state; // 6s
+    }
+    expect(state.trafficLight.phase).toBe('green');
+    for (let i = 0; i < 240; i += 1) {
+      state = stepSimulation(state, IDLE_INPUT, 1 / 30).state; // +8s
+    }
+    expect(state.trafficLight.phase).toBe('red');
+  });
+
+  it('triggers crosswalk near-miss and safely pulls player back to west curb when hit by vertical car', () => {
+    const state = createSimulationState();
+    state.player.x = WORLD_CONFIG.CROSSWALK_X + 50;
+    state.player.y = 274;
+    state.cars = [
+      {
+        id: 99,
+        axis: 'vertical',
+        x: WORLD_CONFIG.CROSSWALK_X + 34,
+        y: 250,
+        vx: 0,
+        vy: 260,
+        w: 36,
+        h: 66,
+        passedPlayer: false,
+      },
+    ];
+    const res = stepSimulation(state, IDLE_INPUT, 1 / 60);
+    expect(res.events.some((e) => e.type === 'near-miss')).toBe(true);
+    expect(res.state.metrics.crosswalkNearMisses).toBe(1);
+    expect(res.state.player.x).toBeLessThan(WORLD_CONFIG.CROSSWALK_X);
+    expect(res.state.juice.trauma).toBeGreaterThanOrEqual(0.7);
+  });
+
+  it('allows zero-bump arrival at 24h Pharmacy after remodeling all 7 barriers and following bypass around pole', () => {
+    let state = createSimulationState(createAllFixedRemodelState(), true);
+    state.trafficLight.phase = 'green';
+    state.trafficLight.timerSec = 30;
+    state.cars = [];
+
+    // Follow the compliant tactile paving: east to x=465, south around pole to y=364, east to x=588, north to y=274, east to goal!
+    const waypoints = [
+      { x: 465, y: 274 },
+      { x: 465, y: 364 },
+      { x: 588, y: 364 },
+      { x: 588, y: 274 },
+      { x: WORLD_CONFIG.GOAL_POS.x, y: WORLD_CONFIG.GOAL_POS.y },
+    ];
+    let wpIdx = 0;
+    let arrivedEvent = false;
+
+    for (let i = 0; i < 1200; i += 1) {
+      const wp = waypoints[wpIdx];
+      if (Math.hypot(state.player.x - wp.x, state.player.y - wp.y) < 16 && wpIdx < waypoints.length - 1) {
+        wpIdx += 1;
+      }
+      const res = stepSimulation(state, { ...IDLE_INPUT, walkTarget: waypoints[wpIdx] }, 1 / 60);
+      state = res.state;
+      if (res.events.some((e) => e.type === 'arrived')) {
+        arrivedEvent = true;
+        break;
+      }
+    }
+
+    expect(arrivedEvent).toBe(true);
+    expect(state.arrived).toBe(true);
+    expect(state.metrics.bumps).toHaveLength(0);
+  });
+
+  it('does not advance position or metrics once already arrived', () => {
+    const state = createSimulationState();
+    state.arrived = true;
+    const prevX = state.player.x;
+    const res = stepSimulation(state, { ...IDLE_INPUT, moveX: 1 }, 1 / 60);
+    expect(res.state.player.x).toBe(prevX);
+    expect(res.events).toHaveLength(0);
+  });
+});
