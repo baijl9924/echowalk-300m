@@ -1,0 +1,841 @@
+import * as THREE from 'three';
+import { SimulationState } from '../core/simulation';
+import {
+  getActiveBlockingObstacles,
+  getActiveTactileSegments,
+  RemodelState,
+  WORLD_CONFIG,
+} from '../core/streetMap';
+import { VISION_MODES, VisionModeId } from '../core/visionModes';
+import { OpticalVisionPass } from './opticalVisionPass';
+import {
+  createAsphaltTexture,
+  createHazardFenceTexture,
+  createShopfrontTexture,
+  createSidewalkTexture,
+  createTactileTileTextures,
+  createZebraTexture,
+} from './proceduralTextures';
+
+const PX_TO_M = 1 / WORLD_CONFIG.PIXELS_PER_METER;
+const EYE_HEIGHT_M = 1.62;
+
+function toM(px: number): number {
+  return px * PX_TO_M;
+}
+
+/**
+ * Rich PBR 3D shared bicycle (realistic yellow/blue/green frames, tires, basket, pedals, seat).
+ */
+function buildRealisticBike(frameColorHex: number): THREE.Group {
+  const bike = new THREE.Group();
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.9, metalness: 0.1 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.75 });
+  const frameMat = new THREE.MeshStandardMaterial({
+    color: frameColorHex,
+    roughness: 0.32,
+    metalness: 0.45,
+  });
+  const seatMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+
+  // Wheels + silver hubs
+  const tireGeo = new THREE.TorusGeometry(0.35, 0.048, 10, 22);
+  const hubGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.08, 10);
+  for (const wx of [-0.58, 0.58]) {
+    const tire = new THREE.Mesh(tireGeo, tireMat);
+    tire.position.set(wx, 0.36, 0);
+    const hub = new THREE.Mesh(hubGeo, rimMat);
+    hub.rotation.x = Math.PI / 2;
+    hub.position.set(wx, 0.36, 0);
+    bike.add(tire, hub);
+  }
+
+  // Frame tubes
+  const tube1 = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1.18, 8), frameMat);
+  tube1.rotation.z = Math.PI / 2;
+  tube1.position.set(0, 0.78, 0);
+
+  const tube2 = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.88, 8), frameMat);
+  tube2.rotation.z = 0.74;
+  tube2.position.set(0.16, 0.56, 0);
+
+  const seatPost = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.82, 8), frameMat);
+  seatPost.rotation.z = -0.22;
+  seatPost.position.set(-0.26, 0.68, 0);
+
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.07, 0.16), seatMat);
+  seat.position.set(-0.34, 1.07, 0);
+
+  const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.86, 8), frameMat);
+  fork.rotation.z = 0.24;
+  fork.position.set(0.49, 0.7, 0);
+
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.64, 8), rimMat);
+  handle.rotation.x = Math.PI / 2;
+  handle.position.set(0.42, 1.08, 0);
+
+  const basket = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.28, 0.44), frameMat);
+  basket.position.set(0.58, 0.94, 0);
+
+  bike.add(tube1, tube2, seatPost, seat, fork, handle, basket);
+  return bike;
+}
+
+/**
+ * Rich PBR 3D delivery e-bike with glowing yellow/blue thermal food box & reflectors.
+ */
+function buildRealisticEbike(boxColorHex: number): THREE.Group {
+  const g = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x263142, roughness: 0.45, metalness: 0.4 });
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x11141a, roughness: 0.92 });
+  const boxMat = new THREE.MeshStandardMaterial({
+    color: boxColorHex,
+    roughness: 0.4,
+    emissive: boxColorHex,
+    emissiveIntensity: 0.12,
+  });
+  const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff5d6 });
+
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.66, 0.64), bodyMat);
+  chassis.position.set(0, 0.56, 0);
+  const shield = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.72, 0.6), bodyMat);
+  shield.position.set(0.66, 1.02, 0);
+  const headlight = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 0.26), lampMat);
+  headlight.position.set(0.79, 1.08, 0);
+
+  const wheelGeo = new THREE.TorusGeometry(0.28, 0.085, 8, 16);
+  const w1 = new THREE.Mesh(wheelGeo, tireMat);
+  w1.position.set(-0.62, 0.3, 0);
+  const w2 = new THREE.Mesh(wheelGeo, tireMat);
+  w2.position.set(0.62, 0.3, 0);
+
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.58, 0.58), boxMat);
+  box.position.set(-0.52, 1.18, 0);
+
+  g.add(chassis, shield, headlight, w1, w2, box);
+  return g;
+}
+
+/**
+ * Realistic evening 3D sedan with piercing twin headlight beams & glowing red taillights!
+ * Creates intense photophobia glare in Low Vision & terrifying looming headlights at the silent crosswalk!
+ */
+function buildRealisticCar(axis: 'horizontal' | 'vertical', bodyColorHex: number): THREE.Group {
+  const car = new THREE.Group();
+  const paintMat = new THREE.MeshStandardMaterial({
+    color: bodyColorHex,
+    roughness: 0.28,
+    metalness: 0.65,
+  });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    roughness: 0.15,
+    metalness: 0.85,
+  });
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x111318, roughness: 0.9 });
+  const headMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const tailMat = new THREE.MeshBasicMaterial({ color: 0xff2b2b });
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0xfff3cc,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  const lower = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.78, 1.92), paintMat);
+  lower.position.set(0, 0.62, 0);
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.68, 1.66), glassMat);
+  cabin.position.set(-0.18, 1.32, 0);
+
+  // 4 tires
+  const wheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.24, 14);
+  for (const wx of [-1.35, 1.35]) {
+    for (const wz of [-0.94, 0.94]) {
+      const wheel = new THREE.Mesh(wheelGeo, tireMat);
+      wheel.rotation.x = Math.PI / 2;
+      wheel.position.set(wx, 0.36, wz);
+      car.add(wheel);
+    }
+  }
+
+  // Twin bright headlights (+X front) + volumetric headlight cones!
+  const beamGeo = new THREE.ConeGeometry(1.75, 10.5, 14, 1, true);
+  for (const lz of [-0.62, 0.62]) {
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.22, 0.36), headMat);
+    hl.position.set(2.22, 0.72, lz);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.2, 0.38), tailMat);
+    tl.position.set(-2.22, 0.74, lz);
+
+    const beam = new THREE.Mesh(beamGeo, beamMat);
+    beam.rotation.z = Math.PI / 2;
+    beam.position.set(7.45, 0.65, lz);
+    car.add(hl, tl, beam);
+  }
+
+  car.add(lower, cabin);
+
+  // Horizontal cars travel West (-X); vertical crosswalk cars travel South (+Z)
+  if (axis === 'horizontal') {
+    car.rotation.y = Math.PI;
+  } else {
+    car.rotation.y = -Math.PI / 2;
+  }
+  return car;
+}
+
+/**
+ * Detailed 3D White Cane held in the bottom-right foreground of the first-person camera.
+ */
+function buildRealisticWhiteCane(): THREE.Group {
+  const pivot = new THREE.Group();
+  pivot.position.set(0.36, -0.43, -0.4);
+
+  const shaftMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    roughness: 0.25,
+    metalness: 0.2,
+    emissive: 0x334155,
+    emissiveIntensity: 0.35,
+  });
+  const redBandMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    roughness: 0.3,
+    emissive: 0xef4444,
+    emissiveIntensity: 0.4,
+  });
+  const gripMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+  const rollerMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    roughness: 0.25,
+    metalness: 0.5,
+    emissive: 0xf4b83a,
+    emissiveIntensity: 0.45,
+  });
+
+  const tiltX = Math.PI / 2 - 0.42;
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.015, 1.5, 12), shaftMat);
+  shaft.rotation.x = tiltX;
+  shaft.position.set(-0.08, -0.26, -0.66);
+
+  const redBand = new THREE.Mesh(new THREE.CylinderGeometry(0.0128, 0.0132, 0.25, 12), redBandMat);
+  redBand.rotation.x = tiltX;
+  redBand.position.set(-0.1, -0.47, -1.15);
+
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.019, 0.24, 12), gripMat);
+  grip.rotation.x = tiltX;
+  grip.position.set(-0.06, -0.02, -0.08);
+
+  // Rolling marshmallow cane tip
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.032, 14, 14), rollerMat);
+  tip.position.set(-0.11, -0.57, -1.38);
+
+  pivot.add(shaft, redBand, grip, tip);
+  return pivot;
+}
+
+export class FirstPersonSonarWorld {
+  public readonly renderer: THREE.WebGLRenderer;
+  public readonly scene: THREE.Scene;
+  public readonly camera: THREE.PerspectiveCamera;
+  private readonly opticalPass: OpticalVisionPass;
+
+  private readonly dynamicGroup = new THREE.Group();
+  private readonly carMeshes = new Map<number, THREE.Group>();
+  private readonly canePivot: THREE.Group;
+  private readonly trafficRedLamp: THREE.MeshBasicMaterial;
+  private readonly trafficGreenLamp: THREE.MeshBasicMaterial;
+  private readonly audibleBeaconRing: THREE.Mesh;
+  private readonly blinkingCones: THREE.MeshBasicMaterial[] = [];
+  private readonly groundEchoRing: THREE.Mesh;
+  private readonly groundEchoMat: THREE.MeshBasicMaterial;
+  private readonly drizzleLines: THREE.LineSegments;
+  private readonly drizzleGeo: THREE.BufferGeometry;
+  private readonly drizzleMat: THREE.LineBasicMaterial;
+  private readonly drizzleOffsets: Float32Array;
+
+  private readonly tactileH: { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture };
+  private readonly tactileV: { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture };
+  private readonly tactileDot: { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture };
+  private readonly fenceTex: THREE.CanvasTexture;
+
+  private caneTapAnim = 0;
+  private canePulse = 0.65;
+  private headBobPhase = 0;
+  private currentRemodelKey = '';
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.renderer.setPixelRatio(dpr);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.12;
+
+    this.scene = new THREE.Scene();
+    // Damp, desaturated misty twilight evening sky (melancholic documentary atmosphere)
+    this.scene.background = new THREE.Color(0x0c131d);
+    this.scene.fog = new THREE.FogExp2(0x0d1520, 0.0155);
+
+    this.camera = new THREE.PerspectiveCamera(66, 16 / 9, 0.12, 230);
+    this.opticalPass = new OpticalVisionPass(
+      (canvas.clientWidth || window.innerWidth) * dpr,
+      (canvas.clientHeight || window.innerHeight) * dpr,
+    );
+
+    // Pre-generate shared procedural tactile & fence textures
+    this.tactileH = createTactileTileTextures('line-h', 1, 1);
+    this.tactileV = createTactileTileTextures('line-v', 1, 1);
+    this.tactileDot = createTactileTileTextures('dot', 1, 1);
+    this.fenceTex = createHazardFenceTexture(4);
+
+    this.trafficRedLamp = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
+    this.trafficGreenLamp = new THREE.MeshBasicMaterial({ color: 0x163827 });
+
+    this.audibleBeaconRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.45, 0.62, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0x38c98a,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85,
+      }),
+    );
+    this.audibleBeaconRing.visible = false;
+
+    // Subtle organic tactile ring on pavement where cane strikes!
+    this.groundEchoMat = new THREE.MeshBasicMaterial({
+      color: 0xf4b83a,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.groundEchoRing = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.0, 48), this.groundEchoMat);
+    this.groundEchoRing.rotation.x = -Math.PI / 2;
+    this.groundEchoRing.position.y = 0.06;
+    this.scene.add(this.groundEchoRing);
+
+    // Subtle twilight mist / fine drizzle streaks orbiting around the player
+    const dropCount = 260;
+    this.drizzleOffsets = new Float32Array(dropCount * 3);
+    const dropPositions = new Float32Array(dropCount * 6);
+    for (let i = 0; i < dropCount; i += 1) {
+      const ox = (Math.random() - 0.5) * 34;
+      const oy = Math.random() * 14;
+      const oz = (Math.random() - 0.5) * 34;
+      this.drizzleOffsets[i * 3] = ox;
+      this.drizzleOffsets[i * 3 + 1] = oy;
+      this.drizzleOffsets[i * 3 + 2] = oz;
+      dropPositions[i * 6] = ox;
+      dropPositions[i * 6 + 1] = oy;
+      dropPositions[i * 6 + 2] = oz;
+      dropPositions[i * 6 + 3] = ox - 0.05;
+      dropPositions[i * 6 + 4] = oy - 0.42;
+      dropPositions[i * 6 + 5] = oz;
+    }
+    this.drizzleGeo = new THREE.BufferGeometry();
+    this.drizzleGeo.setAttribute('position', new THREE.BufferAttribute(dropPositions, 3));
+    this.drizzleMat = new THREE.LineBasicMaterial({
+      color: 0xa6bed4,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+    });
+    this.drizzleLines = new THREE.LineSegments(this.drizzleGeo, this.drizzleMat);
+    this.drizzleLines.frustumCulled = false;
+    this.scene.add(this.drizzleLines);
+
+    this.setupLighting();
+    this.buildRealisticStreetArchitecture();
+    this.scene.add(this.dynamicGroup);
+
+    // First-person cane + gentle fill light attached to camera so cane is naturally lit
+    this.canePivot = buildRealisticWhiteCane();
+    const caneLight = new THREE.PointLight(0xeef6ff, 1.2, 4.5);
+    caneLight.position.set(0.2, 0.1, -0.3);
+    this.camera.add(this.canePivot, caneLight);
+    this.scene.add(this.camera);
+  }
+
+  private setupLighting(): void {
+    // Twilight ambient sky/ground fill
+    const hemi = new THREE.HemisphereLight(0x88b4e8, 0x262e3d, 0.92);
+    this.scene.add(hemi);
+
+    // Soft dusk moon / city-sky directional key light
+    const dir = new THREE.DirectionalLight(0xcfe4ff, 0.85);
+    dir.position.set(80, 90, 40);
+    this.scene.add(dir);
+  }
+
+  private buildRealisticStreetArchitecture(): void {
+    const worldW = toM(WORLD_CONFIG.WIDTH);
+    const worldD = toM(WORLD_CONFIG.HEIGHT);
+    const swTop = toM(WORLD_CONFIG.SIDEWALK_TOP);
+    const swBot = toM(WORLD_CONFIG.SIDEWALK_BOTTOM);
+    const cwX = toM(WORLD_CONFIG.CROSSWALK_X);
+    const cwW = toM(WORLD_CONFIG.CROSSWALK_W);
+
+    // 1. Textured Urban Stone Sidewalk (y = 0)
+    const swTex = createSidewalkTexture(52, 12);
+    const swMat = new THREE.MeshStandardMaterial({
+      map: swTex,
+      roughness: 0.86,
+      metalness: 0.05,
+    });
+    const swMesh = new THREE.Mesh(new THREE.PlaneGeometry(worldW, swBot - swTop), swMat);
+    swMesh.rotation.x = -Math.PI / 2;
+    swMesh.position.set(worldW / 2, 0, (swTop + swBot) / 2);
+    this.scene.add(swMesh);
+
+    // 2. Damp Evening Asphalt Road (lowered 14cm curb, subtle wet sheen catching streetlamps & headlights)
+    const roadTex = createAsphaltTexture(34, 4);
+    const roadMat = new THREE.MeshStandardMaterial({
+      map: roadTex,
+      roughness: 0.36,
+      metalness: 0.24,
+    });
+    const roadMesh = new THREE.Mesh(new THREE.PlaneGeometry(worldW, worldD - swBot + 24), roadMat);
+    roadMesh.rotation.x = -Math.PI / 2;
+    roadMesh.position.set(worldW / 2, -0.14, swBot + (worldD - swBot + 24) / 2);
+    this.scene.add(roadMesh);
+
+    // Cross-street asphalt running North-South through crosswalk
+    const crossRoadMat = new THREE.MeshStandardMaterial({ color: 0x1a212b, roughness: 0.72 });
+    const crossRoad = new THREE.Mesh(new THREE.PlaneGeometry(cwW, worldD + 40), crossRoadMat);
+    crossRoad.rotation.x = -Math.PI / 2;
+    crossRoad.position.set(cwX + cwW / 2, -0.02, worldD / 2);
+    this.scene.add(crossRoad);
+
+    // Painted Zebra Crossing
+    const zebraMat = new THREE.MeshStandardMaterial({
+      map: createZebraTexture(),
+      roughness: 0.75,
+    });
+    const zebra = new THREE.Mesh(new THREE.PlaneGeometry(cwW, swBot - swTop), zebraMat);
+    zebra.rotation.x = -Math.PI / 2;
+    zebra.position.set(cwX + cwW / 2, 0.012, (swTop + swBot) / 2);
+    this.scene.add(zebra);
+
+    // Concrete curb edge along south sidewalk
+    const curbMat = new THREE.MeshStandardMaterial({ color: 0x7b8798, roughness: 0.82 });
+    const curbWest = new THREE.Mesh(new THREE.BoxGeometry(cwX, 0.16, 0.36), curbMat);
+    curbWest.position.set(cwX / 2, -0.06, swBot);
+    const curbEast = new THREE.Mesh(new THREE.BoxGeometry(worldW - (cwX + cwW), 0.16, 0.36), curbMat);
+    curbEast.position.set(cwX + cwW + (worldW - (cwX + cwW)) / 2, -0.06, swBot);
+    this.scene.add(curbWest, curbEast);
+
+    // 3. Authentic Lit Chinese Street Shopfront Buildings along North Side
+    const shopConfigs = [
+      { x: 18, w: 30, h: 10.5, title: '阳光社区大门', sub: '起点 · 距药店 300m', bg: '#1E3A5F', glow: '#FDE68A' },
+      { x: 54, w: 36, h: 11.5, title: '24H 便利超市', sub: '生鲜 · 日用 · 热饮', bg: '#0F4C81', glow: '#BAE6FD' },
+      { x: 96, w: 36, h: 10.0, title: '老街早点铺', sub: '豆浆 · 包子 · 面点', bg: '#7C2D12', glow: '#FED7AA' },
+      { x: 140, w: 34, h: 11.0, title: '文具打印店', sub: '复印 · 论文装订', bg: '#1E293B', glow: '#E2E8F0' },
+      { x: 222, w: 36, h: 10.5, title: '巷口面馆', sub: '特色拌面 · 营业至23:00', bg: '#881337', glow: '#FDE68A' },
+      { x: 264, w: 36, h: 9.8, title: '街角手冲咖啡', sub: 'CORNER COFFEE · 外摆区', bg: '#451A03', glow: '#FDBA74' },
+      { x: 308, w: 36, h: 11.5, title: '24H 社区大药房', sub: '医保定点 · 夜间窗口', bg: '#065F46', glow: '#A7F3D0' },
+    ];
+    const sideWallMat = new THREE.MeshStandardMaterial({ color: 0x252f3f, roughness: 0.9 });
+
+    for (const s of shopConfigs) {
+      const facadeTex = createShopfrontTexture({
+        signTitle: s.title,
+        signSub: s.sub,
+        signBg: s.bg,
+        signText: '#FFFFFF',
+        wallColor: '#313D50',
+        windowGlow: s.glow,
+      });
+      const frontMat = new THREE.MeshStandardMaterial({
+        map: facadeTex,
+        emissiveMap: facadeTex,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: 0.42,
+        roughness: 0.78,
+      });
+      // Box material order: +x, -x, +y, -y, +z (facing south onto sidewalk!), -z
+      const mats = [sideWallMat, sideWallMat, sideWallMat, sideWallMat, frontMat, sideWallMat];
+      const bldg = new THREE.Mesh(new THREE.BoxGeometry(s.w, s.h, 12), mats);
+      bldg.position.set(s.x, s.h / 2, swTop - 6.1);
+      this.scene.add(bldg);
+    }
+
+    // 4. Warm Evening Streetlamps lining the sidewalk curb (casts authentic warm pools & glare halos!)
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.4, metalness: 0.7 });
+    const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffdf99 });
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: 0xffc864,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false,
+    });
+    const lampPositionsX = [26, 72, 120, 165, 214, 260, 304];
+    for (const lx of lampPositionsX) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 6.4, 8), poleMat);
+      post.position.set(lx, 3.2, swBot - 0.5);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 1.8), poleMat);
+      arm.position.set(lx, 6.2, swBot - 1.3);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), bulbMat);
+      bulb.position.set(lx, 6.08, swBot - 2.05);
+      const halo = new THREE.Mesh(new THREE.SphereGeometry(0.75, 10, 10), haloMat);
+      halo.position.set(lx, 6.08, swBot - 2.05);
+      this.scene.add(post, arm, bulb, halo);
+
+      // Warm sodium point light pools every second lamp to keep FPS locked at 60
+      const ptLight = new THREE.PointLight(0xffcb78, 28, 36, 1.45);
+      ptLight.position.set(lx, 5.7, swBot - 2.2);
+      this.scene.add(ptLight);
+    }
+
+    // 5. Realistic Street Trees along outer sidewalk edge (adds vivid urban depth!)
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b382a, roughness: 0.92 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x1f4733, roughness: 0.85 });
+    for (const tx of [46, 94, 146, 236, 284]) {
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 2.8, 8), trunkMat);
+      trunk.position.set(tx, 1.4, swBot - 1.1);
+      const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(1.75, 1), leafMat);
+      crown.position.set(tx, 3.8, swBot - 1.1);
+      this.scene.add(trunk, crown);
+    }
+
+    // 6. Crosswalk Traffic Signal Gantry
+    const gantryX = cwX + cwW + 1.1;
+    const gantryZ = swTop + 3.0;
+    const gPole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 5.4, 8), poleMat);
+    gPole.position.set(gantryX, 2.7, gantryZ);
+    const gArm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 5.0), poleMat);
+    gArm.position.set(gantryX, 5.1, gantryZ + 2.4);
+    const boxMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.5 });
+    const lampBox = new THREE.Mesh(new THREE.BoxGeometry(0.46, 1.18, 0.46), boxMat);
+    lampBox.position.set(gantryX, 4.35, gantryZ + 3.6);
+
+    const redBulb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 12), this.trafficRedLamp);
+    redBulb.position.set(gantryX - 0.24, 4.64, gantryZ + 3.6);
+    const greenBulb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 12), this.trafficGreenLamp);
+    greenBulb.position.set(gantryX - 0.24, 4.06, gantryZ + 3.6);
+
+    this.audibleBeaconRing.position.set(gantryX - 0.34, 3.85, gantryZ + 3.6);
+    this.audibleBeaconRing.rotation.y = Math.PI / 2;
+    this.scene.add(gPole, gArm, lampBox, redBulb, greenBulb, this.audibleBeaconRing);
+
+    // 7. 24h Community Pharmacy Destination Arch & Bright Glowing Emerald Cross Beacon
+    const gx = toM(WORLD_CONFIG.GOAL_POS.x);
+    const gz = toM(WORLD_CONFIG.GOAL_POS.y);
+    const neonGreenMat = new THREE.MeshBasicMaterial({ color: 0x38c98a });
+    const archMat = new THREE.MeshStandardMaterial({
+      color: 0x10b981,
+      emissive: 0x10b981,
+      emissiveIntensity: 0.45,
+      roughness: 0.3,
+    });
+    const pLeft = new THREE.Mesh(new THREE.BoxGeometry(0.35, 3.6, 0.35), archMat);
+    pLeft.position.set(gx, 1.8, gz - 2.6);
+    const pRight = new THREE.Mesh(new THREE.BoxGeometry(0.35, 3.6, 0.35), archMat);
+    pRight.position.set(gx, 1.8, gz + 2.6);
+    const pTop = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.42, 5.6), archMat);
+    pTop.position.set(gx, 3.6, gz);
+
+    const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.46, 1.75), neonGreenMat);
+    crossH.position.set(gx - 0.2, 4.8, gz);
+    const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.75, 0.46), neonGreenMat);
+    crossV.position.set(gx - 0.2, 4.8, gz);
+
+    const goalLight = new THREE.PointLight(0x38c98a, 32, 34, 1.4);
+    goalLight.position.set(gx - 1.5, 4.2, gz);
+    this.scene.add(pLeft, pRight, pTop, crossH, crossV, goalLight);
+  }
+
+  private rebuildDynamicStreet(remodel: RemodelState): void {
+    while (this.dynamicGroup.children.length > 0) {
+      this.dynamicGroup.remove(this.dynamicGroup.children[0]);
+    }
+    this.blinkingCones.length = 0;
+
+    // 1. Realistic 4mm-exaggerated Yellow GB 50763 Tactile Paving Tiles with Bump Maps!
+    for (const seg of getActiveTactileSegments(remodel)) {
+      const w = toM(seg.rect.w);
+      const d = toM(seg.rect.h);
+      const src =
+        seg.kind === 'dot'
+          ? this.tactileDot
+          : seg.orientation === 'vertical'
+            ? this.tactileV
+            : this.tactileH;
+
+      const mapClone = src.map.clone();
+      mapClone.needsUpdate = true;
+      mapClone.wrapS = THREE.RepeatWrapping;
+      mapClone.wrapT = THREE.RepeatWrapping;
+      mapClone.repeat.set(Math.max(1, Math.round(w / 1.2)), Math.max(1, Math.round(d / 1.2)));
+
+      const bumpClone = src.bumpMap.clone();
+      bumpClone.needsUpdate = true;
+      bumpClone.wrapS = THREE.RepeatWrapping;
+      bumpClone.wrapT = THREE.RepeatWrapping;
+      bumpClone.repeat.copy(mapClone.repeat);
+
+      const tileMat = new THREE.MeshStandardMaterial({
+        map: mapClone,
+        bumpMap: bumpClone,
+        bumpScale: 0.08,
+        roughness: 0.55,
+        emissive: 0xf4b83a,
+        emissiveIntensity: 0.22,
+      });
+
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, 0.045, d), tileMat);
+      mesh.position.set(toM(seg.rect.x) + w / 2, 0.022, toM(seg.rect.y) + d / 2);
+      this.dynamicGroup.add(mesh);
+    }
+
+    // 2. Realistic Sculpted 3D Street Obstacles
+    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x8b95a5, roughness: 0.92 });
+    const soilMat = new THREE.MeshStandardMaterial({ color: 0x3b2f24, roughness: 0.98 });
+    const fenceMat = new THREE.MeshStandardMaterial({
+      map: this.fenceTex,
+      roughness: 0.55,
+      emissive: 0x451212,
+      emissiveIntensity: 0.25,
+    });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x8c5a34, roughness: 0.78 });
+    const umbrellaMat = new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.7 });
+
+    for (const obs of getActiveBlockingObstacles(remodel)) {
+      if (obs.kind === 'wall' || obs.kind === 'curb') continue;
+      const cx = toM(obs.rect.x + obs.rect.w / 2);
+      const cz = toM(obs.rect.y + obs.rect.h / 2);
+      const w = toM(obs.rect.w);
+      const d = toM(obs.rect.h);
+
+      if (obs.kind === 'bikes') {
+        // 3 realistic yellow / sky-blue / green shared bikes tangled across the yellow blind path!
+        const bikeColors = [0xfacc15, 0x38bdf8, 0x22c55e];
+        const offsets = [-d * 0.33, 0, d * 0.33];
+        const rots = [0.24, -0.32, 0.16];
+        offsets.forEach((dz, idx) => {
+          const bike = buildRealisticBike(bikeColors[idx]);
+          bike.position.set(cx + (idx - 1) * 0.4, 0, cz + dz);
+          bike.rotation.y = Math.PI / 2 + rots[idx];
+          bike.scale.setScalar(1.32);
+          this.dynamicGroup.add(bike);
+        });
+      } else if (obs.kind === 'pole') {
+        // Real concrete street utility pole with square tree-pit curb & metal crossarms
+        const curb = new THREE.Mesh(new THREE.BoxGeometry(w, 0.24, d), concreteMat);
+        curb.position.set(cx, 0.12, cz);
+        const soil = new THREE.Mesh(new THREE.BoxGeometry(w * 0.82, 0.26, d * 0.82), soilMat);
+        soil.position.set(cx, 0.12, cz);
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.52, 8.8, 14), concreteMat);
+        shaft.position.set(cx, 4.4, cz);
+        const yellowWarnBand = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.51, 0.52, 0.65, 14),
+          new THREE.MeshStandardMaterial({ color: 0xf4b83a, roughness: 0.5 }),
+        );
+        yellowWarnBand.position.set(cx, 1.35, cz);
+        const crossArm = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 3.6), concreteMat);
+        crossArm.position.set(cx, 7.6, cz);
+        this.dynamicGroup.add(curb, soil, shaft, yellowWarnBand, crossArm);
+      } else if (obs.kind === 'fence') {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(w, 1.95, d), fenceMat);
+        wall.position.set(cx, 0.98, cz);
+        this.dynamicGroup.add(wall);
+
+        // Blinking amber construction warning beacons on corners
+        for (const bz of [-d * 0.45, d * 0.45]) {
+          const bMat = new THREE.MeshBasicMaterial({ color: 0xffaa00 });
+          this.blinkingCones.push(bMat);
+          const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), bMat);
+          beacon.position.set(cx - w / 2, 2.15, cz + bz);
+          this.dynamicGroup.add(beacon);
+        }
+      } else if (obs.kind === 'ebike') {
+        const colors = [0xfacc15, 0x38bdf8];
+        [-d * 0.25, d * 0.25].forEach((dz, idx) => {
+          const eb = buildRealisticEbike(colors[idx]);
+          eb.position.set(cx, 0, cz + dz);
+          eb.rotation.y = Math.PI / 2 - 0.18;
+          eb.scale.setScalar(1.42);
+          this.dynamicGroup.add(eb);
+        });
+      } else if (obs.kind === 'cafe') {
+        // Outdoor patio wooden railing + round tables + red patio umbrella
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(w, 1.05, d), woodMat);
+        rail.position.set(cx, 0.525, cz);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.9, 8), concreteMat);
+        pole.position.set(cx, 1.45, cz);
+        const top = new THREE.Mesh(new THREE.ConeGeometry(2.8, 0.85, 12), umbrellaMat);
+        top.position.set(cx, 2.95, cz);
+        this.dynamicGroup.add(rail, pole, top);
+      }
+    }
+  }
+
+  public triggerCaneTapAnimation(): void {
+    this.caneTapAnim = 1.0;
+    this.canePulse = 1.0;
+  }
+
+  public resize(width: number, height: number): void {
+    if (width <= 0 || height <= 0) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(width, height, false);
+    this.opticalPass.resize(width * dpr, height * dpr);
+  }
+
+  public render(
+    state: SimulationState,
+    pitchRad: number,
+    realDt: number,
+    visionMode: VisionModeId,
+    clarityFactor = 0,
+  ): void {
+    const remodelKey = Object.values(state.remodel)
+      .map((v) => (v ? '1' : '0'))
+      .join('');
+    if (remodelKey !== this.currentRemodelKey) {
+      this.currentRemodelKey = remodelKey;
+      this.rebuildDynamicStreet(state.remodel);
+    }
+
+    // 1. Update First-Person Camera + Walking Head-Bob + Trauma Shake
+    const px = toM(state.player.x);
+    const pz = toM(state.player.y);
+    const speed = Math.hypot(state.player.vx, state.player.vy);
+    if (speed > 12) {
+      this.headBobPhase += realDt * 8.0;
+    }
+    const bobY = speed > 12 ? Math.sin(this.headBobPhase) * 0.042 : 0;
+    const shakeLat = state.juice.shakeOffsetX * 0.016;
+    const shakeVert = state.juice.shakeOffsetY * 0.016;
+
+    this.camera.position.set(px + shakeLat, EYE_HEIGHT_M + bobY + shakeVert, pz);
+
+    const lookDist = 12;
+    const lx = px + Math.cos(state.player.angle) * lookDist;
+    const lz = pz + Math.sin(state.player.angle) * lookDist;
+    const ly = EYE_HEIGHT_M + bobY + Math.sin(pitchRad) * lookDist + shakeVert * 0.5;
+    this.camera.lookAt(lx, ly, lz);
+
+    // 2. Animate 3D White Cane & Pavement Tactile Tap Ripple
+    if (this.caneTapAnim > 0) {
+      this.caneTapAnim = Math.max(0, this.caneTapAnim - realDt * 4.2);
+    }
+    if (this.canePulse > 0) {
+      this.canePulse = Math.max(0, this.canePulse - realDt * 0.42);
+    }
+
+    const tapDip = Math.sin(this.caneTapAnim * Math.PI) * 0.24;
+    const sweepYaw = Math.sin(state.player.caneSweepPhase) * 0.16;
+    this.canePivot.rotation.set(-tapDip, sweepYaw, 0);
+
+    // Subtle tactile pavement ring expanding from cane tip on tap
+    if (this.canePulse > 0.02) {
+      const ringScale = 0.5 + (1 - this.canePulse) * 9.5;
+      this.groundEchoRing.position.set(
+        px + Math.cos(state.player.angle) * 1.4,
+        0.06,
+        pz + Math.sin(state.player.angle) * 1.4,
+      );
+      this.groundEchoRing.scale.setScalar(ringScale);
+      this.groundEchoMat.opacity = this.canePulse * 0.55;
+      this.groundEchoRing.visible = true;
+    } else {
+      this.groundEchoRing.visible = false;
+    }
+
+    // Blink construction beacons subtly (<= 2Hz, WCAG 2.3.1 compliant)
+    const blinkOn = Math.sin(state.timeSec * 4.0) > 0;
+    for (const m of this.blinkingCones) {
+      m.color.setHex(blinkOn ? 0xffbb22 : 0x5c3700);
+    }
+
+    // Drift subtle fine drizzle streaks around the player in the twilight fog
+    const posAttr = this.drizzleGeo.getAttribute('position') as THREE.BufferAttribute;
+    const arr = posAttr.array as Float32Array;
+    const dropCount = this.drizzleOffsets.length / 3;
+    for (let i = 0; i < dropCount; i += 1) {
+      let y = this.drizzleOffsets[i * 3 + 1] - realDt * 11.5;
+      if (y < 0.1) y += 14.0;
+      this.drizzleOffsets[i * 3 + 1] = y;
+      const x = px + this.drizzleOffsets[i * 3];
+      const z = pz + this.drizzleOffsets[i * 3 + 2];
+      arr[i * 6] = x;
+      arr[i * 6 + 1] = y;
+      arr[i * 6 + 2] = z;
+      arr[i * 6 + 3] = x - 0.06;
+      arr[i * 6 + 4] = y - 0.44;
+      arr[i * 6 + 5] = z;
+    }
+    posAttr.needsUpdate = true;
+
+    // 3. Sync 3D Moving Sedans with Headlight Beams
+    const activeIds = new Set<number>();
+    for (const car of state.cars) {
+      activeIds.add(car.id);
+      let mesh = this.carMeshes.get(car.id);
+      if (!mesh) {
+        const paint = car.axis === 'vertical' ? 0xe11d48 : 0x64748b;
+        mesh = buildRealisticCar(car.axis, paint);
+        this.scene.add(mesh);
+        this.carMeshes.set(car.id, mesh);
+      }
+      mesh.position.set(toM(car.x + car.w / 2), 0, toM(car.y + car.h / 2));
+    }
+    for (const [id, mesh] of this.carMeshes.entries()) {
+      if (!activeIds.has(id)) {
+        this.scene.remove(mesh);
+        this.carMeshes.delete(id);
+      }
+    }
+
+    // 4. Sync Traffic Signal Lights
+    const isGreen = state.trafficLight.phase === 'green';
+    this.trafficRedLamp.color.setHex(isGreen ? 0x2b1214 : 0xff3b30);
+    this.trafficGreenLamp.color.setHex(isGreen ? 0x38c98a : 0x10291e);
+    if (state.remodel['silent-crosswalk'] && isGreen) {
+      this.audibleBeaconRing.visible = true;
+      const pulse = 1 + ((state.timeSec * 2.2) % 2.4);
+      this.audibleBeaconRing.scale.setScalar(pulse);
+    } else {
+      this.audibleBeaconRing.visible = false;
+    }
+
+    // 5. Two-Pass Render:
+    // Pass 1 -> Render rich PBR 3D Chinese street into linear HalfFloat offscreen RenderTarget
+    const prevTM = this.renderer.toneMapping;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.setRenderTarget(this.opticalPass.getTarget());
+    this.renderer.render(this.scene, this.camera);
+
+    // Pass 2 -> Apply authentic medical optical vision impairment shader + ACESFilmic tonemapping + sRGB
+    this.renderer.toneMapping = prevTM;
+    this.opticalPass.renderToScreen(this.renderer, {
+      time: state.timeSec,
+      visionModeCode: VISION_MODES[visionMode].shaderCode,
+      clarity: clarityFactor,
+      canePulse: this.canePulse,
+      impactAlpha: state.juice.impactTintAlpha,
+    });
+  }
+
+  public dispose(): void {
+    this.opticalPass.dispose();
+    this.tactileH.map.dispose();
+    this.tactileH.bumpMap.dispose();
+    this.tactileV.map.dispose();
+    this.tactileV.bumpMap.dispose();
+    this.tactileDot.map.dispose();
+    this.tactileDot.bumpMap.dispose();
+    this.fenceTex.dispose();
+    this.drizzleGeo.dispose();
+    this.drizzleMat.dispose();
+    this.renderer.dispose();
+  }
+}
