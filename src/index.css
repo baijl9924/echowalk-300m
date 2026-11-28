@@ -1,0 +1,48 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    background-color: #03060c;
+    color: #e8eef5;
+  }
+
+  :focus-visible {
+    outline: 2.5px solid #3cd3e0;
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums-strict {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tactile paving subtle stripe pattern used intentionally on title & report accents */
+.tactile-stripe-bar {
+  background-image: repeating-linear-gradient(
+    90deg,
+    #f4b83a 0px,
+    #f4b83a 10px,
+    #1b1609 10px,
+    #1b1609 16px
+  );
+}
+
+/* Subtle CRT / acoustic scanline texture for the pitch-black sonar stage */
+.sonar-vignette {
+  background: radial-gradient(
+    ellipse at center,
+    transparent 52%,
+    rgba(3, 6, 12, 0.72) 100%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+  }
+}
