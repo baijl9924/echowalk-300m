@@ -20,6 +20,7 @@ interface WalkHudProps {
   simState: SimulationState;
   visionMode: VisionModeId;
   peekingClear: boolean;
+  soundCaption: { text: string; tone: 'ambient' | 'traffic' | 'clear' } | null;
   view3D: boolean;
   webglAvailable: boolean;
   muted: boolean;
@@ -90,6 +91,7 @@ function getGoalDirectionLabel(simState: SimulationState): { text: string; degOf
 export function WalkHud({
   simState,
   peekingClear,
+  soundCaption,
   view3D,
   muted,
   onSetPeekingClear,
@@ -120,7 +122,7 @@ export function WalkHud({
     simState.activeWhisper.includes('消失');
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3 sm:p-5">
+    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between px-3 pt-3 pb-16 sm:px-5 sm:pt-5 sm:pb-16">
       {/* Minimal Top Edge Anchors — quiet & uncluttered */}
       <div className="relative z-10 flex flex-wrap items-start justify-between gap-2.5">
         {/* Top-Left: Distance & Underfoot Tactile Readout */}
@@ -219,8 +221,25 @@ export function WalkHud({
         </div>
       </div>
 
-      {/* Bottom Area: Quiet Documentary Whisper + Movement Pad + Cane Tap */}
-      <div className="relative z-10 space-y-3">
+      {/* Bottom Area: Quiet Ambient Sound Caption + Documentary Whisper + Movement Pad + Cane Tap */}
+      <div className="relative z-10 space-y-2.5">
+        {soundCaption && (
+          <div className="mx-auto flex justify-center">
+            <div
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium tracking-wide backdrop-blur-md transition-opacity ${
+                soundCaption.tone === 'clear'
+                  ? 'border-clear/40 bg-clear/10 text-clear'
+                  : soundCaption.tone === 'traffic'
+                    ? 'border-amber-500/35 bg-void/75 text-amber-200/90'
+                    : 'border-slate-800/80 bg-void/65 text-slate-400'
+              }`}
+            >
+              <Volume2 className="h-3 w-3 shrink-0 opacity-75" />
+              <span>[ {soundCaption.text} ]</span>
+            </div>
+          </div>
+        )}
+
         {simState.whisperTimer > 0 && simState.activeWhisper && (
           <div className="mx-auto max-w-xl">
             <div

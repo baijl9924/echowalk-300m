@@ -194,15 +194,15 @@ class EchoSoundEngine {
     playerAngleRad: number,
     dt: number,
     isRemodeled: boolean,
-  ): void {
+  ): string | null {
     const ctx = this.getReadyContext();
-    if (!ctx) return;
+    const clockSec = ctx ? ctx.currentTime : performance.now() / 1000;
 
     // Modulate traffic roar filter as player nears the busy crosswalk intersection (x=895)
-    if (this.trafficFilter) {
+    if (ctx && this.trafficFilter) {
       const distCross = Math.abs(playerX - 895);
       const crossProximity = Math.max(0, 1 - distCross / 360);
-      const targetFreq = 210 + crossProximity * 340 + Math.sin(ctx.currentTime * 0.55) * 35;
+      const targetFreq = 210 + crossProximity * 340 + Math.sin(clockSec * 0.55) * 35;
       this.trafficFilter.frequency.setTargetAtTime(targetFreq, ctx.currentTime, 0.2);
     }
 
@@ -215,27 +215,32 @@ class EchoSoundEngine {
       return Math.max(-0.9, Math.min(0.9, Math.sin(rel)));
     };
 
+    let caption: string | null = null;
+
     // 1. Convenience Store electronic "ding-dong" door chime near x ≈ 240..310
     if (this.shopChimeCooldown > 0) this.shopChimeCooldown -= dt;
     if (playerX > 180 && playerX < 340 && this.shopChimeCooldown <= 0) {
       this.shopChimeCooldown = 14.0;
-      this.playConvenienceChime(computeRelativePan(255, 110));
+      if (ctx) this.playConvenienceChime(computeRelativePan(255, 110));
+      caption = '路边便利店门铃：叮咚';
     }
 
     // 2. Passing pedestrian/commuter bicycle bell ("叮铃") every ~7-11s
     this.bellTimer -= dt;
     if (this.bellTimer <= 0) {
-      this.bellTimer = 7.5 + (Math.sin(ctx.currentTime * 1.7) + 1) * 2.5;
-      const sidePan = Math.cos(ctx.currentTime) > 0 ? 0.65 : -0.65;
-      this.playDistantBicycleBell(sidePan);
+      this.bellTimer = 7.5 + (Math.sin(clockSec * 1.7) + 1) * 2.5;
+      const sidePan = Math.cos(clockSec) > 0 ? 0.65 : -0.65;
+      if (ctx) this.playDistantBicycleBell(sidePan);
+      if (!caption) caption = sidePan > 0 ? '右侧有自行车响铃掠过' : '左侧有自行车响铃掠过';
     }
 
     // 3. Distant muffled metallic construction clank near construction zone (x ≈ 680)
     if (!isRemodeled && Math.abs(playerX - 690) < 220) {
       this.constructionTimer -= dt;
       if (this.constructionTimer <= 0) {
-        this.constructionTimer = 2.4 + (Math.sin(ctx.currentTime * 3.1) + 1) * 0.9;
-        this.playConstructionClank(computeRelativePan(695, 210));
+        this.constructionTimer = 2.4 + (Math.sin(clockSec * 3.1) + 1) * 0.9;
+        if (ctx) this.playConstructionClank(computeRelativePan(695, 210));
+        if (!caption) caption = '前方围挡内传来沉闷的施工敲击声';
       }
     }
 
@@ -244,16 +249,20 @@ class EchoSoundEngine {
       this.cafeTimer -= dt;
       if (this.cafeTimer <= 0) {
         this.cafeTimer = 4.2;
-        this.playMutedCafeDrift(computeRelativePan(1245, 110));
+        if (ctx) this.playMutedCafeDrift(computeRelativePan(1245, 110));
+        if (!caption) caption = '街角咖啡馆隔窗飘来模糊琴声';
       }
     }
 
     // 5. Distant impatient evening traffic horn far down the road (subtly builds urban tension)
     this.distantHornTimer -= dt;
     if (this.distantHornTimer <= 0) {
-      this.distantHornTimer = 11.5 + (Math.sin(ctx.currentTime * 0.9) + 1) * 4.0;
-      this.playDistantCityHorn(computeRelativePan(895, 520));
+      this.distantHornTimer = 11.5 + (Math.sin(clockSec * 0.9) + 1) * 4.0;
+      if (ctx) this.playDistantCityHorn(computeRelativePan(895, 520));
+      if (!caption) caption = '远处主干道传来短促鸣笛';
     }
+
+    return caption;
   }
 
   private playConvenienceChime(pan: number): void {

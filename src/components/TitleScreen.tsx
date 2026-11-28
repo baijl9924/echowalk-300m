@@ -7,6 +7,7 @@ interface TitleScreenProps {
   selectedVisionMode: VisionModeId;
   onSelectVisionMode: (mode: VisionModeId) => void;
   onStartWalk: () => void;
+  onStartCrosswalkHighlight: () => void;
   onSkipToReveal: () => void;
 }
 
@@ -14,6 +15,7 @@ export function TitleScreen({
   selectedVisionMode,
   onSelectVisionMode,
   onStartWalk,
+  onStartCrosswalkHighlight,
   onSkipToReveal,
 }: TitleScreenProps) {
   const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -150,6 +152,16 @@ export function TitleScreen({
             </button>
           </div>
 
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+            <button
+              type="button"
+              onClick={onStartCrosswalkHighlight}
+              className="text-slate-400 underline decoration-slate-700 underline-offset-4 transition-colors hover:text-tactile hover:decoration-tactile"
+            >
+              时间紧张？直接体验 165m 无声路口过马路 →
+            </button>
+          </div>
+
           {/* Single understated mode switch (Default: Real Blind Light Perception; optional: Severe Low Vision) */}
           <div className="flex flex-wrap items-center gap-3 border-t border-slate-800/80 pt-5 text-xs text-slate-400">
             <span>体验视角：</span>
@@ -179,7 +191,8 @@ export function TitleScreen({
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-500">
+          {/* Responsive controls hint: keyboard on desktop, touch gestures on mobile */}
+          <div className="hidden flex-wrap gap-x-5 gap-y-2 text-xs text-slate-500 md:flex">
             <span>
               <kbd className="rounded border border-slate-800 bg-slate-900/80 px-1.5 py-0.5 font-mono text-slate-300">
                 W/↑
@@ -196,6 +209,9 @@ export function TitleScreen({
               </kbd>{' '}
               或轻点画面敲击盲杖
             </span>
+          </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500 md:hidden">
+            <span>滑动屏幕转头 · 轻点画面敲杖 · 左下方向键前行</span>
           </div>
         </div>
       </main>

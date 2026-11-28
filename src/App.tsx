@@ -41,6 +41,11 @@ export function App() {
   const [webglAvailable, setWebglAvailable] = useState(true);
   const [muted, setMuted] = useState(false);
   const [shakeEnabled, setShakeEnabled] = useState(true);
+  const [soundCaption, setSoundCaption] = useState<{
+    text: string;
+    tone: 'ambient' | 'traffic' | 'clear';
+  } | null>(null);
+  const soundCaptionRemainingRef = useRef<number>(0);
 
   const simRef = useRef<SimulationState>(createSimulationState(createInitialRemodelState(), false));
   const [hudSnapshot, setHudSnapshot] = useState<SimulationState>(() => simRef.current);
@@ -87,23 +92,33 @@ export function App() {
     soundEngine.setMuted(muted);
   }, [muted]);
 
-  const startWalkRun = useCallback((nextRemodel: RemodelState, isRemodeledRun: boolean) => {
-    soundEngine.unlock();
-    soundEngine.resumeUrbanAmbience();
-    const fresh = createSimulationState(nextRemodel, isRemodeledRun);
-    simRef.current = fresh;
-    walkTarget2DRef.current = null;
-    pendingSonarRef.current = false;
-    pendingYawDeltaRef.current = 0;
-    pitchRadRef.current = -0.14;
-    clarityAnimRef.current = 0;
-    revealProgressRef.current = 0;
-    setPeekingClear(false);
-    setHudSnapshot(fresh);
-    setScreen('walk');
-    soundEngine.playCaneTap('tactile-dot', true);
-    world3dRef.current?.triggerCaneTapAnimation();
-  }, []);
+  const startWalkRun = useCallback(
+    (nextRemodel: RemodelState, isRemodeledRun: boolean, startAtCrosswalk = false) => {
+      soundEngine.unlock();
+      soundEngine.resumeUrbanAmbience();
+      const fresh = createSimulationState(nextRemodel, isRemodeledRun, startAtCrosswalk);
+      simRef.current = fresh;
+      walkTarget2DRef.current = null;
+      pendingSonarRef.current = false;
+      pendingYawDeltaRef.current = 0;
+      pitchRadRef.current = -0.14;
+      clarityAnimRef.current = 0;
+      revealProgressRef.current = 0;
+      soundCaptionRemainingRef.current = 0;
+      setSoundCaption(
+        startAtCrosswalk
+          ? { text: '傍晚微雨 · 前方路口湿滑车流滚滚驶过', tone: 'traffic' }
+          : { text: '傍晚微雨 · 远处主干道车流声隐约传来', tone: 'ambient' },
+      );
+      soundCaptionRemainingRef.current = 3.4;
+      setPeekingClear(false);
+      setHudSnapshot(fresh);
+      setScreen('walk');
+      soundEngine.playCaneTap('tactile-dot', true);
+      world3dRef.current?.triggerCaneTapAnimation();
+    },
+    [],
+  );
 
   const triggerRevealTransition = useCallback(() => {
     soundEngine.unlock();
@@ -331,13 +346,18 @@ export function App() {
 
         simRef.current = nextState;
 
-        // Drive rich continuous spatial city soundscape (shop chimes, distant horns, bike bells, construction, café)
-        soundEngine.updateSpatialStreetNoise(
+        // Drive rich continuous spatial city soundscape + muted-friendly documentary sound captions
+        const ambientCue = soundEngine.updateSpatialStreetNoise(
           nextState.player.x,
           nextState.player.angle,
           realDt,
           nextState.isRemodeledRun,
         );
+
+        let nextCaption: { text: string; tone: 'ambient' | 'traffic' | 'clear' } | null = null;
+        if (ambientCue && soundCaptionRemainingRef.current <= 0.2) {
+          nextCaption = { text: ambientCue, tone: 'ambient' };
+        }
 
         let forceHudSync = false;
         for (const ev of events) {
@@ -357,15 +377,29 @@ export function App() {
             forceHudSync = true;
           } else if (ev.type === 'near-miss') {
             soundEngine.playBump('car-horn');
+            nextCaption = { text: '急刹车声 · 轮胎划过湿柏油贴身刹停', tone: 'traffic' };
             walkTarget2DRef.current = null;
             forceHudSync = true;
           } else if (ev.type === 'crosswalk-chirp') {
             soundEngine.playCrosswalkChirp();
+            nextCaption = { text: '过街提示音 · 前方响起稳稳的绿灯“嘟—嘟”声', tone: 'clear' };
           } else if (ev.type === 'car-pass') {
             soundEngine.playCarWhoosh(ev.pan);
+            const dir = ev.pan < -0.22 ? '左前方' : ev.pan > 0.22 ? '右前方' : '正前方';
+            nextCaption = { text: `湿滑车流从${dir}呼啸驶过`, tone: 'traffic' };
           } else if (ev.type === 'arrived') {
             triggerRevealTransition();
             forceHudSync = true;
+          }
+        }
+
+        if (nextCaption) {
+          soundCaptionRemainingRef.current = 3.2;
+          setSoundCaption(nextCaption);
+        } else if (soundCaptionRemainingRef.current > 0) {
+          soundCaptionRemainingRef.current = Math.max(0, soundCaptionRemainingRef.current - realDt);
+          if (soundCaptionRemainingRef.current === 0) {
+            setSoundCaption(null);
           }
         }
 
@@ -531,7 +565,12 @@ export function App() {
         onStartWalk={() => {
           const initial = createInitialRemodelState();
           setRemodel(initial);
-          startWalkRun(initial, false);
+          startWalkRun(initial, false, false);
+        }}
+        onStartCrosswalkHighlight={() => {
+          const initial = createInitialRemodelState();
+          setRemodel(initial);
+          startWalkRun(initial, false, true);
         }}
         onSkipToReveal={() => {
           const initial = createInitialRemodelState();
@@ -573,6 +612,7 @@ export function App() {
           simState={hudSnapshot}
           visionMode={visionMode}
           peekingClear={peekingClear}
+          soundCaption={soundCaption}
           view3D={view3D}
           webglAvailable={webglAvailable}
           muted={muted}

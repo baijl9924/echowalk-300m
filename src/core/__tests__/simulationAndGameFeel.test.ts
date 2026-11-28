@@ -228,4 +228,14 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
     expect(res.state.player.x).toBe(prevX);
     expect(res.events).toHaveLength(0);
   });
+
+  it('supports judge fast-path starting directly at the 165m silent crosswalk curb with live oncoming traffic', () => {
+    const state = createSimulationState(createInitialRemodelState(), false, true);
+    expect(state.player.x).toBeGreaterThanOrEqual(760);
+    expect(state.player.x).toBeLessThan(WORLD_CONFIG.CROSSWALK_X);
+    expect(state.trafficLight.phase).toBe('red');
+    expect(state.cars.some((c) => c.axis === 'vertical')).toBe(true);
+    expect(state.metrics.totalWalkedPx).toBe(0);
+    expect(state.activeWhisper).toContain('圆点警示砖');
+  });
 });

@@ -224,9 +224,39 @@ function spawnParticles(
 export function createSimulationState(
   remodel: RemodelState = createInitialRemodelState(),
   isRemodeledRun = false,
+  startAtCrosswalk = false,
 ): SimulationState {
-  const start = WORLD_CONFIG.START_POS;
+  const start = startAtCrosswalk ? { x: 766, y: 274 } : WORLD_CONFIG.START_POS;
   const initialSurface = getSurfaceAt(start.x, start.y, remodel);
+
+  const initialCars: CarEntity[] = [
+    // One ambient passing car on lower main road
+    {
+      id: 1,
+      axis: 'horizontal',
+      x: 1180,
+      y: 500,
+      vx: -240,
+      vy: 0,
+      w: 68,
+      h: 32,
+      passedPlayer: false,
+    },
+  ];
+
+  if (startAtCrosswalk) {
+    initialCars.push({
+      id: 2,
+      axis: 'vertical',
+      x: WORLD_CONFIG.CROSSWALK_X + 26,
+      y: -30,
+      vx: 0,
+      vy: 272,
+      w: 36,
+      h: 66,
+      passedPlayer: false,
+    });
+  }
 
   const state: SimulationState = {
     remodel: { ...remodel },
@@ -244,27 +274,14 @@ export function createSimulationState(
     },
     trafficLight: {
       phase: 'red',
-      timerSec: 2.2,
+      timerSec: startAtCrosswalk ? 4.6 : 2.2,
       greenDuration: 7.0,
       redDuration: 5.5,
       chirpCooldown: 0,
     },
-    cars: [
-      // One ambient passing car on lower main road
-      {
-        id: 1,
-        axis: 'horizontal',
-        x: 1180,
-        y: 500,
-        vx: -240,
-        vy: 0,
-        w: 68,
-        h: 32,
-        passedPlayer: false,
-      },
-    ],
+    cars: initialCars,
     nextWaveId: 1,
-    nextCarId: 2,
+    nextCarId: startAtCrosswalk ? 3 : 2,
     waves: [],
     echoes: [],
     juice: {
@@ -288,10 +305,12 @@ export function createSimulationState(
       crosswalkNearMisses: 0,
       trail: [{ x: start.x, y: start.y, onTactile: true }],
     },
-    activeWhisper: isRemodeledRun
-      ? '这条街已清理畅通。敲击盲杖，听声音安静走完这 300 米。'
-      : '眼前一片昏暗。按空格或轻点画面敲击盲杖，听车流与脚下盲道前往 300 米外的药店。',
-    whisperTimer: 5.5,
+    activeWhisper: startAtCrosswalk
+      ? '脚下踩到了路口圆点警示砖——前面是马路，没有过街提示音。听清车流彻底停下再迈步。'
+      : isRemodeledRun
+        ? '这条街已清理畅通。敲击盲杖，听声音安静走完这 300 米。'
+        : '眼前一片昏暗。按空格或轻点画面敲击盲杖，听车流与脚下盲道前往 300 米外的药店。',
+    whisperTimer: 5.8,
     arrived: false,
     timeSec: 0,
   };
