@@ -213,12 +213,25 @@ export function RevealRemodelPanel({
               </p>
             </div>
             <div className="rounded-xl border border-slate-800 bg-void/70 p-3.5">
-              <p className="text-xs text-slate-400">盲杖探路 / 用时</p>
+              <p className="text-xs text-slate-400">
+                {report.helpRequests > 0 ? '向路人求助 / 敲杖探路' : '盲杖探路 / 用时'}
+              </p>
               <p className="tabular-nums-strict mt-1 font-mono text-xl font-extrabold text-ivory">
-                {report.sonarTaps} 次
-                <span className="ml-1.5 text-xs font-normal text-slate-400">
-                  · {report.elapsedSec}s
-                </span>
+                {report.helpRequests > 0 ? (
+                  <>
+                    <span className="text-clear">{report.helpRequests} 次</span>
+                    <span className="ml-1.5 text-xs font-normal text-slate-400">
+                      · {report.sonarTaps} 敲 · {report.elapsedSec}s
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    {report.sonarTaps} 次
+                    <span className="ml-1.5 text-xs font-normal text-slate-400">
+                      · {report.elapsedSec}s
+                    </span>
+                  </>
+                )}
               </p>
             </div>
           </div>

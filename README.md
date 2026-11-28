@@ -46,7 +46,7 @@
 
 ```bash
 npm install
-npm test      # 运行 100 项纯函数物理、声呐射线、视角配置、无声路口直达与改造逻辑单元测试
+npm test      # 运行 102 项纯函数物理、声呐射线、路人搭肘引路、盲道防偏与改造逻辑单元测试
 npm run dev   # 本地开发调试
 npm run build # 输出纯静态 dist/（base: './'），可直接部署至 Qoder Sites 公开访问
 ```

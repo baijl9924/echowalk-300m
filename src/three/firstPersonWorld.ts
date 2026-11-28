@@ -311,6 +311,7 @@ export class FirstPersonSonarWorld {
     phase: number;
   }> = [];
   private readonly canePivot: THREE.Group;
+  private readonly helperStranger: THREE.Group;
   private readonly trafficRedLamp: THREE.MeshBasicMaterial;
   private readonly trafficGreenLamp: THREE.MeshBasicMaterial;
   private readonly audibleBeaconRing: THREE.Mesh;
@@ -421,6 +422,14 @@ export class FirstPersonSonarWorld {
     this.setupLighting();
     this.buildRealisticStreetArchitecture();
     this.scene.add(this.dynamicGroup);
+
+    // Kind Stranger guiding you by the elbow during "向路人求助" (warm coat + warm amber umbrella + gentle glow!)
+    this.helperStranger = buildUmbrellaPedestrian(0xd97706, 0x3f3f46, false);
+    const helperWarmLight = new THREE.PointLight(0xfde68a, 8, 6.5, 1.5);
+    helperWarmLight.position.set(0, 1.5, 0);
+    this.helperStranger.add(helperWarmLight);
+    this.helperStranger.visible = false;
+    this.scene.add(this.helperStranger);
 
     // First-person cane + gentle fill light attached to camera so cane is naturally lit
     this.canePivot = buildRealisticWhiteCane();
@@ -1067,6 +1076,19 @@ export class FirstPersonSonarWorld {
       if (ped.speedMps < 0 && ped.mesh.position.x < ped.minX) ped.mesh.position.x = ped.maxX;
       if (ped.speedMps > 0 && ped.mesh.position.x > ped.maxX) ped.mesh.position.x = ped.minX;
       ped.mesh.position.y = Math.abs(Math.sin(state.timeSec * 5.2 + ped.phase)) * 0.05;
+    }
+
+    // Sync Helpful Stranger guiding you half a step ahead during "向路人求助"
+    if (state.guideAssist.active) {
+      this.helperStranger.visible = true;
+      this.helperStranger.position.set(
+        toM(state.guideAssist.helperX),
+        Math.abs(Math.sin(state.timeSec * 5.8)) * 0.045,
+        toM(state.guideAssist.helperY),
+      );
+      this.helperStranger.rotation.y = -state.player.angle + Math.PI / 2;
+    } else {
+      this.helperStranger.visible = false;
     }
 
     // 3. Sync 3D Moving Sedans with Headlight Beams

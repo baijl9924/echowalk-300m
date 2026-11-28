@@ -6,6 +6,7 @@ import {
   Eye,
   Footprints,
   Glasses,
+  HeartHandshake,
   Radio,
   RotateCcw,
   RotateCw,
@@ -31,6 +32,7 @@ interface WalkHudProps {
   onToggleMute: () => void;
   onToggleShake: () => void;
   onTriggerSonar: () => void;
+  onRequestHelp: () => void;
   onTriggerReveal: () => void;
   onFpPad: (forward: number, turn: number) => void;
 }
@@ -39,6 +41,8 @@ function getSurfaceReadout(
   surface: SurfaceType,
   audibleCrosswalk: boolean,
   lightPhase: 'red' | 'green',
+  playerY: number,
+  playerAngle: number,
 ) {
   if (surface === 'tactile-line') {
     return {
@@ -65,8 +69,11 @@ function getSurfaceReadout(
       textColor: audibleCrosswalk && lightPhase === 'green' ? 'text-clear' : 'text-sonar',
     };
   }
+  const dy = 274 - playerY;
+  const distM = Math.max(1, Math.round(Math.abs(dy) / WORLD_CONFIG.PIXELS_PER_METER));
+  const side = Math.cos(playerAngle) * dy > 0 ? '右侧' : '左侧';
   return {
-    label: '脚下：普通路面（已离开盲道）',
+    label: `普通路面（盲道在${side}约 ${distM}m）`,
     dotColor: 'bg-hazard',
     textColor: 'text-hazard',
   };
@@ -97,6 +104,7 @@ export function WalkHud({
   onSetPeekingClear,
   onToggleMute,
   onTriggerSonar,
+  onRequestHelp,
   onTriggerReveal,
   onFpPad,
 }: WalkHudProps) {
@@ -109,8 +117,22 @@ export function WalkHud({
     simState.player.surface,
     simState.remodel['silent-crosswalk'],
     simState.trafficLight.phase,
+    simState.player.y,
+    simState.player.angle,
   );
   const compass = getGoalDirectionLabel(simState);
+  const isGuiding = simState.guideAssist.active;
+  const shouldHighlightHelp =
+    !isGuiding &&
+    (simState.player.surface === 'asphalt' ||
+      simState.metrics.bumps.length > 0 ||
+      (simState.player.x >= 750 && simState.player.x <= 955 && !simState.remodel['silent-crosswalk']));
+
+  const isHelperWhisper =
+    simState.activeWhisper.includes('手肘') ||
+    simState.activeWhisper.includes('一把伞') ||
+    simState.activeWhisper.includes('慢点走') ||
+    simState.activeWhisper.includes('绿灯亮了');
 
   const isHazardWhisper =
     simState.activeWhisper.includes('磕到了') ||
@@ -244,9 +266,11 @@ export function WalkHud({
           <div className="mx-auto max-w-xl">
             <div
               className={`rounded-xl border px-4 py-2.5 text-center text-sm font-medium leading-relaxed backdrop-blur-md shadow-2xl ${
-                isHazardWhisper
-                  ? 'border-rose-900/70 bg-[#1a0d10]/85 text-rose-100'
-                  : 'border-slate-800/80 bg-void/85 text-slate-200'
+                isHelperWhisper
+                  ? 'border-clear/55 bg-[#091c16]/90 text-emerald-100'
+                  : isHazardWhisper
+                    ? 'border-rose-900/70 bg-[#1a0d10]/85 text-rose-100'
+                    : 'border-slate-800/80 bg-void/85 text-slate-200'
               }`}
             >
               {simState.activeWhisper}
@@ -305,26 +329,55 @@ export function WalkHud({
             </button>
           </div>
 
-          <p className="hidden rounded-lg border border-slate-800/70 bg-void/70 px-3.5 py-2 text-xs text-slate-400 backdrop-blur md:block">
+          <p className="hidden rounded-lg border border-slate-800/70 bg-void/70 px-3.5 py-2 text-xs text-slate-400 backdrop-blur lg:block">
             <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">W/↑</kbd> 前进 ·{' '}
-            <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">A/D</kbd> 或拖拽转头 ·{' '}
-            <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">空格</kbd> / 轻点画面敲杖探路
+            <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">A/D</kbd> 转头 ·{' '}
+            <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">空格</kbd> 敲杖 ·{' '}
+            <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">H</kbd> 求助路人
           </p>
 
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onTriggerSonar();
-            }}
-            className="pointer-events-auto inline-flex min-h-[52px] items-center gap-2 rounded-2xl border border-tactile/60 bg-tactile/15 px-5 py-3 text-sm font-extrabold text-ivory shadow-[0_0_20px_rgba(244,184,58,0.18)] backdrop-blur-md transition-transform active:scale-95 hover:bg-tactile hover:text-void"
-          >
-            <Radio className="h-5 w-5" />
-            <span>敲击盲杖</span>
-            <kbd className="hidden rounded border border-current/40 px-1.5 py-0.5 font-mono text-[11px] sm:inline">
-              Space
-            </kbd>
-          </button>
+          <div className="pointer-events-auto flex items-center gap-2">
+            <button
+              type="button"
+              disabled={isGuiding}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                onRequestHelp();
+              }}
+              className={`inline-flex min-h-[52px] items-center gap-1.5 whitespace-nowrap rounded-2xl border px-3.5 py-3 text-xs font-extrabold backdrop-blur-md transition-all active:scale-95 sm:px-4 sm:text-sm ${
+                isGuiding
+                  ? 'border-clear/70 bg-clear/25 text-emerald-100'
+                  : shouldHighlightHelp
+                    ? 'border-clear/75 bg-clear/20 text-clear shadow-[0_0_20px_rgba(56,201,138,0.28)] hover:bg-clear hover:text-void'
+                    : 'border-slate-700/80 bg-void/80 text-slate-200 hover:border-clear hover:text-clear'
+              }`}
+            >
+              <HeartHandshake className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />
+              <span className="hidden sm:inline">{isGuiding ? '路人引路中' : '向路人求助'}</span>
+              <span className="sm:hidden">{isGuiding ? '引路中' : '求助路人'}</span>
+              {!isGuiding && (
+                <kbd className="hidden rounded border border-current/35 px-1.5 py-0.5 font-mono text-[11px] sm:inline">
+                  H
+                </kbd>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                onTriggerSonar();
+              }}
+              className="inline-flex min-h-[52px] items-center gap-1.5 whitespace-nowrap rounded-2xl border border-tactile/60 bg-tactile/15 px-3.5 py-3 text-xs font-extrabold text-ivory shadow-[0_0_20px_rgba(244,184,58,0.18)] backdrop-blur-md transition-transform active:scale-95 hover:bg-tactile hover:text-void sm:gap-2 sm:px-5 sm:text-sm"
+            >
+              <Radio className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />
+              <span className="hidden sm:inline">敲击盲杖</span>
+              <span className="sm:hidden">敲盲杖</span>
+              <kbd className="hidden rounded border border-current/40 px-1.5 py-0.5 font-mono text-[11px] sm:inline">
+                Space
+              </kbd>
+            </button>
+          </div>
         </div>
       </div>
     </div>

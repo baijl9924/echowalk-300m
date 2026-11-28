@@ -238,4 +238,55 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
     expect(state.metrics.totalWalkedPx).toBe(0);
     expect(state.activeWhisper).toContain('圆点警示砖');
   });
+
+  it('guides player cleanly around bike-cluster-1 and back onto the tactile path when requesting passerby help', () => {
+    let state = createSimulationState(createInitialRemodelState(), false);
+    state.player.x = 260;
+    state.player.y = 274;
+    let started = false;
+    let finished = false;
+
+    const first = stepSimulation(state, { ...IDLE_INPUT, requestHelp: true }, 1 / 60);
+    state = first.state;
+    if (first.events.some((e) => e.type === 'help-started')) started = true;
+    expect(state.metrics.helpRequests).toBe(1);
+    expect(state.guideAssist.active).toBe(true);
+
+    for (let i = 0; i < 360; i += 1) {
+      const res = stepSimulation(state, IDLE_INPUT, 1 / 60);
+      state = res.state;
+      if (res.events.some((e) => e.type === 'help-finished')) {
+        finished = true;
+        break;
+      }
+    }
+
+    expect(started).toBe(true);
+    expect(finished).toBe(true);
+    expect(state.guideAssist.active).toBe(false);
+    expect(state.player.x).toBeGreaterThan(370);
+    expect(Math.abs(state.player.y - 274)).toBeLessThan(18);
+    expect(state.metrics.bumps).toHaveLength(0);
+  });
+
+  it('gently aligns slight heading drift along 4mm raised tactile grooves when walking forward on tactile-line', () => {
+    let state = createSimulationState(createInitialRemodelState(), false);
+    state.player.x = 150;
+    state.player.y = 274;
+    state.player.surface = 'tactile-line';
+    state.player.angle = 0.22;
+
+    for (let i = 0; i < 30; i += 1) {
+      state = stepSimulation(
+        state,
+        {
+          ...IDLE_INPUT,
+          firstPerson: { forward: 1, strafe: 0, turn: 0, yawDeltaRad: 0 },
+        },
+        1 / 60,
+      ).state;
+    }
+
+    expect(Math.abs(state.player.angle)).toBeLessThan(0.1);
+  });
 });

@@ -70,6 +70,7 @@ export function App() {
   const pitchRadRef = useRef<number>(-0.14);
   const walkTarget2DRef = useRef<Point | null>(null);
   const pendingSonarRef = useRef<boolean>(false);
+  const pendingHelpRef = useRef<boolean>(false);
   const shakeEnabledRef = useRef<boolean>(true);
   const visionModeRef = useRef<VisionModeId>('light-perception');
   const peekingClearRef = useRef<boolean>(false);
@@ -100,6 +101,8 @@ export function App() {
       simRef.current = fresh;
       walkTarget2DRef.current = null;
       pendingSonarRef.current = false;
+      pendingHelpRef.current = false;
+      soundEngine.stopSpeech();
       pendingYawDeltaRef.current = 0;
       pitchRadRef.current = -0.14;
       clarityAnimRef.current = 0;
@@ -123,6 +126,7 @@ export function App() {
   const triggerRevealTransition = useCallback(() => {
     soundEngine.unlock();
     soundEngine.stopUrbanAmbience();
+    soundEngine.stopSpeech();
     soundEngine.playRevealDawn();
     walkTarget2DRef.current = null;
     setPeekingClear(false);
@@ -172,6 +176,14 @@ export function App() {
           soundEngine.unlock();
           pendingSonarRef.current = true;
           world3dRef.current?.triggerCaneTapAnimation();
+        }
+        return;
+      }
+      if (e.code === 'KeyH') {
+        e.preventDefault();
+        if (!e.repeat) {
+          soundEngine.unlock();
+          pendingHelpRef.current = true;
         }
         return;
       }
@@ -276,6 +288,8 @@ export function App() {
         const keys = keysRef.current;
         const triggerSonar = pendingSonarRef.current;
         pendingSonarRef.current = false;
+        const requestHelp = pendingHelpRef.current;
+        pendingHelpRef.current = false;
 
         let nextState = simRef.current;
         let events: ReturnType<typeof stepSimulation>['events'] = [];
@@ -301,6 +315,7 @@ export function App() {
               moveY: 0,
               walkTarget: null,
               triggerSonar,
+              requestHelp,
               shakeStrength: shakeEnabledRef.current ? 1 : 0,
               firstPerson: {
                 forward: Math.max(-1, Math.min(1, forward)),
@@ -336,6 +351,7 @@ export function App() {
               moveY: my,
               walkTarget: walkTarget2DRef.current,
               triggerSonar,
+              requestHelp,
               shakeStrength: shakeEnabledRef.current ? 1 : 0,
             },
             realDt,
@@ -387,6 +403,14 @@ export function App() {
             soundEngine.playCarWhoosh(ev.pan);
             const dir = ev.pan < -0.22 ? '左前方' : ev.pan > 0.22 ? '右前方' : '正前方';
             nextCaption = { text: `湿滑车流从${dir}呼啸驶过`, tone: 'traffic' };
+          } else if (ev.type === 'help-started') {
+            soundEngine.playKindStrangerHelp(ev.line);
+            nextCaption = { text: '有位路人停下撑伞，伸出手肘轻声为你引路', tone: 'clear' };
+            forceHudSync = true;
+          } else if (ev.type === 'help-finished') {
+            soundEngine.playKindStrangerHelp(ev.line);
+            nextCaption = { text: '路人轻轻松开手肘，你已安全回到盲道上', tone: 'clear' };
+            forceHudSync = true;
           } else if (ev.type === 'arrived') {
             triggerRevealTransition();
             forceHudSync = true;
@@ -626,6 +650,10 @@ export function App() {
             soundEngine.unlock();
             pendingSonarRef.current = true;
             world3dRef.current?.triggerCaneTapAnimation();
+          }}
+          onRequestHelp={() => {
+            soundEngine.unlock();
+            pendingHelpRef.current = true;
           }}
           onTriggerReveal={triggerRevealTransition}
           onFpPad={(forward, turn) => {

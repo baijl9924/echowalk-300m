@@ -25,6 +25,8 @@ export interface SimInput {
   walkTarget: Point | null;
   /** Trigger manual full-range cane sonar tap this tick */
   triggerSonar: boolean;
+  /** Request a passing stranger to stop and guide player around the current obstacle by the elbow */
+  requestHelp?: boolean;
   /** Player accessibility toggle for shake strength (0 or 1) */
   shakeStrength: number;
   /** Optional first-person steering mode (forward/back along player.angle, yaw turn, strafe) */
@@ -104,7 +106,18 @@ export interface WalkMetrics {
   bumps: BumpRecord[];
   uniqueBarrierIdsHit: BarrierId[];
   crosswalkNearMisses: number;
+  helpRequests: number;
   trail: TrailPoint[];
+}
+
+export interface GuideAssistState {
+  active: boolean;
+  stage: 'idle' | 'searching' | 'waiting-crosswalk' | 'escorting';
+  timerSec: number;
+  waypoints: Point[];
+  finishLine: string;
+  helperX: number;
+  helperY: number;
 }
 
 export type SimEvent =
@@ -113,11 +126,14 @@ export type SimEvent =
   | { type: 'near-miss'; x: number; y: number; whisper: string }
   | { type: 'crosswalk-chirp'; x: number; y: number }
   | { type: 'car-pass'; pan: number }
+  | { type: 'help-started'; line: string }
+  | { type: 'help-finished'; line: string }
   | { type: 'arrived' };
 
 export interface SimulationState {
   remodel: RemodelState;
   isRemodeledRun: boolean;
+  guideAssist: GuideAssistState;
   player: {
     x: number;
     y: number;
@@ -261,6 +277,15 @@ export function createSimulationState(
   const state: SimulationState = {
     remodel: { ...remodel },
     isRemodeledRun,
+    guideAssist: {
+      active: false,
+      stage: 'idle',
+      timerSec: 0,
+      waypoints: [],
+      finishLine: '',
+      helperX: start.x + 28,
+      helperY: start.y - 18,
+    },
     player: {
       x: start.x,
       y: start.y,
@@ -303,6 +328,7 @@ export function createSimulationState(
       bumps: [],
       uniqueBarrierIdsHit: [],
       crosswalkNearMisses: 0,
+      helpRequests: 0,
       trail: [{ x: start.x, y: start.y, onTactile: true }],
     },
     activeWhisper: startAtCrosswalk
@@ -357,6 +383,131 @@ export function addTrauma(juice: FeedbackJuice, amount: number): void {
   juice.trauma = clamp(juice.trauma + amount, 0, 1);
 }
 
+function buildPasserbyGuidePlan(state: SimulationState): {
+  waypoints: Point[];
+  startLine: string;
+  finishLine: string;
+  isCrosswalk: boolean;
+} {
+  const px = state.player.x;
+  const py = state.player.y;
+  const r = state.remodel;
+
+  // 1. Crosswalk zone (x = 745..965): wait safely for green light, then escort across 12 o'clock zebra stripes!
+  if (px >= 745 && px <= 965) {
+    return {
+      waypoints: [
+        { x: Math.min(px, 806), y: 274 },
+        { x: 988, y: 274 },
+      ],
+      startLine:
+        '身后一把伞停了下来：“别急，这个路口没有提示音，你搭着我的手肘，我陪你等绿灯。”',
+      finishLine: '“好了，马路过完了，脚下又踩回盲道了，前面直走就行，慢点走。”',
+      isCrosswalk: true,
+    };
+  }
+
+  // 2. Active street obstacles ahead or beside player — guide cleanly around south open corridor back to y=274
+  if (!r['bike-cluster-1'] && px < 368) {
+    const entryX = px < 260 ? Math.max(px, 245) : Math.min(px, 260);
+    return {
+      waypoints:
+        py > 344
+          ? [
+              { x: 382, y: 368 },
+              { x: 392, y: 274 },
+            ]
+          : [
+              { x: entryX, y: 368 },
+              { x: 382, y: 368 },
+              { x: 392, y: 274 },
+            ],
+      startLine:
+        '身后一把伞停了下来：“请问需要帮忙吗？前面共享单车把盲道堵死了，你轻轻搭着我的手肘，我带你往右绕过去。”',
+      finishLine: '“好了，绕过那排单车了，脚下又踩回条形盲道，前面 12 点方向直走就行。”',
+      isCrosswalk: false,
+    };
+  }
+
+  if (px >= 368 && px < 562) {
+    return {
+      waypoints: [
+        { x: Math.min(px, 476), y: 356 },
+        { x: 580, y: 356 },
+        { x: 590, y: 274 },
+      ],
+      startLine:
+        '身后有人放慢了脚步：“小心，前面这段盲道直对着一根电线杆。来，轻搭我手肘上方，我带你绕开树池。”',
+      finishLine: '“绕过电线杆了，脚下又回到盲道上，慢慢往前走。”',
+      isCrosswalk: false,
+    };
+  }
+
+  if (!r['construction-fence'] && px >= 562 && px < 745) {
+    return {
+      waypoints: [
+        { x: Math.min(px, 634), y: 378 },
+        { x: 760, y: 378 },
+        { x: 770, y: 274 },
+      ],
+      startLine:
+        '一位路人轻拍你的手背：“前面施工围挡把盲道截断了，来，搭着我手肘，我带你从右侧边上绕过去。”',
+      finishLine: '“绕过围挡了——前面就是斑马线圆点警示砖，过马路千万小心。”',
+      isCrosswalk: false,
+    };
+  }
+
+  if (!r['ebike-block'] && px >= 965 && px < 1134) {
+    return {
+      waypoints: [
+        { x: Math.min(px, 1026), y: 370 },
+        { x: 1148, y: 370 },
+        { x: 1158, y: 274 },
+      ],
+      startLine:
+        '一位路人停下来轻声问：“前面盲道停了一排外卖电动车，搭着我的手肘，我带你从右边绕过去吧。”',
+      finishLine: '“过去啦，脚下又踩回黄线了，药店就在前面不远。”',
+      isCrosswalk: false,
+    };
+  }
+
+  if (!r['broken-tactile'] && px >= 1134 && px < 1314) {
+    return {
+      waypoints: [
+        { x: Math.min(px, 1170), y: 368 },
+        { x: 1326, y: 368 },
+        { x: 1336, y: 274 },
+      ],
+      startLine:
+        '身后传来温和的声音：“前面盲道断了，旁边都是咖啡店外摆桌椅。轻轻搭我手肘，我带你绕过去。”',
+      finishLine: '“好了，又回到盲道上了，前面不到 50 米就是 24 小时药店。”',
+      isCrosswalk: false,
+    };
+  }
+
+  if (!r['bike-cluster-2'] && px >= 1314 && px < 1444) {
+    return {
+      waypoints: [
+        { x: Math.min(px, 1344), y: 370 },
+        { x: 1456, y: 370 },
+        { x: 1468, y: 274 },
+      ],
+      startLine:
+        '有位路人停下撑着伞：“药店门口停满单车挡路了，搭稳我的手肘，我直接送你到药店门口。”',
+      finishLine: '“到了，药店亮着灯的门就在你正前方 12 点方向，往前两步就是。”',
+      isCrosswalk: false,
+    };
+  }
+
+  // Fallback: calmly bring player back onto the tactile line facing straight toward the pharmacy
+  return {
+    waypoints: [{ x: Math.min(WORLD_CONFIG.GOAL_POS.x - 24, px + 76), y: 274 }],
+    startLine: '一位路人停下来轻声说：“你稍微偏离盲道了，搭着我手肘，我带你踩回黄线朝药店走。”',
+    finishLine: '“踩回盲道了，正前方 12 点方向直走就行，小心慢走。”',
+    isCrosswalk: false,
+  };
+}
+
 /**
  * Pure fixed-step simulation advance.
  * Separates realDt (camera shake decay & hit-stop recovery) from simDt (physics bodies & timers).
@@ -372,6 +523,10 @@ export function stepSimulation(
   // Shallow-clone mutable top-level containers while keeping pure functional contract
   const state: SimulationState = {
     ...prevState,
+    guideAssist: {
+      ...prevState.guideAssist,
+      waypoints: prevState.guideAssist.waypoints.map((p) => ({ ...p })),
+    },
     player: { ...prevState.player },
     trafficLight: { ...prevState.trafficLight },
     cars: prevState.cars.map((c) => ({ ...c })),
@@ -546,64 +701,170 @@ export function stepSimulation(
   }
   state.cars = remainingCars;
 
-  // 3. Player Movement (First-Person heading steering OR 2D keyboard/tap-to-walk)
+  // 3. Passerby Guided Elbow Assist ("找个人帮帮" — embodies 《科学助盲三件事》 live in gameplay!)
+  if (input.requestHelp && !state.guideAssist.active) {
+    const plan = buildPasserbyGuidePlan(state);
+    state.metrics.helpRequests += 1;
+    state.guideAssist = {
+      active: true,
+      stage: 'searching',
+      timerSec: 0.85,
+      waypoints: plan.waypoints,
+      finishLine: plan.finishLine,
+      helperX: state.player.x + Math.cos(state.player.angle) * 26,
+      helperY: state.player.y - 16,
+    };
+    state.activeWhisper = plan.startLine;
+    state.whisperTimer = 5.5;
+    events.push({ type: 'help-started', line: plan.startLine });
+  }
+
+  // 4. Player Movement (Guided Elbow Escort OR First-Person heading steering OR 2D keyboard/tap-to-walk)
   let dirX = input.moveX;
   let dirY = input.moveY;
   const isFirstPerson = Boolean(input.firstPerson);
-
-  if (input.firstPerson) {
-    const TURN_SPEED_RAD = 2.05; // crisp comfortable first-person turn speed
-    state.player.angle += input.firstPerson.turn * TURN_SPEED_RAD * simDt + input.firstPerson.yawDeltaRad;
-    // Normalize angle to [-PI, PI]
-    while (state.player.angle > Math.PI) state.player.angle -= Math.PI * 2;
-    while (state.player.angle < -Math.PI) state.player.angle += Math.PI * 2;
-
-    const fwdX = Math.cos(state.player.angle);
-    const fwdY = Math.sin(state.player.angle);
-    // Right vector in 2D screen/world coords (+X east, +Y south): right of East (+1,0) is South (0,+1)
-    const rightX = -fwdY;
-    const rightY = fwdX;
-
-    dirX = fwdX * input.firstPerson.forward + rightX * input.firstPerson.strafe;
-    dirY = fwdY * input.firstPerson.forward + rightY * input.firstPerson.strafe;
-    const mag = Math.hypot(dirX, dirY);
-    if (mag > 1) {
-      dirX /= mag;
-      dirY /= mag;
-    }
-  } else if (Math.abs(dirX) < 0.05 && Math.abs(dirY) < 0.05 && input.walkTarget) {
-    const tdx = input.walkTarget.x - state.player.x;
-    const tdy = input.walkTarget.y - state.player.y;
-    const tdist = Math.hypot(tdx, tdy);
-    if (tdist > 8) {
-      dirX = tdx / tdist;
-      dirY = tdy / tdist;
-    }
-  } else {
-    const mag = Math.hypot(dirX, dirY);
-    if (mag > 1) {
-      dirX /= mag;
-      dirY /= mag;
-    }
-  }
-
-  // Blend knockback velocity decay + player intended velocity
-  const targetVx = dirX * PLAYER_SPEED;
-  const targetVy = dirY * PLAYER_SPEED;
-  const accel = 1 - Math.exp(-16 * simDt);
-  state.player.vx += (targetVx - state.player.vx) * accel;
-  state.player.vy += (targetVy - state.player.vy) * accel;
-
   const prevX = state.player.x;
   const prevY = state.player.y;
-  state.player.x += state.player.vx * simDt;
-  state.player.y += state.player.vy * simDt;
 
-  if (Math.hypot(dirX, dirY) > 0.1) {
-    if (!isFirstPerson) {
-      state.player.angle = Math.atan2(dirY, dirX);
+  if (state.guideAssist.active) {
+    const ga = state.guideAssist;
+    if (ga.stage === 'searching') {
+      ga.timerSec -= simDt;
+      state.player.vx *= 0.82;
+      state.player.vy *= 0.82;
+      // Stranger steps gently into position half a step ahead & left of your elbow
+      const targetHx = state.player.x + 22;
+      const targetHy = state.player.y - 14;
+      ga.helperX += (targetHx - ga.helperX) * Math.min(1, simDt * 5);
+      ga.helperY += (targetHy - ga.helperY) * Math.min(1, simDt * 5);
+      if (ga.timerSec <= 0) {
+        ga.stage = 'escorting';
+      }
+    } else {
+      const nextWp = ga.waypoints[0];
+      if (!nextWp) {
+        ga.active = false;
+        ga.stage = 'idle';
+        state.player.angle = 0;
+        state.activeWhisper = ga.finishLine;
+        state.whisperTimer = 4.6;
+        events.push({ type: 'help-finished', line: ga.finishLine });
+      } else {
+        // Wait safely at crosswalk curb if heading into crosswalk while light is red or car is passing
+        const headingAcross =
+          state.player.x < WORLD_CONFIG.CROSSWALK_X + 10 &&
+          nextWp.x > WORLD_CONFIG.CROSSWALK_X + 40;
+        const carInCrosswalk = state.cars.some(
+          (c) => c.axis === 'vertical' && c.y > 110 && c.y < 370,
+        );
+        if (headingAcross && (state.trafficLight.phase === 'red' || carInCrosswalk)) {
+          ga.stage = 'waiting-crosswalk';
+          state.player.vx *= 0.8;
+          state.player.vy *= 0.8;
+          // Smoothly face East toward the zebra crossing while waiting calmly
+          state.player.angle += (0 - state.player.angle) * Math.min(1, simDt * 5);
+          ga.helperX = state.player.x + 24;
+          ga.helperY = state.player.y - 14;
+        } else {
+          if (ga.stage === 'waiting-crosswalk') {
+            const goLine =
+              '“绿灯亮了！斑马线就在正前方 12 点方向，宽约 10 米，搭稳我的手肘，我们一起过。”';
+            state.activeWhisper = goLine;
+            state.whisperTimer = 4.8;
+            events.push({ type: 'help-started', line: goLine });
+          }
+          ga.stage = 'escorting';
+          const wdx = nextWp.x - state.player.x;
+          const wdy = nextWp.y - state.player.y;
+          const wdist = Math.hypot(wdx, wdy);
+          if (wdist < 14) {
+            ga.waypoints.shift();
+          } else {
+            const gSpeed = PLAYER_SPEED * 1.18;
+            state.player.vx = (wdx / wdist) * gSpeed;
+            state.player.vy = (wdy / wdist) * gSpeed;
+            state.player.x += state.player.vx * simDt;
+            state.player.y += state.player.vy * simDt;
+
+            const desiredAngle = Math.atan2(wdy, wdx);
+            let adiff = desiredAngle - state.player.angle;
+            while (adiff > Math.PI) adiff -= Math.PI * 2;
+            while (adiff < -Math.PI) adiff += Math.PI * 2;
+            state.player.angle += adiff * Math.min(1, simDt * 6.5);
+            state.player.caneSweepPhase += simDt * 6.0;
+
+            ga.helperX = state.player.x + Math.cos(state.player.angle) * 26 - Math.sin(state.player.angle) * 14;
+            ga.helperY = state.player.y + Math.sin(state.player.angle) * 26 + Math.cos(state.player.angle) * 14;
+          }
+        }
+      }
     }
-    state.player.caneSweepPhase += simDt * 6.5;
+  } else {
+    if (input.firstPerson) {
+      const TURN_SPEED_RAD = 2.05; // crisp comfortable first-person turn speed
+      state.player.angle += input.firstPerson.turn * TURN_SPEED_RAD * simDt + input.firstPerson.yawDeltaRad;
+
+      // Natural 4mm tactile groove tracking: when walking forward on horizontal tactile paving
+      // without actively turning, the raised grooves under your shoes gently keep you straight!
+      if (
+        state.player.surface === 'tactile-line' &&
+        input.firstPerson.forward > 0.2 &&
+        Math.abs(input.firstPerson.turn) < 0.05 &&
+        Math.abs(input.firstPerson.yawDeltaRad) < 0.005 &&
+        Math.abs(state.player.angle) < 0.42
+      ) {
+        state.player.angle += (0 - state.player.angle) * Math.min(1, simDt * 3.4);
+      }
+
+      // Normalize angle to [-PI, PI]
+      while (state.player.angle > Math.PI) state.player.angle -= Math.PI * 2;
+      while (state.player.angle < -Math.PI) state.player.angle += Math.PI * 2;
+
+      const fwdX = Math.cos(state.player.angle);
+      const fwdY = Math.sin(state.player.angle);
+      // Right vector in 2D screen/world coords (+X east, +Y south): right of East (+1,0) is South (0,+1)
+      const rightX = -fwdY;
+      const rightY = fwdX;
+
+      dirX = fwdX * input.firstPerson.forward + rightX * input.firstPerson.strafe;
+      dirY = fwdY * input.firstPerson.forward + rightY * input.firstPerson.strafe;
+      const mag = Math.hypot(dirX, dirY);
+      if (mag > 1) {
+        dirX /= mag;
+        dirY /= mag;
+      }
+    } else if (Math.abs(dirX) < 0.05 && Math.abs(dirY) < 0.05 && input.walkTarget) {
+      const tdx = input.walkTarget.x - state.player.x;
+      const tdy = input.walkTarget.y - state.player.y;
+      const tdist = Math.hypot(tdx, tdy);
+      if (tdist > 8) {
+        dirX = tdx / tdist;
+        dirY = tdy / tdist;
+      }
+    } else {
+      const mag = Math.hypot(dirX, dirY);
+      if (mag > 1) {
+        dirX /= mag;
+        dirY /= mag;
+      }
+    }
+
+    // Blend knockback velocity decay + player intended velocity
+    const targetVx = dirX * PLAYER_SPEED;
+    const targetVy = dirY * PLAYER_SPEED;
+    const accel = 1 - Math.exp(-16 * simDt);
+    state.player.vx += (targetVx - state.player.vx) * accel;
+    state.player.vy += (targetVy - state.player.vy) * accel;
+
+    state.player.x += state.player.vx * simDt;
+    state.player.y += state.player.vy * simDt;
+
+    if (Math.hypot(dirX, dirY) > 0.1) {
+      if (!isFirstPerson) {
+        state.player.angle = Math.atan2(dirY, dirX);
+      }
+      state.player.caneSweepPhase += simDt * 6.5;
+    }
   }
 
   // 4. Resolve solid collisions with smooth sliding + juicy tactile bump feedback
@@ -637,8 +898,8 @@ export function stepSimulation(
     WORLD_CONFIG.SIDEWALK_BOTTOM - WORLD_CONFIG.PLAYER_RADIUS,
   );
 
-  // Trigger Medium-Tier Game-Feel Juice when bumping a street barrier!
-  if (hitObstacle && hitObstacle.barrierId && state.player.bumpCooldown <= 0) {
+  // Trigger Medium-Tier Game-Feel Juice when bumping a street barrier (never during guided elbow escort!)
+  if (hitObstacle && hitObstacle.barrierId && state.player.bumpCooldown <= 0 && !state.guideAssist.active) {
     const meta = BARRIER_CATALOG[hitObstacle.barrierId];
     // 1.45s cooldown prevents frustrating multi-hit pinballing on the exact same obstacle while squeezing past
     state.player.bumpCooldown = 1.45;
@@ -655,8 +916,8 @@ export function stepSimulation(
     // Helpful spatial detour whisper based on which side of the sidewalk has open passage
     const detourHint =
       obsCy < (WORLD_CONFIG.SIDEWALK_TOP + WORLD_CONFIG.SIDEWALK_BOTTOM) / 2
-        ? '（向右轻偏绕过）'
-        : '（稍向一侧绕过）';
+        ? '（可向右轻绕，或按 H 向路人求助）'
+        : '（可向一侧绕过，或按 H 向路人求助）';
 
     addTrauma(state.juice, 0.36);
     triggerHitStop(state.juice, 0.045);
@@ -864,6 +1125,32 @@ export function stepSimulation(
         72,
         state.metrics.sonarTaps,
       );
+
+      // Practical Orientation & Mobility cane-tap directional feedback when solo in darkness!
+      if (!state.guideAssist.active && state.whisperTimer <= 1.2) {
+        const probeX = state.player.x + Math.cos(state.player.angle) * 44;
+        const probeY = state.player.y + Math.sin(state.player.angle) * 44;
+        const closeAhead = obstacles.find(
+          (obs) =>
+            obs.barrierId &&
+            probeX >= obs.rect.x - 14 &&
+            probeX <= obs.rect.x + obs.rect.w + 14 &&
+            probeY >= obs.rect.y - 14 &&
+            probeY <= obs.rect.y + obs.rect.h + 14,
+        );
+        if (closeAhead) {
+          state.activeWhisper = `盲杖前端探到了${closeAhead.label}——可向右轻绕，或点「向路人求助」。`;
+          state.whisperTimer = 3.2;
+        } else if (surface === 'asphalt') {
+          const toLineY = 274 - state.player.y;
+          const distM = Math.max(1, Math.round(Math.abs(toLineY) / WORLD_CONFIG.PIXELS_PER_METER));
+          // Cross product of player heading & vector toward y=274 tells left vs right!
+          const sideCross = Math.cos(state.player.angle) * toLineY;
+          const sideLabel = sideCross > 0 ? '右侧' : '左侧';
+          state.activeWhisper = `脚下已离开盲道，黄线在你${sideLabel}约 ${distM} 米处（也可点「向路人求助」）。`;
+          state.whisperTimer = 3.0;
+        }
+      }
     }
 
     events.push({

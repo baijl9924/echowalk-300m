@@ -22,6 +22,7 @@ export interface WalkReport {
   totalBumps: number;
   uniqueBarriersHit: BarrierId[];
   crosswalkNearMisses: number;
+  helpRequests: number;
   tactileCoveragePercent: number;
   offTactilePercent: number;
   connectivityPercent: number;
@@ -87,6 +88,7 @@ export function buildWalkReport(state: SimulationState): WalkReport {
     totalBumps: m.bumps.length,
     uniqueBarriersHit: [...m.uniqueBarrierIdsHit],
     crosswalkNearMisses: m.crosswalkNearMisses,
+    helpRequests: m.helpRequests,
     tactileCoveragePercent,
     offTactilePercent,
     connectivityPercent,

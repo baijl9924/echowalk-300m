@@ -40,6 +40,13 @@ class EchoSoundEngine {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
+    if (muted && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore speech synthesis cancellation errors
+      }
+    }
     if (this.ambientMasterGain && this.ctx) {
       const target = muted ? 0.0001 : 0.48;
       this.ambientMasterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.15);
@@ -751,6 +758,63 @@ class EchoSoundEngine {
     this.connectWithPan(engEnv, pan);
     engine.start(now);
     engine.stop(now + dur);
+  }
+
+  /**
+   * Warm human acoustic cue + gentle Mandarin speech when a kind passerby stops to offer their elbow.
+   */
+  public playKindStrangerHelp(spokenLine: string): void {
+    const ctx = this.getReadyContext();
+    if (ctx) {
+      const now = ctx.currentTime;
+      // Soft, warm two-note human chime (C4 -> G4, gentle & comforting against cold rain)
+      [261.63, 392.0].forEach((f, idx) => {
+        const osc = ctx.createOscillator();
+        const filter = ctx.createBiquadFilter();
+        const env = ctx.createGain();
+        osc.type = 'triangle';
+        const t = now + idx * 0.14;
+        osc.frequency.setValueAtTime(f, t);
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(880, t);
+        env.gain.setValueAtTime(0.001, t);
+        env.gain.linearRampToValueAtTime(0.095, t + 0.04);
+        env.gain.exponentialRampToValueAtTime(0.001, t + 0.72);
+        osc.connect(filter);
+        filter.connect(env);
+        env.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.76);
+      });
+    }
+
+    // Optional gentle Mandarin voice via Web Speech API (100% browser native, gracefully skipped if unsupported)
+    if (!this.muted && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        // Speak only the quoted spoken dialogue so narration stays literary on screen
+        const quoteMatch = spokenLine.match(/“([^”]+)”/);
+        const textToSpeak = quoteMatch ? quoteMatch[1] : spokenLine;
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(textToSpeak);
+        utter.lang = 'zh-CN';
+        utter.rate = 0.98;
+        utter.pitch = 1.0;
+        utter.volume = 0.72;
+        window.speechSynthesis.speak(utter);
+      } catch {
+        // Graceful fallback: subtitles + warm chime always work
+      }
+    }
+  }
+
+  public stopSpeech(): void {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
   }
 
   public playRemodelChime(): void {
