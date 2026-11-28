@@ -1,0 +1,285 @@
+import {
+  CheckCircle2,
+  Download,
+  Hammer,
+  Moon,
+  RotateCcw,
+  Sparkles,
+  Wrench,
+  XCircle,
+} from 'lucide-react';
+import { ALL_BARRIER_IDS, BARRIER_CATALOG, BarrierId } from '../core/accessibilityFacts';
+import { WalkReport } from '../core/reportBuilder';
+import {
+  computeAccessibilityConnectivity,
+  countFixedBarriers,
+  RemodelState,
+} from '../core/streetMap';
+
+interface RevealRemodelPanelProps {
+  mode: 'reveal' | 'remodel';
+  report: WalkReport;
+  remodel: RemodelState;
+  selectedBarrierId: BarrierId | null;
+  onSelectBarrier: (id: BarrierId) => void;
+  onToggleBarrier: (id: BarrierId) => void;
+  onFixAllBarriers: () => void;
+  onEnterRemodel: () => void;
+  onRewalkInDarkness: () => void;
+  onOpenActionModal: () => void;
+  onResetOriginalWalk: () => void;
+}
+
+export function RevealRemodelPanel({
+  mode,
+  report,
+  remodel,
+  selectedBarrierId,
+  onSelectBarrier,
+  onToggleBarrier,
+  onFixAllBarriers,
+  onEnterRemodel,
+  onRewalkInDarkness,
+  onOpenActionModal,
+  onResetOriginalWalk,
+}: RevealRemodelPanelProps) {
+  const connectivity = computeAccessibilityConnectivity(remodel);
+  const fixedCount = countFixedBarriers(remodel);
+  const activeMeta = selectedBarrierId ? BARRIER_CATALOG[selectedBarrierId] : null;
+
+  return (
+    <div className="mx-auto w-full max-w-6xl space-y-4 px-4 pb-8 pt-4 sm:px-6">
+      {/* Top Verdict + Metrics Bar */}
+      <section className="rounded-2xl border border-slate-800 bg-[#0B111E] p-5 shadow-2xl">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-2xl space-y-1.5">
+            {mode === 'remodel' ? (
+              <>
+                <div className="flex items-center gap-2 text-xs font-bold text-clear">
+                  <Wrench className="h-4 w-4" />
+                  亲手改造这 300 米街区 · 点击地图编号或下方卡片即可修复
+                </div>
+                <h2 className="text-xl font-extrabold text-white sm:text-2xl">
+                  街区无障碍连通度：
+                  <span className="ml-1 font-mono text-tactile">{connectivity}%</span>
+                  <span className="ml-2 text-sm font-semibold text-slate-400">
+                    （已整改 {fixedCount} / {ALL_BARRIER_IDS.length} 处障碍）
+                  </span>
+                </h2>
+                <p className="text-sm text-slate-300">
+                  移走违停共享单车、给断头电线杆补铺圆点提示砖、给路口装上过街音响——改完后戴回黑幕再走一遍，感受天壤之别。
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-2 text-xs font-bold text-tactile">
+                  <span>黑幕已拉亮 · 青线为盲道行走轨迹，红线为被迫绕离轨迹</span>
+                </div>
+                <h2 className="text-xl font-extrabold text-white sm:text-2xl">
+                  {report.headline}
+                </h2>
+                <p className="text-sm text-slate-300">{report.subline}</p>
+              </>
+            )}
+          </div>
+
+          {/* Primary Action Cluster */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {mode === 'reveal' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={onEnterRemodel}
+                  className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-tactile px-5 py-2.5 text-sm font-extrabold text-void shadow-lg hover:bg-amber-300"
+                >
+                  <Hammer className="h-4 w-4" />
+                  亲手改造这条街
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenActionModal}
+                  className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border border-sonar/60 bg-sonar/15 px-4 py-2.5 text-sm font-bold text-sonar hover:bg-sonar hover:text-void"
+                >
+                  <Download className="h-4 w-4" />
+                  战报 PNG / 12345 反馈卡
+                </button>
+              </>
+            ) : (
+              <>
+                {fixedCount < ALL_BARRIER_IDS.length && (
+                  <button
+                    type="button"
+                    onClick={onFixAllBarriers}
+                    className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border border-clear/60 bg-clear/15 px-4 py-2.5 text-sm font-extrabold text-clear hover:bg-clear hover:text-void"
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    一键全部合规整改
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onRewalkInDarkness}
+                  className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-clear px-5 py-2.5 text-sm font-extrabold text-void shadow-lg hover:bg-emerald-300"
+                >
+                  <Moon className="h-4 w-4" />
+                  戴回黑幕，重走改造后的 300 米
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenActionModal}
+                  className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-bold text-slate-200 hover:border-sonar"
+                >
+                  <Download className="h-4 w-4 text-sonar" />
+                  战报 / 12345 反馈
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* 4 Real Measured Data Pillars */}
+        {mode === 'reveal' && (
+          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-xl border border-slate-800 bg-void/70 p-3.5">
+              <p className="text-xs text-slate-400">实际行走 / 直线最短</p>
+              <p className="tabular-nums-strict mt-1 font-mono text-xl font-extrabold text-sonar">
+                {report.actualMeters}m
+                <span className="ml-1.5 text-xs font-semibold text-slate-400">
+                  ({report.detourRatio}×)
+                </span>
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-void/70 p-3.5">
+              <p className="text-xs text-slate-400">黑暗中真实碰撞</p>
+              <p
+                className={`tabular-nums-strict mt-1 font-mono text-xl font-extrabold ${
+                  report.totalBumps > 0 ? 'text-hazard' : 'text-clear'
+                }`}
+              >
+                {report.totalBumps} 次
+                {report.crosswalkNearMisses > 0 && (
+                  <span className="ml-1.5 text-xs text-hazard">
+                    (+{report.crosswalkNearMisses} 险情)
+                  </span>
+                )}
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-void/70 p-3.5">
+              <p className="text-xs text-slate-400">被迫脱离盲道比例</p>
+              <p className="tabular-nums-strict mt-1 font-mono text-xl font-extrabold text-tactile">
+                {report.offTactilePercent}%
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-void/70 p-3.5">
+              <p className="text-xs text-slate-400">盲杖声呐探路 / 用时</p>
+              <p className="tabular-nums-strict mt-1 font-mono text-xl font-extrabold text-ivory">
+                {report.sonarTaps} 次
+                <span className="ml-1.5 text-xs font-normal text-slate-400">
+                  · {report.elapsedSec}s
+                </span>
+              </p>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Selected Barrier Legal & Reality Detail Strip */}
+      {activeMeta && (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-[#0F1726] px-5 py-4">
+          <div className="max-w-3xl space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-extrabold ${
+                  remodel[activeMeta.id]
+                    ? 'bg-clear/20 text-clear'
+                    : 'bg-hazard/20 text-hazard'
+                }`}
+              >
+                {remodel[activeMeta.id] ? '✓ 已合规整改' : '✕ 现实常见障碍'}
+              </span>
+              <h3 className="text-base font-extrabold text-white">{activeMeta.title}</h3>
+              <span className="text-xs text-tactile">{activeMeta.lawReference}</span>
+            </div>
+            <p className="text-xs leading-relaxed text-slate-300">
+              {remodel[activeMeta.id] ? activeMeta.remodelResultNote : activeMeta.realityNote}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onToggleBarrier(activeMeta.id)}
+            className={`min-h-[42px] shrink-0 rounded-xl px-4 py-2 text-xs font-extrabold transition-colors ${
+              remodel[activeMeta.id]
+                ? 'border border-slate-600 bg-slate-800 text-slate-200 hover:border-hazard'
+                : 'bg-clear text-void hover:bg-emerald-300'
+            }`}
+          >
+            {remodel[activeMeta.id] ? '撤销整改（恢复原状）' : `整改：${activeMeta.remodelActionLabel}`}
+          </button>
+        </section>
+      )}
+
+      {/* 7 Iconic Urban Barriers Interactive Grid */}
+      <section className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+        {ALL_BARRIER_IDS.map((id, idx) => {
+          const meta = BARRIER_CATALOG[id];
+          const fixed = remodel[id];
+          const hit = report.uniqueBarriersHit.includes(id);
+          const selected = selectedBarrierId === id;
+
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => {
+                onSelectBarrier(id);
+                if (mode === 'remodel') {
+                  onToggleBarrier(id);
+                }
+              }}
+              className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition-all ${
+                fixed
+                  ? 'border-clear/50 bg-clear/10 hover:bg-clear/15'
+                  : selected
+                    ? 'border-sonar bg-slate-900 ring-1 ring-sonar/50'
+                    : 'border-slate-800 bg-[#0B111E] hover:border-slate-600'
+              }`}
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-bold text-slate-400">#{idx + 1}</span>
+                  {fixed ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-clear">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      已整改
+                    </span>
+                  ) : hit ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-hazard">
+                      <XCircle className="h-3.5 w-3.5" />
+                      刚才撞到
+                    </span>
+                  ) : (
+                    <span className="text-[11px] font-semibold text-slate-400">未修复</span>
+                  )}
+                </div>
+                <p className="mt-1.5 text-sm font-extrabold text-white">{meta.shortTag}</p>
+                <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-slate-400">
+                  {fixed ? meta.remodelResultNote : meta.remodelActionLabel}
+                </p>
+              </div>
+            </button>
+          );
+        })}
+
+        {/* Restart Original Walk Card */}
+        <button
+          type="button"
+          onClick={onResetOriginalWalk}
+          className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-700 bg-void/50 p-3.5 text-center text-slate-300 transition-colors hover:border-sonar hover:text-white"
+        >
+          <RotateCcw className="h-5 w-5 text-sonar" />
+          <span className="text-xs font-bold">重新体验原始暗夜 300m</span>
+        </button>
+      </section>
+    </div>
+  );
+}
