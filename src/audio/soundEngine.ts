@@ -484,25 +484,44 @@ class EchoSoundEngine {
     const now = ctx.currentTime;
 
     if (material === 'car-horn') {
+      // Wet-asphalt sudden brake screech + muted tense car horn (realistic crosswalk scare!)
+      if (this.noiseBuffer) {
+        const skid = ctx.createBufferSource();
+        skid.buffer = this.noiseBuffer;
+        const skidFilter = ctx.createBiquadFilter();
+        skidFilter.type = 'bandpass';
+        skidFilter.frequency.setValueAtTime(1650, now);
+        skidFilter.frequency.exponentialRampToValueAtTime(680, now + 0.34);
+        skidFilter.Q.setValueAtTime(5.5, now);
+        const skidEnv = ctx.createGain();
+        skidEnv.gain.setValueAtTime(0.001, now);
+        skidEnv.gain.linearRampToValueAtTime(0.16, now + 0.03);
+        skidEnv.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+        skid.connect(skidFilter);
+        skidFilter.connect(skidEnv);
+        skidEnv.connect(ctx.destination);
+        skid.start(now, Math.random() * 1.5, 0.4);
+      }
+
       for (const freq of [392, 493.88]) {
         const osc = ctx.createOscillator();
         const env = ctx.createGain();
         const filter = ctx.createBiquadFilter();
         osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(freq, now);
+        osc.frequency.setValueAtTime(freq, now + 0.04);
         filter.type = 'lowpass';
-        filter.frequency.setValueAtTime(1050, now);
+        filter.frequency.setValueAtTime(1050, now + 0.04);
 
-        env.gain.setValueAtTime(0.001, now);
-        env.gain.linearRampToValueAtTime(0.11, now + 0.025);
-        env.gain.setValueAtTime(0.11, now + 0.26);
-        env.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+        env.gain.setValueAtTime(0.001, now + 0.04);
+        env.gain.linearRampToValueAtTime(0.11, now + 0.065);
+        env.gain.setValueAtTime(0.11, now + 0.3);
+        env.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
 
         osc.connect(filter);
         filter.connect(env);
         env.connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.46);
+        osc.start(now + 0.04);
+        osc.stop(now + 0.5);
       }
       return;
     }
@@ -575,26 +594,40 @@ class EchoSoundEngine {
     if (!ctx || !this.noiseBuffer) return;
 
     const now = ctx.currentTime;
-    const dur = 0.95;
+    const dur = 1.05;
+    // Layer 1: Wet-asphalt tire spray Doppler sweep
     const noise = ctx.createBufferSource();
     noise.buffer = this.noiseBuffer;
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(420, now);
-    filter.frequency.exponentialRampToValueAtTime(135, now + dur);
-    filter.Q.setValueAtTime(0.95, now);
+    filter.frequency.setValueAtTime(540, now);
+    filter.frequency.exponentialRampToValueAtTime(140, now + dur);
+    filter.Q.setValueAtTime(0.85, now);
 
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.001, now);
-    env.gain.linearRampToValueAtTime(0.24, now + dur * 0.32);
+    env.gain.linearRampToValueAtTime(0.28, now + dur * 0.28);
     env.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
     noise.connect(filter);
     filter.connect(env);
     this.connectWithPan(env, pan);
-
     noise.start(now, Math.random() * 1.8, dur + 0.05);
+
+    // Layer 2: Low-frequency engine body rumble passing close by
+    const engine = ctx.createOscillator();
+    const engEnv = ctx.createGain();
+    engine.type = 'triangle';
+    engine.frequency.setValueAtTime(108, now);
+    engine.frequency.exponentialRampToValueAtTime(58, now + dur * 0.85);
+    engEnv.gain.setValueAtTime(0.001, now);
+    engEnv.gain.linearRampToValueAtTime(0.085, now + dur * 0.25);
+    engEnv.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.9);
+    engine.connect(engEnv);
+    this.connectWithPan(engEnv, pan);
+    engine.start(now);
+    engine.stop(now + dur);
   }
 
   public playRemodelChime(): void {

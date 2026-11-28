@@ -289,8 +289,8 @@ export function createSimulationState(
       trail: [{ x: start.x, y: start.y, onTactile: true }],
     },
     activeWhisper: isRemodeledRun
-      ? '街区已完成无障碍改造。敲击盲杖，感受顺畅连通的 300 米。'
-      : '黑暗降临。按空格或点击屏幕敲击盲杖，顺着脚下金色盲道前往 300 米外的药店。',
+      ? '这条街已清理畅通。敲击盲杖，听声音安静走完这 300 米。'
+      : '眼前一片昏暗。按空格或轻点画面敲击盲杖，听车流与脚下盲道前往 300 米外的药店。',
     whisperTimer: 5.5,
     arrived: false,
     timeSec: 0,
@@ -481,15 +481,20 @@ export function stepSimulation(
     });
   }
 
-  const hasVerticalCar = state.cars.some((c) => c.axis === 'vertical');
-  if (tl.phase === 'red' && !hasVerticalCar && tl.timerSec > 1.4) {
+  // Steady evening cross-traffic during RED pedestrian light (creates unmistakable audio/light conflict at crosswalk!)
+  const verticalCars = state.cars.filter((c) => c.axis === 'vertical');
+  const canSpawnNextVertical =
+    verticalCars.length === 0 ||
+    (verticalCars.length < 2 && verticalCars.every((c) => c.y > 220));
+  if (tl.phase === 'red' && canSpawnNextVertical && tl.timerSec > 1.2) {
+    const laneOffset = verticalCars.length % 2 === 0 ? 22 : 70;
     state.cars.push({
       id: state.nextCarId++,
       axis: 'vertical',
-      x: WORLD_CONFIG.CROSSWALK_X + 34,
-      y: -70,
+      x: WORLD_CONFIG.CROSSWALK_X + laneOffset,
+      y: -75,
       vx: 0,
-      vy: 265,
+      vy: 272,
       w: 36,
       h: 66,
       passedPlayer: false,
@@ -732,8 +737,8 @@ export function stepSimulation(
         state.metrics.crosswalkNearMisses,
       );
       const whisper = state.remodel['silent-crosswalk']
-        ? '急刹车鸣笛！请等绿灯过街提示音响起再迈步！'
-        : '急刹车鸣笛！无声红绿灯路口刚才有车疾驰而过——请听车流停歇后再通行！';
+        ? '急刹车贴着膝盖停下。请等绿灯过街提示音稳稳响起再迈步。'
+        : '急刹车贴着膝盖停下。你退回马路牙子，手心冰凉——这个路口没有过街提示音，只能听车流彻底安静下来再过。';
       state.activeWhisper = whisper;
       state.whisperTimer = 4.8;
       events.push({ type: 'near-miss', x: state.player.x, y: state.player.y, whisper });
@@ -763,6 +768,18 @@ export function stepSimulation(
         onTactile: surface !== 'asphalt',
       });
     }
+  }
+
+  // Contextual curb-approach whisper right as player steps onto the warning dot pad before the crosswalk!
+  if (
+    state.player.x >= 770 &&
+    state.player.x < WORLD_CONFIG.CROSSWALK_X &&
+    prevX < 770
+  ) {
+    state.activeWhisper = state.remodel['silent-crosswalk']
+      ? '脚下踩到了路口圆点砖——听见稳稳的绿灯过街提示音再安心走过去。'
+      : '脚下踩到了圆点警示砖——前面是马路，没有过街提示音。先停下听清车流声。';
+    state.whisperTimer = 4.6;
   }
 
   // Contextual whisper when entering silent crosswalk for the first time

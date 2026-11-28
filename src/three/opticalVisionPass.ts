@@ -82,35 +82,34 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
     vec3 impaired = sharp;
 
     if (uVisionMode == 0) {
-      // === MODE 0: 重度低视力 + 畏光眩光 (Low Vision + Cataract/Photophobia Glare) ===
-      // Keep lower foreground slightly less blurred when cane taps (tactile confirmation!), heavily defocused ahead
-      float caneFocusBoost = uCanePulse * (1.0 - smoothstep(0.15, 0.72, vUv.y));
-      float blurRadius = mix(24.0, 11.0, caneFocusBoost * 0.65);
+      // === MODE 0: 极度低视力 + 严重畏光眩光 (Severe Low Vision — genuinely hard to discern obstacles) ===
+      float caneFocusBoost = uCanePulse * (1.0 - smoothstep(0.08, 0.46, vUv.y));
+      float blurRadius = mix(46.0, 28.0, caneFocusBoost * 0.45);
       vec3 heavyBlur = sampleOpticalBlur(vUv, blurRadius);
-      vec3 wideGlare = sampleOpticalBlur(vUv, 48.0);
+      vec3 wideGlare = sampleOpticalBlur(vUv, 64.0);
 
-      // Photophobia glare scatter: bright headlights, streetlamps & neon bleed into milky haze!
+      // Heavy photophobia glare washout from oncoming headlights & streetlamps
       float brightLum = dot(wideGlare, vec3(0.2126, 0.7152, 0.0722));
-      vec3 glareBloom = max(wideGlare - vec3(0.24), vec3(0.0)) * 1.45;
+      vec3 glareBloom = max(wideGlare - vec3(0.20), vec3(0.0)) * 1.65;
 
-      // Reduced contrast & milky cataract veil
-      vec3 lowContrast = mix(vec3(0.16, 0.17, 0.19), heavyBlur, 0.62);
-      impaired = lowContrast + glareBloom + vec3(brightLum * 0.14);
+      // Very murky, dim low-contrast cataract haze (cannot read obstacles down the block!)
+      vec3 lowContrast = mix(vec3(0.055, 0.062, 0.075), heavyBlur, 0.42);
+      impaired = lowContrast + glareBloom + vec3(brightLum * 0.12);
 
-      // Subtle tactile edge confirmation ripple from bottom-center when cane taps
+      // Subtle short-range underfoot cane confirmation ripple (lower screen only)
       if (uCanePulse > 0.02) {
-        float ringDist = length((vUv - vec2(0.5, 0.12)) * vec2(aspect, 1.0));
-        float targetR = (1.0 - uCanePulse) * 1.15;
-        float ring = (1.0 - smoothstep(0.0, 0.09, abs(ringDist - targetR))) * uCanePulse;
+        float lowerMask = 1.0 - smoothstep(0.18, 0.52, vUv.y);
+        float ringDist = length((vUv - vec2(0.5, 0.10)) * vec2(aspect, 1.0));
+        float targetR = (1.0 - uCanePulse) * 0.65;
+        float ring = (1.0 - smoothstep(0.0, 0.08, abs(ringDist - targetR))) * uCanePulse * lowerMask;
         float edge = sampleTactileEdge(vUv);
-        impaired += vec3(0.95, 0.76, 0.30) * ring * (0.25 + edge * 0.75);
+        impaired += vec3(0.88, 0.72, 0.34) * ring * (0.16 + edge * 0.48);
       }
 
-      // Soft peripheral eye dimming
-      impaired *= 1.0 - smoothstep(0.52, 1.18, distCenter) * 0.55;
+      // Heavy peripheral eye dimming
+      impaired *= 1.0 - smoothstep(0.36, 1.02, distCenter) * 0.72;
     } else if (uVisionMode == 1) {
       // === MODE 1: 管状视野 (Tunnel Vision — Glaucoma / Retinitis Pigmentosa) ===
-      // Organic slightly uneven ~14-degree central pinhole; periphery swallowed by darkness
       float angle = atan(centered.y, centered.x);
       float wobble = sin(angle * 3.0 + 0.6) * 0.012 + cos(angle * 5.0) * 0.008;
       float tunnelRadius = 0.21 + wobble + uCanePulse * 0.035;
@@ -119,11 +118,9 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
 
       vec3 midBlur = sampleOpticalBlur(vUv, 14.0);
       vec3 viewCol = mix(sharp, midBlur, softBlurMask * 0.85);
-      // Slight dimness in dusk night-blindness (nyctalopia common in RP!)
       impaired = viewCol * tunnelMask * 0.88 + vec3(0.006, 0.009, 0.015) * (1.0 - tunnelMask);
     } else if (uVisionMode == 2) {
       // === MODE 2: 中心暗点 (Central Scotoma — Macular Degeneration) ===
-      // Organic warped dark cloudy blind spot dead-center of gaze; periphery remains usable!
       float angle = atan(centered.y, centered.x);
       float scotomaR = 0.21 + sin(angle * 3.0 + uTime * 0.25) * 0.018 + cos(angle * 4.0) * 0.014;
       float warpAmt = (1.0 - smoothstep(0.0, scotomaR * 1.5, distCenter)) * 0.025;
@@ -134,28 +131,34 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
       float scotomaMask = 1.0 - smoothstep(scotomaR * 0.55, scotomaR * 1.18, distCenter);
       impaired = mix(periph, coreCloud, scotomaMask * 0.94);
     } else {
-      // === MODE 3: 全盲 · 仅存微弱光感 + 盲杖触觉声呐波纹 (Light Perception + Acoustic Tactile Echo) ===
-      // Extract ONLY strong light halos (rushing car headlights, overhead streetlamps, pharmacy neon)
-      vec3 superBlur = sampleOpticalBlur(vUv, 52.0);
-      vec3 lightPerception = max(superBlur - vec3(0.28), vec3(0.0)) * 0.72;
-      impaired = vec3(0.008, 0.012, 0.020) + lightPerception;
+      // === MODE 3 (DEFAULT): 真实全盲 · 仅存极微弱光感与盲杖近身触觉 ===
+      // Near-total oppressive darkness: you CANNOT see the yellow path, bikes, or pole ahead.
+      // Threshold by scalar LUMINANCE (not per-channel RGB!) so yellow pavement never turns red,
+      // and ONLY intense light sources (sweeping crosswalk headlights, streetlamps, pharmacy neon)
+      // bleed through as ghostly pale desaturated light-perception halos!
+      vec3 superBlur = sampleOpticalBlur(vUv, 64.0);
+      float lum = dot(superBlur, vec3(0.2126, 0.7152, 0.0722));
+      float lightStrength = smoothstep(0.46, 1.15, lum);
+      vec3 lightPerception = mix(vec3(lum), superBlur, 0.28) * lightStrength * 0.72;
+      impaired = vec3(0.004, 0.0055, 0.009) + lightPerception;
 
-      // Keep foreground white cane subtly tangible at bottom-right so player stays grounded
-      float caneRegion = smoothstep(0.54, 0.88, vUv.x) * (1.0 - smoothstep(0.0, 0.45, vUv.y));
-      impaired += sharp * caneRegion * 0.22;
+      // Subtle sense of your own white cane in your right hand so body orientation feels grounded
+      float caneRegion = smoothstep(0.56, 0.90, vUv.x) * (1.0 - smoothstep(0.0, 0.38, vUv.y));
+      impaired += sharp * caneRegion * 0.16;
 
-      // Tactile/acoustic echo wave expanding upward from cane tap on pavement!
+      // Intimate SHORT-RANGE tactile cane tap feedback (only within ~2m cane reach at bottom foreground —
+      // NEVER a full-screen radar! Soft silver-ivory & muted amber ridges fade quietly back to darkness.)
       if (uCanePulse > 0.01) {
-        float ringDist = length((vUv - vec2(0.5, 0.10)) * vec2(aspect, 1.0));
-        float waveR = (1.0 - uCanePulse) * 1.28;
-        float band = 1.0 - smoothstep(0.0, 0.14, abs(ringDist - waveR));
-        float wake = step(ringDist, waveR) * pow(uCanePulse, 1.15) * 0.55;
+        float reachMask = (1.0 - smoothstep(0.04, 0.42, vUv.y)) * (1.0 - smoothstep(0.18, 0.62, abs(vUv.x - 0.5)));
+        float ringDist = length((vUv - vec2(0.5, 0.05)) * vec2(aspect, 1.0));
+        float waveR = (1.0 - uCanePulse) * 0.56;
+        float band = 1.0 - smoothstep(0.0, 0.10, abs(ringDist - waveR));
+        float wake = step(ringDist, waveR) * pow(uCanePulse, 1.45) * 0.34;
         float edge = sampleTactileEdge(vUv);
 
-        // Preserve real scene hue cues gently (gold tactile path / red hazard / green pharmacy) on echo edges!
-        vec3 echoTint = mix(vec3(0.68, 0.86, 0.95), normalize(sharp + vec3(0.15)), 0.65);
-        impaired += echoTint * edge * (band * 1.55 + wake * 0.85) * uCanePulse;
-        impaired += vec3(0.24, 0.82, 0.88) * band * 0.18 * uCanePulse;
+        vec3 tactileHue = vec3(0.78, 0.75, 0.66);
+        impaired += tactileHue * edge * (band * 0.92 + wake * 0.46) * uCanePulse * reachMask;
+        impaired += vec3(0.84, 0.74, 0.48) * band * 0.09 * uCanePulse * reachMask;
       }
     }
 

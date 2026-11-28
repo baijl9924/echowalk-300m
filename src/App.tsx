@@ -29,7 +29,7 @@ type ScreenMode = 'title' | 'walk' | 'reveal' | 'remodel';
 
 export function App() {
   const [screen, setScreen] = useState<ScreenMode>('title');
-  const [visionMode, setVisionMode] = useState<VisionModeId>('low-vision');
+  const [visionMode, setVisionMode] = useState<VisionModeId>('light-perception');
   const [peekingClear, setPeekingClear] = useState(false);
 
   const [remodel, setRemodel] = useState<RemodelState>(() => createInitialRemodelState());
@@ -66,7 +66,7 @@ export function App() {
   const walkTarget2DRef = useRef<Point | null>(null);
   const pendingSonarRef = useRef<boolean>(false);
   const shakeEnabledRef = useRef<boolean>(true);
-  const visionModeRef = useRef<VisionModeId>('low-vision');
+  const visionModeRef = useRef<VisionModeId>('light-perception');
   const peekingClearRef = useRef<boolean>(false);
   const clarityAnimRef = useRef<number>(0);
   const revealProgressRef = useRef<number>(0);

@@ -138,7 +138,7 @@ function buildRealisticCar(axis: 'horizontal' | 'vertical', bodyColorHex: number
   const beamMat = new THREE.MeshBasicMaterial({
     color: 0xfff3cc,
     transparent: true,
-    opacity: 0.24,
+    opacity: axis === 'vertical' ? 0.36 : 0.24,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
@@ -171,6 +171,13 @@ function buildRealisticCar(axis: 'horizontal' | 'vertical', bodyColorHex: number
     beam.rotation.z = Math.PI / 2;
     beam.position.set(7.45, 0.65, lz);
     car.add(hl, tl, beam);
+  }
+
+  // Bright headlight wash on crosswalk cars so their beams visibly sweep through blind light-perception!
+  if (axis === 'vertical') {
+    const headLightGlow = new THREE.PointLight(0xfff4d4, 48, 30, 1.35);
+    headLightGlow.position.set(3.4, 1.1, 0);
+    car.add(headLightGlow);
   }
 
   car.add(lower, cabin);
