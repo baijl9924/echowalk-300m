@@ -9,6 +9,7 @@ import {
 import { VISION_MODES, VisionModeId } from '../core/visionModes';
 import { OpticalVisionPass } from './opticalVisionPass';
 import {
+  createApartmentTowerTexture,
   createAsphaltTexture,
   createHazardFenceTexture,
   createShopfrontTexture,
@@ -192,6 +193,57 @@ function buildRealisticCar(axis: 'horizontal' | 'vertical', bodyColorHex: number
 }
 
 /**
+ * Evening passerby silhouette holding an umbrella & walking calmly past in the rain.
+ */
+function buildUmbrellaPedestrian(umbrellaHex: number, coatHex: number, hasPhoneGlow: boolean): THREE.Group {
+  const person = new THREE.Group();
+  const coatMat = new THREE.MeshStandardMaterial({ color: coatHex, roughness: 0.88 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.7 });
+  const umbMat = new THREE.MeshStandardMaterial({
+    color: umbrellaHex,
+    roughness: 0.45,
+    metalness: 0.1,
+    side: THREE.DoubleSide,
+  });
+
+  const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.78, 8), pantsMat);
+  legL.position.set(-0.08, 0.39, 0);
+  const legR = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.78, 8), pantsMat);
+  legR.position.set(0.08, 0.39, 0);
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.23, 0.76, 10), coatMat);
+  torso.position.set(0, 1.12, 0);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), skinMat);
+  head.position.set(0, 1.62, 0);
+
+  // Umbrella shaft + dome canopy
+  const shaft = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.012, 0.012, 0.72, 6),
+    new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.6 }),
+  );
+  shaft.position.set(0.14, 1.68, 0.06);
+  const canopy = new THREE.Mesh(
+    new THREE.SphereGeometry(0.68, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.42),
+    umbMat,
+  );
+  canopy.position.set(0.12, 1.56, 0.04);
+
+  person.add(legL, legR, torso, head, shaft, canopy);
+
+  // Subtle glowing smartphone screen held by indifferent commuter
+  if (hasPhoneGlow) {
+    const phone = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.14, 0.015),
+      new THREE.MeshBasicMaterial({ color: 0xdbeafe }),
+    );
+    phone.position.set(-0.14, 1.26, 0.24);
+    phone.rotation.x = -0.5;
+    person.add(phone);
+  }
+  return person;
+}
+
+/**
  * Detailed 3D White Cane held in the bottom-right foreground of the first-person camera.
  */
 function buildRealisticWhiteCane(): THREE.Group {
@@ -249,6 +301,15 @@ export class FirstPersonSonarWorld {
 
   private readonly dynamicGroup = new THREE.Group();
   private readonly carMeshes = new Map<number, THREE.Group>();
+  private readonly ambientCars: Array<{ mesh: THREE.Group; speedMps: number; minX: number; maxX: number }> = [];
+  private readonly pedestrians: Array<{
+    mesh: THREE.Group;
+    speedMps: number;
+    minX: number;
+    maxX: number;
+    baseZ: number;
+    phase: number;
+  }> = [];
   private readonly canePivot: THREE.Group;
   private readonly trafficRedLamp: THREE.MeshBasicMaterial;
   private readonly trafficGreenLamp: THREE.MeshBasicMaterial;
@@ -472,7 +533,92 @@ export class FirstPersonSonarWorld {
       this.scene.add(bldg);
     }
 
-    // 4. Warm Evening Streetlamps lining the sidewalk curb (casts authentic warm pools & glare halos!)
+    // 3B. Complete 360° Chinese Evening City Skyline (so no side ever looks like empty void!):
+    // - Tall lit residential apartment towers rising behind the north shopfronts
+    // - Full row of lit commercial/residential buildings across the 4-lane avenue (south side)
+    // - Far East & West horizon high-rises receding softly into misty twilight fog
+    const towerTexA = createApartmentTowerTexture(1);
+    const towerTexB = createApartmentTowerTexture(2);
+    const towerMatA = new THREE.MeshStandardMaterial({
+      map: towerTexA,
+      emissiveMap: towerTexA,
+      emissive: new THREE.Color(0xffffff),
+      emissiveIntensity: 0.58,
+      roughness: 0.85,
+    });
+    const towerMatB = new THREE.MeshStandardMaterial({
+      map: towerTexB,
+      emissiveMap: towerTexB,
+      emissive: new THREE.Color(0xffffff),
+      emissiveIntensity: 0.52,
+      roughness: 0.85,
+    });
+    const roofBeaconMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+
+    // North residential high-rises behind the 1-story street shops
+    const northTowers = [
+      { x: 24, w: 30, h: 34, z: swTop - 22 },
+      { x: 64, w: 34, h: 42, z: swTop - 25 },
+      { x: 108, w: 30, h: 36, z: swTop - 23 },
+      { x: 150, w: 34, h: 46, z: swTop - 26 },
+      { x: 218, w: 32, h: 38, z: swTop - 24 },
+      { x: 262, w: 36, h: 48, z: swTop - 26 },
+      { x: 308, w: 34, h: 40, z: swTop - 23 },
+    ];
+    northTowers.forEach((nt, idx) => {
+      const m = idx % 2 === 0 ? towerMatA : towerMatB;
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(nt.w, nt.h, 16), [
+        m, m, sideWallMat, sideWallMat, m, m,
+      ]);
+      tower.position.set(nt.x, nt.h / 2, nt.z);
+      this.scene.add(tower);
+      // Subtle rooftop red aviation warning beacon
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), roofBeaconMat);
+      beacon.position.set(nt.x, nt.h + 0.4, nt.z);
+      this.scene.add(beacon);
+    });
+
+    // Opposite south sidewalk + full row of evening buildings across the 4-lane road!
+    const southSwZ = swBot + 24;
+    const southSw = new THREE.Mesh(new THREE.PlaneGeometry(worldW + 60, 12), swMat);
+    southSw.rotation.x = -Math.PI / 2;
+    southSw.position.set(worldW / 2, 0, southSwZ + 6);
+    this.scene.add(southSw);
+
+    for (let sx = -10; sx <= worldW + 20; sx += 34) {
+      // Leave clean cross-street corridor open at the intersection
+      if (sx > cwX - 10 && sx < cwX + cwW + 10) continue;
+      const idx = Math.abs(Math.round(sx / 34));
+      const sh = 20 + (idx % 4) * 7;
+      const sw = 28 + (idx % 2) * 3;
+      const m = idx % 2 === 0 ? towerMatB : towerMatA;
+      const sb = new THREE.Mesh(new THREE.BoxGeometry(sw, sh, 16), [
+        m, m, sideWallMat, sideWallMat, m, m,
+      ]);
+      sb.position.set(sx, sh / 2, southSwZ + 14);
+      this.scene.add(sb);
+    }
+
+    // Far East & West horizon city skyline towers fading naturally into dusk fog
+    const horizonTowers = [
+      { x: worldW + 22, z: swTop - 6, w: 24, h: 42 },
+      { x: worldW + 26, z: (swTop + swBot) / 2, w: 22, h: 36 },
+      { x: worldW + 24, z: swBot + 20, w: 26, h: 48 },
+      { x: worldW + 52, z: swTop + 14, w: 28, h: 54 },
+      { x: -24, z: swTop - 4, w: 24, h: 38 },
+      { x: -26, z: (swTop + swBot) / 2, w: 22, h: 34 },
+      { x: -24, z: swBot + 18, w: 26, h: 44 },
+    ];
+    horizonTowers.forEach((ht, idx) => {
+      const m = idx % 2 === 0 ? towerMatA : towerMatB;
+      const tb = new THREE.Mesh(new THREE.BoxGeometry(ht.w, ht.h, 20), [
+        m, m, sideWallMat, sideWallMat, m, m,
+      ]);
+      tb.position.set(ht.x, ht.h / 2, ht.z);
+      this.scene.add(tb);
+    });
+
+    // 4. Warm Evening Streetlamps lining BOTH sides of the avenue (casts authentic warm pools & glare halos!)
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.4, metalness: 0.7 });
     const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffdf99 });
     const haloMat = new THREE.MeshBasicMaterial({
@@ -493,22 +639,136 @@ export class FirstPersonSonarWorld {
       halo.position.set(lx, 6.08, swBot - 2.05);
       this.scene.add(post, arm, bulb, halo);
 
-      // Warm sodium point light pools every second lamp to keep FPS locked at 60
+      // Warm sodium point light pools every lamp to illuminate bikes, pedestrians & wet stone
       const ptLight = new THREE.PointLight(0xffcb78, 28, 36, 1.45);
       ptLight.position.set(lx, 5.7, swBot - 2.2);
       this.scene.add(ptLight);
+
+      // Opposite-side avenue streetlamp pole + warm glow globe (completes urban depth across the road!)
+      const oppPost = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 6.4, 8), poleMat);
+      oppPost.position.set(lx + 12, 3.2, swBot + 23.8);
+      const oppBulb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), bulbMat);
+      oppBulb.position.set(lx + 12, 6.1, swBot + 22.4);
+      const oppHalo = new THREE.Mesh(new THREE.SphereGeometry(0.85, 8, 8), haloMat);
+      oppHalo.position.set(lx + 12, 6.1, swBot + 22.4);
+      this.scene.add(oppPost, oppBulb, oppHalo);
     }
 
-    // 5. Realistic Street Trees along outer sidewalk edge (adds vivid urban depth!)
+    // 5. Realistic Street Trees + Steel Anti-Parking Bollards + Municipal Trash Bins + Bus Stop Shelter
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b382a, roughness: 0.92 });
     const leafMat = new THREE.MeshStandardMaterial({ color: 0x1f4733, roughness: 0.85 });
-    for (const tx of [46, 94, 146, 236, 284]) {
+    for (const tx of [38, 66, 96, 128, 158, 224, 256, 288]) {
       const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 2.8, 8), trunkMat);
       trunk.position.set(tx, 1.4, swBot - 1.1);
       const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(1.75, 1), leafMat);
       crown.position.set(tx, 3.8, swBot - 1.1);
       this.scene.add(trunk, crown);
     }
+
+    // Steel roadside bollards & dark-green trash bins along the sidewalk edge
+    const bollardMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.35 });
+    const bollardReflectMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xfacc15,
+      emissiveIntensity: 0.25,
+    });
+    const binMat = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.65 });
+    for (let bx = 18; bx < worldW - 14; bx += 11) {
+      if (bx > cwX - 4 && bx < cwX + cwW + 4) continue;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.82, 8), bollardMat);
+      post.position.set(bx, 0.41, swBot - 0.35);
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.14, 8), bollardReflectMat);
+      ring.position.set(bx, 0.68, swBot - 0.35);
+      this.scene.add(post, ring);
+    }
+    for (const binX of [48, 114, 232, 294]) {
+      const bin = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.05, 0.55), binMat);
+      bin.position.set(binX, 0.525, swBot - 1.35);
+      this.scene.add(bin);
+    }
+
+    // Glowing Evening Bus-Stop Shelter near x = 122m
+    const busStopX = 122;
+    const shelterFrameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.4 });
+    const shelterAdMat = new THREE.MeshBasicMaterial({ color: 0xdbeafe });
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.16, 2.2), shelterFrameMat);
+    roof.position.set(busStopX, 2.85, swBot - 2.1);
+    const adPanel = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.0, 0.18), shelterAdMat);
+    adPanel.position.set(busStopX, 1.5, swBot - 2.9);
+    const adLight = new THREE.PointLight(0x93c5fd, 14, 16, 1.5);
+    adLight.position.set(busStopX, 2.1, swBot - 2.0);
+    this.scene.add(roof, adPanel, adLight);
+
+    // Decorative parked bicycles along north shopfront walls (makes street feel genuinely lived-in!)
+    const wallBikeColors = [0xfacc15, 0x38bdf8, 0x22c55e, 0xe2e8f0];
+    for (let i = 0; i < 12; i += 1) {
+      const bx = 28 + i * 25;
+      if (bx > cwX - 6 && bx < cwX + cwW + 6) continue;
+      for (let j = 0; j < 2; j += 1) {
+        const b = buildRealisticBike(wallBikeColors[(i + j) % wallBikeColors.length]);
+        b.position.set(bx + j * 1.4, 0, swTop + 1.8 + (j % 2) * 0.4);
+        b.rotation.y = (j === 0 ? 0.18 : -0.22);
+        b.scale.setScalar(1.22);
+        this.scene.add(b);
+      }
+    }
+
+    // Curbside parked cars along the far road lane
+    const parkedPaints = [0x334155, 0x475569, 0x1e3a5f, 0x3f3f46, 0x1f2937];
+    [42, 86, 148, 238, 286].forEach((px, idx) => {
+      const parked = buildRealisticCar('horizontal', parkedPaints[idx % parkedPaints.length]);
+      parked.position.set(px, -0.14, swBot + 17.5);
+      this.scene.add(parked);
+    });
+
+    // 4 Continuously Streaming Ambient Traffic Sedans on the Main 4-Lane Avenue!
+    const trafficSpecs = [
+      { x: 40, z: swBot + 5.2, speed: -14.5, paint: 0x94a3b8 },
+      { x: 185, z: swBot + 5.2, speed: -16.0, paint: 0x475569 },
+      { x: 95, z: swBot + 11.2, speed: 15.2, paint: 0x334155 },
+      { x: 255, z: swBot + 11.2, speed: 13.8, paint: 0x64748b },
+    ];
+    for (const ts of trafficSpecs) {
+      const car = buildRealisticCar('horizontal', ts.paint);
+      if (ts.speed > 0) car.rotation.y = 0; // Eastbound lane
+      car.position.set(ts.x, -0.14, ts.z);
+      this.scene.add(car);
+      this.ambientCars.push({ mesh: car, speedMps: ts.speed, minX: -12, maxX: worldW + 12 });
+    }
+
+    // 10 Living Evening Pedestrians Holding Umbrellas Striding Indifferently Along Both Sidewalk Lanes!
+    const umbColors = [0x1e293b, 0x334155, 0x1e3a5f, 0x4c1d3d, 0x475569, 0x0f172a];
+    const coatColors = [0x18181b, 0x1e293b, 0x27272a, 0x292524, 0x172554];
+    const pedSpecs = [
+      { x: 28, z: swTop + 6.2, speed: 1.55, phone: true },
+      { x: 74, z: swTop + 8.5, speed: -1.65, phone: false },
+      { x: 118, z: swBot - 6.8, speed: 1.45, phone: true },
+      { x: 156, z: swTop + 7.2, speed: -1.5, phone: false },
+      { x: 196, z: swBot - 7.5, speed: -1.7, phone: true },
+      { x: 230, z: swTop + 6.8, speed: 1.6, phone: false },
+      { x: 266, z: swBot - 6.2, speed: -1.48, phone: true },
+      { x: 298, z: swTop + 7.8, speed: -1.58, phone: false },
+      { x: 52, z: swBot - 8.2, speed: 1.42, phone: false },
+      { x: 138, z: swTop + 5.8, speed: 1.52, phone: true },
+    ];
+    pedSpecs.forEach((ps, idx) => {
+      const ped = buildUmbrellaPedestrian(
+        umbColors[idx % umbColors.length],
+        coatColors[idx % coatColors.length],
+        ps.phone,
+      );
+      ped.position.set(ps.x, 0, ps.z);
+      ped.rotation.y = ps.speed > 0 ? Math.PI / 2 : -Math.PI / 2;
+      this.scene.add(ped);
+      this.pedestrians.push({
+        mesh: ped,
+        speedMps: ps.speed,
+        minX: 14,
+        maxX: worldW - 14,
+        baseZ: ps.z,
+        phase: idx * 1.1,
+      });
+    });
 
     // 6. Crosswalk Traffic Signal Gantry
     const gantryX = cwX + cwW + 1.1;
@@ -620,17 +880,26 @@ export class FirstPersonSonarWorld {
       const d = toM(obs.rect.h);
 
       if (obs.kind === 'bikes') {
-        // 3 realistic yellow / sky-blue / green shared bikes tangled across the yellow blind path!
-        const bikeColors = [0xfacc15, 0x38bdf8, 0x22c55e];
-        const offsets = [-d * 0.33, 0, d * 0.33];
-        const rots = [0.24, -0.32, 0.16];
-        offsets.forEach((dz, idx) => {
-          const bike = buildRealisticBike(bikeColors[idx]);
-          bike.position.set(cx + (idx - 1) * 0.4, 0, cz + dz);
-          bike.rotation.y = Math.PI / 2 + rots[idx];
-          bike.scale.setScalar(1.32);
+        // Dense, chaotic tangle of 11 shared bikes choking the yellow blind path (no lonely 3-bike gaps!)
+        const bikeColors = [0xfacc15, 0x38bdf8, 0x22c55e, 0xfacc15, 0x38bdf8];
+        const count = 11;
+        for (let idx = 0; idx < count; idx += 1) {
+          const frac = idx / (count - 1) - 0.5; // -0.5 .. +0.5 across full collision width
+          const dz = frac * d * 0.92;
+          const dx = ((idx % 3) - 1) * 1.15 + Math.sin(idx * 2.1) * 0.45;
+          const bike = buildRealisticBike(bikeColors[idx % bikeColors.length]);
+          bike.position.set(cx + dx, 0, cz + dz);
+          bike.rotation.y = Math.PI / 2 + Math.sin(idx * 1.9) * 0.55;
+          // Realistic messy sideways lean (rotation.x tilts laterally without pitching wheels underground!)
+          if (idx === 5) {
+            bike.rotation.x = 0.78;
+            bike.position.y = 0.14;
+          } else if (idx % 3 === 0) {
+            bike.rotation.x = idx % 2 === 0 ? 0.22 : -0.18;
+          }
+          bike.scale.setScalar(1.36);
           this.dynamicGroup.add(bike);
-        });
+        }
       } else if (obs.kind === 'pole') {
         // Real concrete street utility pole with square tree-pit curb & metal crossarms
         const curb = new THREE.Mesh(new THREE.BoxGeometry(w, 0.24, d), concreteMat);
@@ -661,23 +930,28 @@ export class FirstPersonSonarWorld {
           this.dynamicGroup.add(beacon);
         }
       } else if (obs.kind === 'ebike') {
-        const colors = [0xfacc15, 0x38bdf8];
-        [-d * 0.25, d * 0.25].forEach((dz, idx) => {
+        // Dense row of 5 delivery e-bikes parked across the crosswalk exit
+        const colors = [0xfacc15, 0x38bdf8, 0xfacc15, 0x22c55e, 0x38bdf8];
+        for (let idx = 0; idx < 5; idx += 1) {
+          const frac = idx / 4 - 0.5;
           const eb = buildRealisticEbike(colors[idx]);
-          eb.position.set(cx, 0, cz + dz);
-          eb.rotation.y = Math.PI / 2 - 0.18;
+          eb.position.set(cx + ((idx % 2) - 0.5) * 1.1, 0, cz + frac * d * 0.88);
+          eb.rotation.y = Math.PI / 2 + Math.sin(idx * 1.7) * 0.34;
           eb.scale.setScalar(1.42);
           this.dynamicGroup.add(eb);
-        });
+        }
       } else if (obs.kind === 'cafe') {
-        // Outdoor patio wooden railing + round tables + red patio umbrella
+        // Outdoor patio wooden planter fence + 3 patio tables & warm red umbrellas
         const rail = new THREE.Mesh(new THREE.BoxGeometry(w, 1.05, d), woodMat);
         rail.position.set(cx, 0.525, cz);
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.9, 8), concreteMat);
-        pole.position.set(cx, 1.45, cz);
-        const top = new THREE.Mesh(new THREE.ConeGeometry(2.8, 0.85, 12), umbrellaMat);
-        top.position.set(cx, 2.95, cz);
-        this.dynamicGroup.add(rail, pole, top);
+        this.dynamicGroup.add(rail);
+        for (const ox of [-w * 0.3, 0, w * 0.3]) {
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.9, 8), concreteMat);
+          pole.position.set(cx + ox, 1.45, cz);
+          const top = new THREE.Mesh(new THREE.ConeGeometry(2.6, 0.85, 12), umbrellaMat);
+          top.position.set(cx + ox, 2.95, cz);
+          this.dynamicGroup.add(pole, top);
+        }
       }
     }
   }
@@ -781,6 +1055,19 @@ export class FirstPersonSonarWorld {
       arr[i * 6 + 5] = z;
     }
     posAttr.needsUpdate = true;
+
+    // Animate continuously streaming ambient main-road cars & indifferent umbrella pedestrians
+    for (const ac of this.ambientCars) {
+      ac.mesh.position.x += ac.speedMps * realDt;
+      if (ac.speedMps < 0 && ac.mesh.position.x < ac.minX) ac.mesh.position.x = ac.maxX;
+      if (ac.speedMps > 0 && ac.mesh.position.x > ac.maxX) ac.mesh.position.x = ac.minX;
+    }
+    for (const ped of this.pedestrians) {
+      ped.mesh.position.x += ped.speedMps * realDt;
+      if (ped.speedMps < 0 && ped.mesh.position.x < ped.minX) ped.mesh.position.x = ped.maxX;
+      if (ped.speedMps > 0 && ped.mesh.position.x > ped.maxX) ped.mesh.position.x = ped.minX;
+      ped.mesh.position.y = Math.abs(Math.sin(state.timeSec * 5.2 + ped.phase)) * 0.05;
+    }
 
     // 3. Sync 3D Moving Sedans with Headlight Beams
     const activeIds = new Set<number>();

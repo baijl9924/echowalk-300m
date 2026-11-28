@@ -287,3 +287,46 @@ export function createShopfrontTexture(params: {
     ctx.fillRect(284, 305, 178, 12);
   });
 }
+
+/**
+ * Multi-story evening Chinese residential / commercial apartment tower facade
+ * with organically lit warm amber & cool white apartment windows against dusk masonry.
+ */
+export function createApartmentTowerTexture(seed = 1): THREE.CanvasTexture {
+  return makeCanvasTexture(256, 512, (ctx, w, h) => {
+    ctx.fillStyle = '#192230';
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle horizontal floor slabs
+    ctx.fillStyle = 'rgba(255,255,255,0.04)';
+    for (let y = 0; y < h; y += 36) {
+      ctx.fillRect(0, y, w, 4);
+    }
+
+    // Multi-story apartment windows (mix of warm home lights, cool TV/LED lights, and dark unlit rooms)
+    const cols = 6;
+    const rows = 13;
+    const padX = 14;
+    const cellW = (w - padX * 2) / cols;
+    const cellH = (h - 24) / rows;
+    for (let r = 0; r < rows; r += 1) {
+      for (let c = 0; c < cols; c += 1) {
+        const hash = Math.sin((r * 19.3 + c * 7.7 + seed * 31.1) * 12.9898) * 43758.5453;
+        const v = hash - Math.floor(hash);
+        const wx = padX + c * cellW + 5;
+        const wy = 14 + r * cellH + 6;
+        const ww = cellW - 10;
+        const wh = cellH - 12;
+
+        if (v > 0.62) {
+          ctx.fillStyle = v > 0.84 ? 'rgba(255, 214, 138, 0.85)' : 'rgba(253, 224, 165, 0.55)';
+        } else if (v > 0.48) {
+          ctx.fillStyle = 'rgba(186, 220, 255, 0.45)';
+        } else {
+          ctx.fillStyle = 'rgba(10, 15, 25, 0.82)';
+        }
+        ctx.fillRect(wx, wy, ww, wh);
+      }
+    }
+  });
+}

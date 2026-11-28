@@ -25,11 +25,14 @@ class EchoSoundEngine {
   private noiseBuffer: AudioBuffer | null = null;
 
   // Ambient spatial event scheduler timers
-  private bellTimer = 4.5;
+  private bellTimer = 3.8;
+  private passerbyTimer = 2.6;
+  private roadSwooshTimer = 2.0;
+  private busBrakeTimer = 8.5;
   private shopChimeCooldown = 0;
-  private constructionTimer = 1.6;
-  private cafeTimer = 2.8;
-  private distantHornTimer = 9.0;
+  private constructionTimer = 1.4;
+  private cafeTimer = 2.2;
+  private distantHornTimer = 6.2;
 
   public isMuted(): boolean {
     return this.muted;
@@ -38,7 +41,7 @@ class EchoSoundEngine {
   public setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.ambientMasterGain && this.ctx) {
-      const target = muted ? 0.0001 : 0.22;
+      const target = muted ? 0.0001 : 0.48;
       this.ambientMasterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.15);
     }
   }
@@ -92,7 +95,7 @@ class EchoSoundEngine {
       b3 = 0.8665 * b3 + white * 0.3104856;
       b4 = 0.55 * b4 + white * 0.5329522;
       b5 = -0.7616 * b5 - white * 0.016898;
-      out[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.045;
+      out[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.16;
       b6 = white * 0.115926;
     }
     return buffer;
@@ -123,47 +126,66 @@ class EchoSoundEngine {
     }
 
     const master = ctx.createGain();
-    master.gain.setValueAtTime(this.muted ? 0.0001 : 0.22, ctx.currentTime);
+    master.gain.setValueAtTime(this.muted ? 0.0001 : 0.48, ctx.currentTime);
     master.connect(ctx.destination);
     this.ambientMasterGain = master;
 
-    // Layer 1: Low distant arterial city traffic rumble (warm low-pass pink noise)
+    // Layer 1: Rich evening arterial city traffic roar (unmistakable wet-road city bed)
     const trafficSrc = ctx.createBufferSource();
     trafficSrc.buffer = this.noiseBuffer;
     trafficSrc.loop = true;
 
     const trafficFilter = ctx.createBiquadFilter();
     trafficFilter.type = 'lowpass';
-    trafficFilter.frequency.setValueAtTime(240, ctx.currentTime);
-    trafficFilter.Q.setValueAtTime(0.7, ctx.currentTime);
+    trafficFilter.frequency.setValueAtTime(320, ctx.currentTime);
+    trafficFilter.Q.setValueAtTime(0.75, ctx.currentTime);
     this.trafficFilter = trafficFilter;
 
     const trafficGain = ctx.createGain();
-    trafficGain.gain.setValueAtTime(0.65, ctx.currentTime);
+    trafficGain.gain.setValueAtTime(0.62, ctx.currentTime);
 
     trafficSrc.connect(trafficFilter);
     trafficFilter.connect(trafficGain);
     trafficGain.connect(master);
     trafficSrc.start();
 
-    // Layer 2: Soft misty evening air / fine drizzle hiss (high-shelf gentle air)
+    // Layer 2: Audible evening rain pattering on umbrellas & damp pavement
     const rainSrc = ctx.createBufferSource();
     rainSrc.buffer = this.noiseBuffer;
     rainSrc.loop = true;
-    rainSrc.playbackRate.setValueAtTime(1.18, ctx.currentTime);
+    rainSrc.playbackRate.setValueAtTime(1.22, ctx.currentTime);
 
     const rainFilter = ctx.createBiquadFilter();
     rainFilter.type = 'bandpass';
-    rainFilter.frequency.setValueAtTime(2800, ctx.currentTime);
-    rainFilter.Q.setValueAtTime(0.45, ctx.currentTime);
+    rainFilter.frequency.setValueAtTime(2500, ctx.currentTime);
+    rainFilter.Q.setValueAtTime(0.55, ctx.currentTime);
 
     const rainGain = ctx.createGain();
-    rainGain.gain.setValueAtTime(0.11, ctx.currentTime);
+    rainGain.gain.setValueAtTime(0.28, ctx.currentTime);
 
     rainSrc.connect(rainFilter);
     rainFilter.connect(rainGain);
     rainGain.connect(master);
     rainSrc.start();
+
+    // Layer 3: Muffled indifferent evening street crowd / distant shop murmur bed
+    const crowdSrc = ctx.createBufferSource();
+    crowdSrc.buffer = this.noiseBuffer;
+    crowdSrc.loop = true;
+    crowdSrc.playbackRate.setValueAtTime(0.86, ctx.currentTime);
+
+    const crowdFilter = ctx.createBiquadFilter();
+    crowdFilter.type = 'bandpass';
+    crowdFilter.frequency.setValueAtTime(640, ctx.currentTime);
+    crowdFilter.Q.setValueAtTime(1.35, ctx.currentTime);
+
+    const crowdGain = ctx.createGain();
+    crowdGain.gain.setValueAtTime(0.18, ctx.currentTime);
+
+    crowdSrc.connect(crowdFilter);
+    crowdFilter.connect(crowdGain);
+    crowdGain.connect(master);
+    crowdSrc.start();
 
     this.ambientRunning = true;
   }
@@ -179,7 +201,7 @@ class EchoSoundEngine {
       return;
     }
     if (this.ambientMasterGain && this.ctx && !this.muted) {
-      this.ambientMasterGain.gain.setTargetAtTime(0.22, this.ctx.currentTime, 0.25);
+      this.ambientMasterGain.gain.setTargetAtTime(0.48, this.ctx.currentTime, 0.25);
     }
   }
 
@@ -201,8 +223,8 @@ class EchoSoundEngine {
     // Modulate traffic roar filter as player nears the busy crosswalk intersection (x=895)
     if (ctx && this.trafficFilter) {
       const distCross = Math.abs(playerX - 895);
-      const crossProximity = Math.max(0, 1 - distCross / 360);
-      const targetFreq = 210 + crossProximity * 340 + Math.sin(clockSec * 0.55) * 35;
+      const crossProximity = Math.max(0, 1 - distCross / 380);
+      const targetFreq = 280 + crossProximity * 440 + Math.sin(clockSec * 0.65) * 48;
       this.trafficFilter.frequency.setTargetAtTime(targetFreq, ctx.currentTime, 0.2);
     }
 
@@ -217,52 +239,144 @@ class EchoSoundEngine {
 
     let caption: string | null = null;
 
-    // 1. Convenience Store electronic "ding-dong" door chime near x ≈ 240..310
+    // 1. Convenience Store electronic "ding-dong" door chime near x ≈ 120..360
     if (this.shopChimeCooldown > 0) this.shopChimeCooldown -= dt;
-    if (playerX > 180 && playerX < 340 && this.shopChimeCooldown <= 0) {
-      this.shopChimeCooldown = 14.0;
+    if (playerX > 110 && playerX < 380 && this.shopChimeCooldown <= 0) {
+      this.shopChimeCooldown = 10.5;
       if (ctx) this.playConvenienceChime(computeRelativePan(255, 110));
       caption = '路边便利店门铃：叮咚';
     }
 
-    // 2. Passing pedestrian/commuter bicycle bell ("叮铃") every ~7-11s
-    this.bellTimer -= dt;
-    if (this.bellTimer <= 0) {
-      this.bellTimer = 7.5 + (Math.sin(clockSec * 1.7) + 1) * 2.5;
-      const sidePan = Math.cos(clockSec) > 0 ? 0.65 : -0.65;
-      if (ctx) this.playDistantBicycleBell(sidePan);
-      if (!caption) caption = sidePan > 0 ? '右侧有自行车响铃掠过' : '左侧有自行车响铃掠过';
+    // 2. Indifferent pedestrians striding past in the rain (quick wet footsteps on left or right)
+    this.passerbyTimer -= dt;
+    if (this.passerbyTimer <= 0) {
+      this.passerbyTimer = 3.8 + (Math.sin(clockSec * 1.3) + 1) * 1.4;
+      const sidePan = Math.sin(clockSec * 2.1) > 0 ? 0.68 : -0.68;
+      if (ctx) this.playPasserbySteps(sidePan);
+      if (!caption) caption = sidePan > 0 ? '右侧路人撑伞匆匆擦肩而过' : '左侧路人撑伞快步走过';
     }
 
-    // 3. Distant muffled metallic construction clank near construction zone (x ≈ 680)
-    if (!isRemodeled && Math.abs(playerX - 690) < 220) {
+    // 3. Continuous ambient wet-road passing cars along the adjacent 4-lane avenue
+    this.roadSwooshTimer -= dt;
+    if (this.roadSwooshTimer <= 0) {
+      this.roadSwooshTimer = 3.4 + (Math.cos(clockSec * 1.1) + 1) * 1.3;
+      const roadPan = computeRelativePan(playerX + 40, 510);
+      if (ctx) this.playAmbientRoadSwoosh(roadPan);
+    }
+
+    // 4. Passing commuter bicycle / e-bike bell ("叮铃铃") every ~4.5-7.5s
+    this.bellTimer -= dt;
+    if (this.bellTimer <= 0) {
+      this.bellTimer = 4.6 + (Math.sin(clockSec * 1.7) + 1) * 1.6;
+      const sidePan = Math.cos(clockSec) > 0 ? 0.65 : -0.65;
+      if (ctx) this.playDistantBicycleBell(sidePan);
+      if (!caption) caption = sidePan > 0 ? '右侧有电动车/单车响铃掠过' : '左侧有单车响铃掠过';
+    }
+
+    // 5. Distant city bus air-brake hiss ("嘶——") on main avenue
+    this.busBrakeTimer -= dt;
+    if (this.busBrakeTimer <= 0) {
+      this.busBrakeTimer = 11.0 + (Math.sin(clockSec * 0.7) + 1) * 3.0;
+      const busPan = computeRelativePan(playerX + 120, 520);
+      if (ctx) this.playBusBrakeHiss(busPan);
+      if (!caption) caption = '远处主干道公交车靠站气刹声';
+    }
+
+    // 6. Distant muffled metallic construction clank near construction zone (x ≈ 680)
+    if (!isRemodeled && Math.abs(playerX - 690) < 240) {
       this.constructionTimer -= dt;
       if (this.constructionTimer <= 0) {
-        this.constructionTimer = 2.4 + (Math.sin(clockSec * 3.1) + 1) * 0.9;
+        this.constructionTimer = 1.7 + (Math.sin(clockSec * 3.1) + 1) * 0.55;
         if (ctx) this.playConstructionClank(computeRelativePan(695, 210));
         if (!caption) caption = '前方围挡内传来沉闷的施工敲击声';
       }
     }
 
-    // 4. Muffled warm café chord drifting out of window near x ≈ 1240
-    if (Math.abs(playerX - 1245) < 190) {
+    // 7. Muffled warm café chord drifting out of window near x ≈ 1240
+    if (Math.abs(playerX - 1245) < 220) {
       this.cafeTimer -= dt;
       if (this.cafeTimer <= 0) {
-        this.cafeTimer = 4.2;
+        this.cafeTimer = 3.0;
         if (ctx) this.playMutedCafeDrift(computeRelativePan(1245, 110));
         if (!caption) caption = '街角咖啡馆隔窗飘来模糊琴声';
       }
     }
 
-    // 5. Distant impatient evening traffic horn far down the road (subtly builds urban tension)
+    // 8. Distant impatient evening traffic horn far down the road
     this.distantHornTimer -= dt;
     if (this.distantHornTimer <= 0) {
-      this.distantHornTimer = 11.5 + (Math.sin(clockSec * 0.9) + 1) * 4.0;
+      this.distantHornTimer = 7.2 + (Math.sin(clockSec * 0.9) + 1) * 2.6;
       if (ctx) this.playDistantCityHorn(computeRelativePan(895, 520));
-      if (!caption) caption = '远处主干道传来短促鸣笛';
+      if (!caption) caption = '远处路口传来短促鸣笛';
     }
 
     return caption;
+  }
+
+  private playPasserbySteps(pan: number): void {
+    const ctx = this.getReadyContext();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    // 4 brisk damp footsteps striding past you indifferently
+    for (let i = 0; i < 4; i += 1) {
+      const t = now + i * 0.31;
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(760 + (i % 2) * 140, t);
+      filter.Q.setValueAtTime(1.8, t);
+      const env = ctx.createGain();
+      const peak = 0.14 * (1 - Math.abs(i - 1.5) * 0.22);
+      env.gain.setValueAtTime(0.001, t);
+      env.gain.linearRampToValueAtTime(peak, t + 0.015);
+      env.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+      src.connect(filter);
+      filter.connect(env);
+      this.connectWithPan(env, pan);
+      src.start(t, Math.random() * 2.2, 0.14);
+    }
+  }
+
+  private playAmbientRoadSwoosh(pan: number): void {
+    const ctx = this.getReadyContext();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const dur = 1.5;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(520, now);
+    filter.frequency.exponentialRampToValueAtTime(175, now + dur);
+    filter.Q.setValueAtTime(0.85, now);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.001, now);
+    env.gain.linearRampToValueAtTime(0.16, now + 0.45);
+    env.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(filter);
+    filter.connect(env);
+    this.connectWithPan(env, pan);
+    src.start(now, Math.random() * 1.5, dur + 0.05);
+  }
+
+  private playBusBrakeHiss(pan: number): void {
+    const ctx = this.getReadyContext();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(1900, now);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.001, now);
+    env.gain.linearRampToValueAtTime(0.085, now + 0.08);
+    env.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+    src.connect(filter);
+    filter.connect(env);
+    this.connectWithPan(env, pan);
+    src.start(now, Math.random() * 1.5, 0.7);
   }
 
   private playConvenienceChime(pan: number): void {
@@ -277,15 +391,15 @@ class EchoSoundEngine {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(f, now + i * 0.22);
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(1200, now);
+      filter.frequency.setValueAtTime(1500, now);
       env.gain.setValueAtTime(0.001, now + i * 0.22);
-      env.gain.linearRampToValueAtTime(0.045, now + i * 0.22 + 0.02);
-      env.gain.exponentialRampToValueAtTime(0.001, now + i * 0.22 + 0.55);
+      env.gain.linearRampToValueAtTime(0.105, now + i * 0.22 + 0.02);
+      env.gain.exponentialRampToValueAtTime(0.001, now + i * 0.22 + 0.58);
       osc.connect(filter);
       filter.connect(env);
       this.connectWithPan(env, pan);
       osc.start(now + i * 0.22);
-      osc.stop(now + i * 0.22 + 0.58);
+      osc.stop(now + i * 0.22 + 0.6);
     });
   }
 
@@ -300,7 +414,7 @@ class EchoSoundEngine {
         osc.type = 'sine';
         osc.frequency.setValueAtTime(freq, now + offset);
         env.gain.setValueAtTime(0.001, now + offset);
-        env.gain.linearRampToValueAtTime(0.028, now + offset + 0.008);
+        env.gain.linearRampToValueAtTime(0.072, now + offset + 0.008);
         env.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.36);
         osc.connect(env);
         this.connectWithPan(env, pan);
@@ -321,8 +435,8 @@ class EchoSoundEngine {
     osc.frequency.setValueAtTime(240, now);
     osc.frequency.exponentialRampToValueAtTime(92, now + 0.22);
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(480, now);
-    env.gain.setValueAtTime(0.055, now);
+    filter.frequency.setValueAtTime(620, now);
+    env.gain.setValueAtTime(0.125, now);
     env.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
     osc.connect(filter);
     filter.connect(env);
@@ -344,9 +458,9 @@ class EchoSoundEngine {
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(f, now);
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(560, now);
+      filter.frequency.setValueAtTime(680, now);
       env.gain.setValueAtTime(0.001, now);
-      env.gain.linearRampToValueAtTime(0.016, now + 0.4);
+      env.gain.linearRampToValueAtTime(0.048, now + 0.4);
       env.gain.exponentialRampToValueAtTime(0.001, now + 2.4);
       osc.connect(filter);
       filter.connect(env);
@@ -367,16 +481,16 @@ class EchoSoundEngine {
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(f, now);
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(620, now);
+      filter.frequency.setValueAtTime(760, now);
       env.gain.setValueAtTime(0.001, now);
-      env.gain.linearRampToValueAtTime(0.022, now + 0.04);
-      env.gain.setValueAtTime(0.022, now + 0.22);
-      env.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+      env.gain.linearRampToValueAtTime(0.068, now + 0.04);
+      env.gain.setValueAtTime(0.068, now + 0.22);
+      env.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
       osc.connect(filter);
       filter.connect(env);
       this.connectWithPan(env, pan);
       osc.start(now);
-      osc.stop(now + 0.44);
+      osc.stop(now + 0.46);
     }
   }
 
