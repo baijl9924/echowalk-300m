@@ -9,6 +9,7 @@ import {
 import { WalkReport } from '../core/reportBuilder';
 import { SimulationState } from '../core/simulation';
 import { WORLD_CONFIG } from '../core/streetMap';
+import { BLIND_ETIQUETTE_TIPS } from '../core/visionModes';
 
 function drawWrappedText(
   ctx: CanvasRenderingContext2D,
@@ -228,6 +229,65 @@ export function render12345CardPng(params: {
   ctx.fillStyle = '#64748B';
   ctx.font = '400 12px "PingFang SC", sans-serif';
   ctx.fillText('由《盲杖声呐：看不见的 300 米》生成 · 2026 Qoder 高校创造力大赛 Hack4Good', 44, H - 24);
+
+  return canvas.toDataURL('image/png');
+}
+
+/**
+ * Render a warm, high-contrast shareable PNG poster of the 3 everyday blind-assistance habits.
+ */
+export function renderEtiquetteCardPng(): string {
+  const W = 960;
+  const H = 680;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+
+  ctx.fillStyle = '#070C16';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#F4B83A';
+  ctx.fillRect(0, 0, W, 8);
+
+  ctx.fillStyle = '#F4B83A';
+  ctx.font = '800 15px "PingFang SC", sans-serif';
+  ctx.fillText('看不见的 300 米 · 科学助盲出行礼仪卡', 44, 54);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '800 30px "PingFang SC", sans-serif';
+  ctx.fillText('每个人明天就能做到的 3 件助盲小事', 44, 98);
+
+  let y = 136;
+  BLIND_ETIQUETTE_TIPS.forEach((tip, idx) => {
+    ctx.fillStyle = '#111A2B';
+    ctx.fillRect(44, y, W - 88, 146);
+    ctx.strokeStyle = '#24324A';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(44, y, W - 88, 146);
+
+    ctx.fillStyle = '#F4B83A';
+    ctx.font = '800 20px "PingFang SC", sans-serif';
+    ctx.fillText(`${idx + 1}. ${tip.title}`, 68, y + 38);
+
+    ctx.fillStyle = '#FCA5A5';
+    ctx.font = '500 14px "PingFang SC", sans-serif';
+    drawWrappedText(ctx, `✕ 避免：${tip.wrongWay}`, 68, y + 72, W - 136, 22, 2);
+
+    ctx.fillStyle = '#6EE7B7';
+    ctx.font = '600 14px "PingFang SC", sans-serif';
+    drawWrappedText(ctx, `✓ 建议：${tip.rightWay}`, 68, y + 104, W - 136, 22, 2);
+
+    y += 162;
+  });
+
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = '500 13px "PingFang SC", sans-serif';
+  ctx.fillText(
+    `全国约 ${OFFICIAL_STATS.CHINA_VISUALLY_IMPAIRED_LABEL} 位视障者 · 随手把单车多推半米，就留出一条安全回家的路`,
+    44,
+    H - 34,
+  );
 
   return canvas.toDataURL('image/png');
 }

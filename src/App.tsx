@@ -5,12 +5,12 @@ import {
   hitTestBarrierPin,
   renderEchoWalkFrame,
 } from './canvas/streetRenderer';
-import { Action12345Modal } from './components/Action12345Modal';
 import { RevealRemodelPanel } from './components/RevealRemodelPanel';
+import { ShareAndEtiquetteModal } from './components/ShareAndEtiquetteModal';
 import { TitleScreen } from './components/TitleScreen';
 import { WalkHud } from './components/WalkHud';
 import { BarrierId } from './core/accessibilityFacts';
-import { buildWalkReport } from './core/reportBuilder';
+import { buildWalkReport, WalkReport } from './core/reportBuilder';
 import {
   createSimulationState,
   SimulationState,
@@ -22,28 +22,53 @@ import {
   Point,
   RemodelState,
 } from './core/streetMap';
+import { VisionModeId } from './core/visionModes';
+import { FirstPersonSonarWorld } from './three/firstPersonWorld';
 
 type ScreenMode = 'title' | 'walk' | 'reveal' | 'remodel';
 
 export function App() {
   const [screen, setScreen] = useState<ScreenMode>('title');
+  const [visionMode, setVisionMode] = useState<VisionModeId>('low-vision');
+  const [peekingClear, setPeekingClear] = useState(false);
+
   const [remodel, setRemodel] = useState<RemodelState>(() => createInitialRemodelState());
   const [selectedBarrierId, setSelectedBarrierId] = useState<BarrierId | null>('bike-cluster-1');
-  const [actionModalOpen, setActionModalOpen] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [baselineReport, setBaselineReport] = useState<WalkReport | null>(null);
 
+  const [view3D, setView3D] = useState(true);
+  const [webglAvailable, setWebglAvailable] = useState(true);
   const [muted, setMuted] = useState(false);
   const [shakeEnabled, setShakeEnabled] = useState(true);
 
-  // Mutable 60fps simulation engine ref + throttled HUD snapshot for React (zero React re-render lag!)
   const simRef = useRef<SimulationState>(createSimulationState(createInitialRemodelState(), false));
   const [hudSnapshot, setHudSnapshot] = useState<SimulationState>(() => simRef.current);
 
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvas2dRef = useRef<HTMLCanvasElement | null>(null);
+  const world3dRef = useRef<FirstPersonSonarWorld | null>(null);
+
   const keysRef = useRef<Set<string>>(new Set());
-  const padDirRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const walkTargetRef = useRef<Point | null>(null);
+  const fpPadRef = useRef<{ forward: number; turn: number }>({ forward: 0, turn: 0 });
+  const dragLookRef = useRef<{
+    active: boolean;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastY: number;
+    movedPx: number;
+  }>({ active: false, pointerId: -1, startX: 0, startY: 0, lastX: 0, lastY: 0, movedPx: 0 });
+
+  const pendingYawDeltaRef = useRef<number>(0);
+  const pitchRadRef = useRef<number>(-0.14);
+  const walkTarget2DRef = useRef<Point | null>(null);
   const pendingSonarRef = useRef<boolean>(false);
   const shakeEnabledRef = useRef<boolean>(true);
+  const visionModeRef = useRef<VisionModeId>('low-vision');
+  const peekingClearRef = useRef<boolean>(false);
+  const clarityAnimRef = useRef<number>(0);
   const revealProgressRef = useRef<number>(0);
 
   useEffect(() => {
@@ -51,28 +76,50 @@ export function App() {
   }, [shakeEnabled]);
 
   useEffect(() => {
+    visionModeRef.current = visionMode;
+  }, [visionMode]);
+
+  useEffect(() => {
+    peekingClearRef.current = peekingClear;
+  }, [peekingClear]);
+
+  useEffect(() => {
     soundEngine.setMuted(muted);
   }, [muted]);
 
   const startWalkRun = useCallback((nextRemodel: RemodelState, isRemodeledRun: boolean) => {
     soundEngine.unlock();
+    soundEngine.resumeUrbanAmbience();
     const fresh = createSimulationState(nextRemodel, isRemodeledRun);
     simRef.current = fresh;
-    walkTargetRef.current = null;
+    walkTarget2DRef.current = null;
     pendingSonarRef.current = false;
+    pendingYawDeltaRef.current = 0;
+    pitchRadRef.current = -0.14;
+    clarityAnimRef.current = 0;
     revealProgressRef.current = 0;
+    setPeekingClear(false);
     setHudSnapshot(fresh);
     setScreen('walk');
     soundEngine.playCaneTap('tactile-dot', true);
+    world3dRef.current?.triggerCaneTapAnimation();
   }, []);
 
   const triggerRevealTransition = useCallback(() => {
     soundEngine.unlock();
+    soundEngine.stopUrbanAmbience();
     soundEngine.playRevealDawn();
-    walkTargetRef.current = null;
-    setHudSnapshot({ ...simRef.current });
-    const firstHit = simRef.current.metrics.uniqueBarrierIdsHit[0] ?? 'bike-cluster-1';
+    walkTarget2DRef.current = null;
+    setPeekingClear(false);
+    const snap = { ...simRef.current };
+    setHudSnapshot(snap);
+    // Preserve first raw walk report so user gets real Before vs After comparison after remodeling!
+    if (!snap.isRemodeledRun && snap.metrics.totalWalkedPx > 20) {
+      setBaselineReport(buildWalkReport(snap));
+    }
+    const firstHit = snap.metrics.uniqueBarrierIdsHit[0] ?? 'bike-cluster-1';
     setSelectedBarrierId(firstHit);
+    revealProgressRef.current = 0;
     setScreen('reveal');
   }, []);
 
@@ -96,7 +143,7 @@ export function App() {
     setHudSnapshot({ ...simRef.current });
   }, []);
 
-  // Keyboard controls during Walk mode (ignore key-repeat on Spacebar!)
+  // Keyboard controls during Walk mode
   useEffect(() => {
     if (screen !== 'walk') {
       keysRef.current.clear();
@@ -109,17 +156,27 @@ export function App() {
         if (!e.repeat) {
           soundEngine.unlock();
           pendingSonarRef.current = true;
+          world3dRef.current?.triggerCaneTapAnimation();
         }
         return;
       }
       if (
-        ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(
-          e.code,
-        )
+        [
+          'KeyW',
+          'KeyA',
+          'KeyS',
+          'KeyD',
+          'KeyQ',
+          'KeyE',
+          'ArrowUp',
+          'ArrowDown',
+          'ArrowLeft',
+          'ArrowRight',
+        ].includes(e.code)
       ) {
         e.preventDefault();
         soundEngine.unlock();
-        walkTargetRef.current = null; // Manual keyboard overrides click waypoint
+        walkTarget2DRef.current = null;
         keysRef.current.add(e.code);
       }
     };
@@ -136,7 +193,41 @@ export function App() {
     };
   }, [screen]);
 
-  // Main 60fps Canvas Loop (runs in walk, reveal & remodel screens)
+  // Mount & dispose Three.js PBR 3D World cleanly
+  useEffect(() => {
+    if (screen !== 'walk' || !view3D) {
+      if (world3dRef.current) {
+        world3dRef.current.dispose();
+        world3dRef.current = null;
+      }
+      return;
+    }
+
+    const canvas = glCanvasRef.current;
+    if (!canvas) return;
+
+    try {
+      const world = new FirstPersonSonarWorld(canvas);
+      world.resize(
+        canvas.clientWidth || window.innerWidth,
+        canvas.clientHeight || window.innerHeight,
+      );
+      world.triggerCaneTapAnimation();
+      world3dRef.current = world;
+    } catch {
+      setWebglAvailable(false);
+      setView3D(false);
+    }
+
+    return () => {
+      if (world3dRef.current) {
+        world3dRef.current.dispose();
+        world3dRef.current = null;
+      }
+    };
+  }, [screen, view3D]);
+
+  // Master 60fps Loop
   useEffect(() => {
     if (screen === 'title') return;
 
@@ -144,99 +235,163 @@ export function App() {
     let lastTime = performance.now();
     let hudSyncAccum = 0;
 
-    const resizeCanvas = () => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const rect = canvas.getBoundingClientRect();
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const targetW = Math.max(1, Math.floor(rect.width * dpr));
-      const targetH = Math.max(1, Math.floor(rect.height * dpr));
-      if (canvas.width !== targetW || canvas.height !== targetH) {
-        canvas.width = targetW;
-        canvas.height = targetH;
+    const handleResize = () => {
+      if (screen === 'walk' && view3D && glCanvasRef.current && world3dRef.current) {
+        world3dRef.current.resize(
+          glCanvasRef.current.clientWidth || window.innerWidth,
+          glCanvasRef.current.clientHeight || window.innerHeight,
+        );
+      }
+      if (canvas2dRef.current) {
+        const rect = canvas2dRef.current.getBoundingClientRect();
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        canvas2dRef.current.width = Math.max(1, Math.floor(rect.width * dpr));
+        canvas2dRef.current.height = Math.max(1, Math.floor(rect.height * dpr));
       }
     };
 
-    resizeCanvas();
-    window.addEventListener('resize', resizeCanvas);
+    handleResize();
+    window.addEventListener('resize', handleResize);
 
     const frame = (now: number) => {
       const realDt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
-      const canvas = canvasRef.current;
-      if (canvas) {
-        resizeCanvas();
-        const dpr = Math.min(2, window.devicePixelRatio || 1);
-        const cssW = canvas.width / dpr;
-        const cssH = canvas.height / dpr;
-        const ctx = canvas.getContext('2d');
+      if (screen === 'walk') {
+        const keys = keysRef.current;
+        const triggerSonar = pendingSonarRef.current;
+        pendingSonarRef.current = false;
 
-        if (screen === 'walk') {
-          // Build current frame input vector
-          const keys = keysRef.current;
-          let mx = padDirRef.current.x;
-          let my = padDirRef.current.y;
+        let nextState = simRef.current;
+        let events: ReturnType<typeof stepSimulation>['events'] = [];
+
+        if (view3D) {
+          let forward = fpPadRef.current.forward;
+          let turn = fpPadRef.current.turn;
+          let strafe = 0;
+          if (keys.has('KeyW') || keys.has('ArrowUp')) forward += 1;
+          if (keys.has('KeyS') || keys.has('ArrowDown')) forward -= 1;
+          if (keys.has('KeyA') || keys.has('ArrowLeft')) turn -= 1;
+          if (keys.has('KeyD') || keys.has('ArrowRight')) turn += 1;
+          if (keys.has('KeyQ')) strafe -= 1;
+          if (keys.has('KeyE')) strafe += 1;
+
+          const yawDeltaRad = pendingYawDeltaRef.current;
+          pendingYawDeltaRef.current = 0;
+
+          const stepRes = stepSimulation(
+            simRef.current,
+            {
+              moveX: 0,
+              moveY: 0,
+              walkTarget: null,
+              triggerSonar,
+              shakeStrength: shakeEnabledRef.current ? 1 : 0,
+              firstPerson: {
+                forward: Math.max(-1, Math.min(1, forward)),
+                strafe: Math.max(-1, Math.min(1, strafe)),
+                turn: Math.max(-1, Math.min(1, turn)),
+                yawDeltaRad,
+              },
+            },
+            realDt,
+          );
+          nextState = stepRes.state;
+          events = stepRes.events;
+        } else {
+          let mx = fpPadRef.current.turn;
+          let my = -fpPadRef.current.forward;
           if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
           if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
           if (keys.has('KeyW') || keys.has('ArrowUp')) my -= 1;
           if (keys.has('KeyS') || keys.has('ArrowDown')) my += 1;
 
-          // Clear tap waypoint once reached
-          if (walkTargetRef.current) {
+          if (walkTarget2DRef.current) {
             const d = Math.hypot(
-              walkTargetRef.current.x - simRef.current.player.x,
-              walkTargetRef.current.y - simRef.current.player.y,
+              walkTarget2DRef.current.x - simRef.current.player.x,
+              walkTarget2DRef.current.y - simRef.current.player.y,
             );
-            if (d < 14) walkTargetRef.current = null;
+            if (d < 14) walkTarget2DRef.current = null;
           }
 
-          const triggerSonar = pendingSonarRef.current;
-          pendingSonarRef.current = false;
-
-          const { state: nextState, events } = stepSimulation(
+          const stepRes = stepSimulation(
             simRef.current,
             {
               moveX: mx,
               moveY: my,
-              walkTarget: walkTargetRef.current,
+              walkTarget: walkTarget2DRef.current,
               triggerSonar,
               shakeStrength: shakeEnabledRef.current ? 1 : 0,
             },
             realDt,
           );
-          simRef.current = nextState;
+          nextState = stepRes.state;
+          events = stepRes.events;
+        }
 
-          // Dispatch Event-Driven Audio & Arrival Transition!
-          let forceHudSync = false;
-          for (const ev of events) {
-            if (ev.type === 'sonar') {
-              soundEngine.playCaneTap(ev.surface, ev.manual);
-              if (ev.manual) forceHudSync = true;
-            } else if (ev.type === 'bump') {
-              soundEngine.playBump(ev.material);
-              walkTargetRef.current = null; // Stop walking into obstacle on impact!
+        simRef.current = nextState;
+
+        // Drive rich continuous spatial city soundscape (shop chimes, distant horns, bike bells, construction, café)
+        soundEngine.updateSpatialStreetNoise(
+          nextState.player.x,
+          nextState.player.angle,
+          realDt,
+          nextState.isRemodeledRun,
+        );
+
+        let forceHudSync = false;
+        for (const ev of events) {
+          if (ev.type === 'sonar') {
+            if (ev.manual) {
+              soundEngine.playCaneTap(ev.surface, true);
+              world3dRef.current?.triggerCaneTapAnimation();
               forceHudSync = true;
-            } else if (ev.type === 'near-miss') {
-              soundEngine.playBump('car-horn');
-              walkTargetRef.current = null;
-              forceHudSync = true;
-            } else if (ev.type === 'crosswalk-chirp') {
-              soundEngine.playCrosswalkChirp();
-            } else if (ev.type === 'car-pass') {
-              soundEngine.playCarWhoosh(ev.pan);
-            } else if (ev.type === 'arrived') {
-              triggerRevealTransition();
-              forceHudSync = true;
+            } else {
+              // Auto step cadence triggers realistic footstep + soft cane tap!
+              soundEngine.playFootstep(ev.surface);
+              soundEngine.playCaneTap(ev.surface, false);
             }
+          } else if (ev.type === 'bump') {
+            soundEngine.playBump(ev.material);
+            walkTarget2DRef.current = null;
+            forceHudSync = true;
+          } else if (ev.type === 'near-miss') {
+            soundEngine.playBump('car-horn');
+            walkTarget2DRef.current = null;
+            forceHudSync = true;
+          } else if (ev.type === 'crosswalk-chirp') {
+            soundEngine.playCrosswalkChirp();
+          } else if (ev.type === 'car-pass') {
+            soundEngine.playCarWhoosh(ev.pan);
+          } else if (ev.type === 'arrived') {
+            triggerRevealTransition();
+            forceHudSync = true;
           }
+        }
 
-          hudSyncAccum += realDt;
-          if (forceHudSync || hudSyncAccum >= 0.12) {
-            hudSyncAccum = 0;
-            setHudSnapshot(nextState);
-          }
+        hudSyncAccum += realDt;
+        if (forceHudSync || hudSyncAccum >= 0.1) {
+          hudSyncAccum = 0;
+          setHudSnapshot(nextState);
+        }
 
+        // Smooth optical clarity easing when user holds "按住对照健视"
+        const targetClarity = peekingClearRef.current ? 1 : 0;
+        clarityAnimRef.current += (targetClarity - clarityAnimRef.current) * Math.min(1, realDt * 7.5);
+
+        if (view3D && world3dRef.current) {
+          world3dRef.current.render(
+            nextState,
+            pitchRadRef.current,
+            realDt,
+            visionModeRef.current,
+            clarityAnimRef.current,
+          );
+        } else if (canvas2dRef.current) {
+          const dpr = Math.min(2, window.devicePixelRatio || 1);
+          const cssW = canvas2dRef.current.width / dpr;
+          const cssH = canvas2dRef.current.height / dpr;
+          const ctx = canvas2dRef.current.getContext('2d');
           if (ctx) {
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             renderEchoWalkFrame(ctx, cssW, cssH, nextState, {
@@ -244,20 +399,30 @@ export function App() {
               panoramic: false,
               selectedBarrierId: null,
               remodelMode: false,
-              walkTarget: walkTargetRef.current,
+              walkTarget: walkTarget2DRef.current,
             });
           }
-        } else {
-          // Reveal / Remodel panoramic animated dawn light-wipe (0 -> 1 over ~1.15s)
-          if (revealProgressRef.current < 1) {
-            revealProgressRef.current = Math.min(1, revealProgressRef.current + realDt * 0.92);
-          }
-          // Gentle time increment for pulsing remodel pins & crosswalk speaker halo
-          simRef.current.timeSec += realDt;
+        }
+      } else {
+        if (revealProgressRef.current < 1) {
+          revealProgressRef.current = Math.min(1, revealProgressRef.current + realDt * 0.92);
+        }
+        simRef.current.timeSec += realDt;
 
+        const c2d = canvas2dRef.current;
+        if (c2d) {
+          const rect = c2d.getBoundingClientRect();
+          const dpr = Math.min(2, window.devicePixelRatio || 1);
+          const tw = Math.max(1, Math.floor(rect.width * dpr));
+          const th = Math.max(1, Math.floor(rect.height * dpr));
+          if (c2d.width !== tw || c2d.height !== th) {
+            c2d.width = tw;
+            c2d.height = th;
+          }
+          const ctx = c2d.getContext('2d');
           if (ctx) {
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            renderEchoWalkFrame(ctx, cssW, cssH, simRef.current, {
+            renderEchoWalkFrame(ctx, tw / dpr, th / dpr, simRef.current, {
               revealProgress: revealProgressRef.current,
               panoramic: true,
               selectedBarrierId,
@@ -274,15 +439,51 @@ export function App() {
     rafId = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(rafId);
-      window.removeEventListener('resize', resizeCanvas);
+      window.removeEventListener('resize', handleResize);
     };
-  }, [screen, selectedBarrierId, triggerRevealTransition]);
+  }, [screen, view3D, selectedBarrierId, triggerRevealTransition]);
 
-  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
+  const handle3DPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    soundEngine.unlock();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragLookRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      movedPx: 0,
+    };
+  };
+
+  const handle3DPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const d = dragLookRef.current;
+    if (!d.active || d.pointerId !== e.pointerId) return;
+    const dx = e.clientX - d.lastX;
+    const dy = e.clientY - d.lastY;
+    d.lastX = e.clientX;
+    d.lastY = e.clientY;
+    d.movedPx += Math.hypot(dx, dy);
+
+    pendingYawDeltaRef.current -= dx * 0.0052;
+    pitchRadRef.current = Math.max(-0.38, Math.min(0.22, pitchRadRef.current - dy * 0.003));
+  };
+
+  const handle3DPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const d = dragLookRef.current;
+    if (!d.active || d.pointerId !== e.pointerId) return;
+    d.active = false;
+    if (d.movedPx < 10) {
+      pendingSonarRef.current = true;
+      world3dRef.current?.triggerCaneTapAnimation();
+    }
+  };
+
+  const handle2DCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvas2dRef.current;
     if (!canvas) return;
     soundEngine.unlock();
-
     const rect = canvas.getBoundingClientRect();
     const cx = e.clientX - rect.left;
     const cy = e.clientY - rect.top;
@@ -296,7 +497,7 @@ export function App() {
         simRef.current.player.x,
         false,
       );
-      walkTargetRef.current = worldPt;
+      walkTarget2DRef.current = worldPt;
       pendingSonarRef.current = true;
       return;
     }
@@ -325,6 +526,8 @@ export function App() {
   if (screen === 'title') {
     return (
       <TitleScreen
+        selectedVisionMode={visionMode}
+        onSelectVisionMode={setVisionMode}
         onStartWalk={() => {
           const initial = createInitialRemodelState();
           setRemodel(initial);
@@ -347,43 +550,61 @@ export function App() {
   if (screen === 'walk') {
     return (
       <div className="relative h-screen w-screen overflow-hidden bg-void select-none">
-        <canvas
-          ref={canvasRef}
-          onPointerDown={handleCanvasPointerDown}
-          className="block h-full w-full cursor-crosshair touch-none"
-          aria-label="盲杖声呐黑屏探索画布"
-        />
+        {view3D ? (
+          <canvas
+            ref={glCanvasRef}
+            onPointerDown={handle3DPointerDown}
+            onPointerMove={handle3DPointerMove}
+            onPointerUp={handle3DPointerUp}
+            onPointerCancel={handle3DPointerUp}
+            className="block h-full w-full cursor-grab touch-none active:cursor-grabbing"
+            aria-label="第一人称 3D 真实视障模拟画布"
+          />
+        ) : (
+          <canvas
+            ref={canvas2dRef}
+            onPointerDown={handle2DCanvasPointerDown}
+            className="block h-full w-full cursor-crosshair touch-none"
+            aria-label="2D 俯视声呐探索画布"
+          />
+        )}
+
         <WalkHud
           simState={hudSnapshot}
+          visionMode={visionMode}
+          peekingClear={peekingClear}
+          view3D={view3D}
+          webglAvailable={webglAvailable}
           muted={muted}
           shakeEnabled={shakeEnabled}
+          onChangeVisionMode={setVisionMode}
+          onSetPeekingClear={setPeekingClear}
+          onToggleView3D={() => setView3D((v) => !v)}
           onToggleMute={() => setMuted((m) => !m)}
           onToggleShake={() => setShakeEnabled((s) => !s)}
           onTriggerSonar={() => {
             soundEngine.unlock();
             pendingSonarRef.current = true;
+            world3dRef.current?.triggerCaneTapAnimation();
           }}
           onTriggerReveal={triggerRevealTransition}
-          onPadDirection={(dx, dy) => {
+          onFpPad={(forward, turn) => {
             soundEngine.unlock();
-            walkTargetRef.current = null;
-            padDirRef.current = { x: dx, y: dy };
+            fpPadRef.current = { forward, turn };
           }}
         />
       </div>
     );
   }
 
-  // Reveal & Remodel panoramic theater screen
   return (
     <div className="min-h-screen w-full bg-void text-ivory">
-      {/* Full-width Panoramic Street Canvas */}
       <div className="w-full border-b border-slate-800 bg-[#070B14]">
         <div className="mx-auto max-w-7xl px-2 py-3 sm:px-6 sm:py-4">
           <div className="relative aspect-[1600/640] w-full overflow-hidden rounded-2xl border border-slate-800 bg-void shadow-2xl">
             <canvas
-              ref={canvasRef}
-              onPointerDown={handleCanvasPointerDown}
+              ref={canvas2dRef}
+              onPointerDown={handle2DCanvasPointerDown}
               className="block h-full w-full cursor-pointer"
               aria-label="300 米街区全景与盲道改造地图"
             />
@@ -396,10 +617,10 @@ export function App() {
         </div>
       </div>
 
-      {/* Verdict Metrics, Barrier Inspector & Remodel Controls */}
       <RevealRemodelPanel
         mode={screen}
         report={report}
+        baselineReport={baselineReport}
         remodel={remodel}
         selectedBarrierId={selectedBarrierId}
         onSelectBarrier={setSelectedBarrierId}
@@ -410,17 +631,18 @@ export function App() {
           setScreen('remodel');
         }}
         onRewalkInDarkness={() => startWalkRun(remodel, true)}
-        onOpenActionModal={() => setActionModalOpen(true)}
+        onOpenShareModal={() => setShareModalOpen(true)}
         onResetOriginalWalk={() => {
           const fresh = createInitialRemodelState();
           setRemodel(fresh);
+          setBaselineReport(null);
           startWalkRun(fresh, false);
         }}
       />
 
-      <Action12345Modal
-        open={actionModalOpen}
-        onClose={() => setActionModalOpen(false)}
+      <ShareAndEtiquetteModal
+        open={shareModalOpen}
+        onClose={() => setShareModalOpen(false)}
         simState={hudSnapshot}
         report={report}
       />

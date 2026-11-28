@@ -18,7 +18,7 @@ import {
 } from './streetMap';
 
 export interface SimInput {
-  /** Normalized movement axes [-1..1] */
+  /** Normalized movement axes [-1..1] (2D top-down mode) */
   moveX: number;
   moveY: number;
   /** Optional click/tap-to-walk target in world coordinates */
@@ -27,6 +27,13 @@ export interface SimInput {
   triggerSonar: boolean;
   /** Player accessibility toggle for shake strength (0 or 1) */
   shakeStrength: number;
+  /** Optional first-person steering mode (forward/back along player.angle, yaw turn, strafe) */
+  firstPerson?: {
+    forward: number; // [-1..1]
+    strafe: number; // [-1..1]
+    turn: number; // [-1..1] keyboard/button yaw turn rate
+    yawDeltaRad: number; // direct mouse/touch drag look delta in radians
+  };
 }
 
 export interface SparkParticle {
@@ -141,9 +148,10 @@ const MANUAL_SONAR_RADIUS = 300;
 const AUTO_STEP_SONAR_RADIUS = 125;
 const SONAR_WAVE_SPEED = 430;
 const MAX_ECHO_POINTS = 720;
-const TRAUMA_DECAY_PER_SEC = 1.35;
-const MAX_SHAKE_X = 11;
-const MAX_SHAKE_Y = 8;
+const TRAUMA_DECAY_PER_SEC = 1.45;
+// Restrained, grounded stumble shudder rather than violent arcade earthquake
+const MAX_SHAKE_X = 5.5;
+const MAX_SHAKE_Y = 4.2;
 
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
@@ -514,11 +522,32 @@ export function stepSimulation(
   }
   state.cars = remainingCars;
 
-  // 3. Player Movement (Keyboard vector OR tap-to-walk waypoint)
+  // 3. Player Movement (First-Person heading steering OR 2D keyboard/tap-to-walk)
   let dirX = input.moveX;
   let dirY = input.moveY;
+  const isFirstPerson = Boolean(input.firstPerson);
 
-  if (Math.abs(dirX) < 0.05 && Math.abs(dirY) < 0.05 && input.walkTarget) {
+  if (input.firstPerson) {
+    const TURN_SPEED_RAD = 2.05; // crisp comfortable first-person turn speed
+    state.player.angle += input.firstPerson.turn * TURN_SPEED_RAD * simDt + input.firstPerson.yawDeltaRad;
+    // Normalize angle to [-PI, PI]
+    while (state.player.angle > Math.PI) state.player.angle -= Math.PI * 2;
+    while (state.player.angle < -Math.PI) state.player.angle += Math.PI * 2;
+
+    const fwdX = Math.cos(state.player.angle);
+    const fwdY = Math.sin(state.player.angle);
+    // Right vector in 2D screen/world coords (+X east, +Y south): right of East (+1,0) is South (0,+1)
+    const rightX = -fwdY;
+    const rightY = fwdX;
+
+    dirX = fwdX * input.firstPerson.forward + rightX * input.firstPerson.strafe;
+    dirY = fwdY * input.firstPerson.forward + rightY * input.firstPerson.strafe;
+    const mag = Math.hypot(dirX, dirY);
+    if (mag > 1) {
+      dirX /= mag;
+      dirY /= mag;
+    }
+  } else if (Math.abs(dirX) < 0.05 && Math.abs(dirY) < 0.05 && input.walkTarget) {
     const tdx = input.walkTarget.x - state.player.x;
     const tdy = input.walkTarget.y - state.player.y;
     const tdist = Math.hypot(tdx, tdy);
@@ -547,7 +576,9 @@ export function stepSimulation(
   state.player.y += state.player.vy * simDt;
 
   if (Math.hypot(dirX, dirY) > 0.1) {
-    state.player.angle = Math.atan2(dirY, dirX);
+    if (!isFirstPerson) {
+      state.player.angle = Math.atan2(dirY, dirX);
+    }
     state.player.caneSweepPhase += simDt * 6.5;
   }
 
@@ -585,20 +616,27 @@ export function stepSimulation(
   // Trigger Medium-Tier Game-Feel Juice when bumping a street barrier!
   if (hitObstacle && hitObstacle.barrierId && state.player.bumpCooldown <= 0) {
     const meta = BARRIER_CATALOG[hitObstacle.barrierId];
-    state.player.bumpCooldown = 0.85;
+    // 1.45s cooldown prevents frustrating multi-hit pinballing on the exact same obstacle while squeezing past
+    state.player.bumpCooldown = 1.45;
 
-    // Crisp knockback away from obstacle center
+    // Controlled gentle stumble stop (feels heavy and isolating, never arcade bounce-back)
     const obsCx = hitObstacle.rect.x + hitObstacle.rect.w / 2;
     const obsCy = hitObstacle.rect.y + hitObstacle.rect.h / 2;
     const kdx = state.player.x - obsCx;
     const kdy = state.player.y - obsCy;
     const kdist = Math.max(1, Math.hypot(kdx, kdy));
-    state.player.vx = (kdx / kdist) * 195;
-    state.player.vy = (kdy / kdist) * 195;
+    state.player.vx = (kdx / kdist) * 76;
+    state.player.vy = (kdy / kdist) * 76;
 
-    addTrauma(state.juice, 0.45);
-    triggerHitStop(state.juice, 0.055);
-    state.juice.impactTintAlpha = 0.28;
+    // Helpful spatial detour whisper based on which side of the sidewalk has open passage
+    const detourHint =
+      obsCy < (WORLD_CONFIG.SIDEWALK_TOP + WORLD_CONFIG.SIDEWALK_BOTTOM) / 2
+        ? '（向右轻偏绕过）'
+        : '（稍向一侧绕过）';
+
+    addTrauma(state.juice, 0.36);
+    triggerHitStop(state.juice, 0.045);
+    state.juice.impactTintAlpha = 0.16;
     spawnParticles(
       state.juice.particles,
       state.player.x,
@@ -621,7 +659,7 @@ export function stepSimulation(
       state.metrics.uniqueBarrierIdsHit.push(hitObstacle.barrierId);
     }
 
-    state.activeWhisper = meta.collisionWhisper;
+    state.activeWhisper = `${meta.collisionWhisper} ${detourHint}`;
     state.whisperTimer = 4.6;
 
     // Emit immediate close-range danger sonar silhouette so player sees WHAT they hit!

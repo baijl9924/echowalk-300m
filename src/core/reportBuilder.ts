@@ -63,17 +63,17 @@ export function buildWalkReport(state: SimulationState): WalkReport {
   let subline = '';
 
   if (state.isRemodeledRun && m.bumps.length === 0) {
-    headline = '零碰撞！改造后的 300 米，盲道终于能让人安心走完';
-    subline = `街区无障碍连通度 ${connectivityPercent}%：移走违停单车、补齐断头盲道、装上过街音响后，你全程顺畅抵达药店。`;
+    headline = '零碰撞。当城市把这 300 米留干净，世界突然安静又笃定';
+    subline = `街区无障碍连通度 ${connectivityPercent}%：挪走违停单车、补齐断头盲道、装上过街音响后，这一程终于不再需要战战兢兢。`;
   } else if (state.arrived && m.bumps.length >= 3) {
-    headline = `短短 300 米，你在黑暗里撞上了 ${m.bumps.length} 次人为与设计障碍`;
-    subline = `健全人直线只需 300 米，你实际摸索走了 ${actualMeters} 米（绕行 ${detourRatio} 倍），有 ${offTactilePercent}% 的路被迫离开盲道。`;
+    headline = `这只是 300 米——你在迷雾里撞上了 ${m.bumps.length} 次本不该存在的障碍`;
+    subline = `健全人直线只需 300 米，你实际摸索走了 ${actualMeters} 米（绕行 ${detourRatio} 倍），有 ${offTactilePercent}% 的路被迫离开盲道。对 1731 万人来说，这是每一天。`;
   } else if (state.arrived) {
-    headline = `你凭借 ${m.sonarTaps} 次盲杖探路，摸索走完了这 300 米`;
-    subline = `即便非常谨慎，你仍被迫绕行至 ${actualMeters} 米，途中遭遇 ${m.uniqueBarrierIdsHit.length} 类现实盲道障碍。`;
+    headline = `你凭借 ${m.sonarTaps} 次盲杖探路，慢慢走完了这 300 米`;
+    subline = `即便格外小心，你仍被迫绕行至 ${actualMeters} 米，途中遭遇 ${m.uniqueBarrierIdsHit.length} 类现实盲道障碍。对 1731 万人来说，这是每一天。`;
   } else {
     headline = `走到第 ${Math.round(straightAchievedMeters)} 米时拉亮了黑幕`;
-    subline = `短短一段路已触发 ${m.bumps.length} 次碰撞与 ${offTactilePercent}% 的盲道偏离——这正是许多视障者“不敢独自出门”的真实日常。`;
+    subline = `短短一段路已磕绊 ${m.bumps.length} 次、偏离盲道 ${offTactilePercent}%——四周的街道照常喧闹，却很少有人停下来看一眼脚下的黄线。`;
   }
 
   return {

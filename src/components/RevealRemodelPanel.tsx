@@ -1,7 +1,9 @@
 import {
+  ArrowRight,
   CheckCircle2,
   Download,
   Hammer,
+  HeartHandshake,
   Moon,
   RotateCcw,
   Sparkles,
@@ -19,6 +21,7 @@ import {
 interface RevealRemodelPanelProps {
   mode: 'reveal' | 'remodel';
   report: WalkReport;
+  baselineReport: WalkReport | null;
   remodel: RemodelState;
   selectedBarrierId: BarrierId | null;
   onSelectBarrier: (id: BarrierId) => void;
@@ -26,13 +29,14 @@ interface RevealRemodelPanelProps {
   onFixAllBarriers: () => void;
   onEnterRemodel: () => void;
   onRewalkInDarkness: () => void;
-  onOpenActionModal: () => void;
+  onOpenShareModal: () => void;
   onResetOriginalWalk: () => void;
 }
 
 export function RevealRemodelPanel({
   mode,
   report,
+  baselineReport,
   remodel,
   selectedBarrierId,
   onSelectBarrier,
@@ -40,12 +44,15 @@ export function RevealRemodelPanel({
   onFixAllBarriers,
   onEnterRemodel,
   onRewalkInDarkness,
-  onOpenActionModal,
+  onOpenShareModal,
   onResetOriginalWalk,
 }: RevealRemodelPanelProps) {
   const connectivity = computeAccessibilityConnectivity(remodel);
   const fixedCount = countFixedBarriers(remodel);
   const activeMeta = selectedBarrierId ? BARRIER_CATALOG[selectedBarrierId] : null;
+  const showBeforeAfter = Boolean(
+    mode === 'reveal' && report.isRemodeledRun && baselineReport && !baselineReport.isRemodeledRun,
+  );
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4 px-4 pb-8 pt-4 sm:px-6">
@@ -67,13 +74,13 @@ export function RevealRemodelPanel({
                   </span>
                 </h2>
                 <p className="text-sm text-slate-300">
-                  移走违停共享单车、给断头电线杆补铺圆点提示砖、给路口装上过街音响——改完后戴回黑幕再走一遍，感受天壤之别。
+                  挪走违停共享单车、给断头电线杆补铺圆点提示砖、装上过街提示音响——改完后戴回视障视角再走一遍，亲眼感受对比。
                 </p>
               </>
             ) : (
               <>
                 <div className="flex items-center gap-2 text-xs font-bold text-tactile">
-                  <span>黑幕已拉亮 · 青线为盲道行走轨迹，红线为被迫绕离轨迹</span>
+                  <span>全景轨迹回放 · 青线为盲道行走轨迹，红线为被迫绕离轨迹</span>
                 </div>
                 <h2 className="text-xl font-extrabold text-white sm:text-2xl">
                   {report.headline}
@@ -83,7 +90,7 @@ export function RevealRemodelPanel({
             )}
           </div>
 
-          {/* Primary Action Cluster */}
+          {/* Primary Action Cluster (Zero bureaucratic 12345 reporting!) */}
           <div className="flex flex-wrap items-center gap-2.5">
             {mode === 'reveal' ? (
               <>
@@ -97,11 +104,11 @@ export function RevealRemodelPanel({
                 </button>
                 <button
                   type="button"
-                  onClick={onOpenActionModal}
+                  onClick={onOpenShareModal}
                   className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border border-sonar/60 bg-sonar/15 px-4 py-2.5 text-sm font-bold text-sonar hover:bg-sonar hover:text-void"
                 >
-                  <Download className="h-4 w-4" />
-                  战报 PNG / 12345 反馈卡
+                  <HeartHandshake className="h-4 w-4" />
+                  战报海报 &amp; 助盲 3 件事
                 </button>
               </>
             ) : (
@@ -122,20 +129,55 @@ export function RevealRemodelPanel({
                   className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-clear px-5 py-2.5 text-sm font-extrabold text-void shadow-lg hover:bg-emerald-300"
                 >
                   <Moon className="h-4 w-4" />
-                  戴回黑幕，重走改造后的 300 米
+                  戴回视障视角，重走改造后的 300 米
                 </button>
                 <button
                   type="button"
-                  onClick={onOpenActionModal}
+                  onClick={onOpenShareModal}
                   className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-bold text-slate-200 hover:border-sonar"
                 >
                   <Download className="h-4 w-4 text-sonar" />
-                  战报 / 12345 反馈
+                  战报 &amp; 助盲礼仪
                 </button>
               </>
             )}
           </div>
         </div>
+
+        {/* Before vs After Remodel Real Measured Comparison Banner! */}
+        {showBeforeAfter && baselineReport && (
+          <div className="mt-4 rounded-xl border border-clear/40 bg-clear/10 p-4">
+            <p className="text-xs font-extrabold text-clear">
+              改造前 vs 改造后 · 你的两次真实行走实测对比
+            </p>
+            <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="flex items-center justify-between rounded-lg bg-void/70 px-3.5 py-2.5 text-xs">
+                <span className="text-slate-400">实际行走距离</span>
+                <span className="flex items-center gap-1.5 font-mono font-extrabold">
+                  <span className="text-hazard">{baselineReport.actualMeters}m</span>
+                  <ArrowRight className="h-3.5 w-3.5 text-slate-500" />
+                  <span className="text-clear">{report.actualMeters}m</span>
+                </span>
+              </div>
+              <div className="flex items-center justify-between rounded-lg bg-void/70 px-3.5 py-2.5 text-xs">
+                <span className="text-slate-400">真实碰撞障碍</span>
+                <span className="flex items-center gap-1.5 font-mono font-extrabold">
+                  <span className="text-hazard">{baselineReport.totalBumps} 次</span>
+                  <ArrowRight className="h-3.5 w-3.5 text-slate-500" />
+                  <span className="text-clear">{report.totalBumps} 次</span>
+                </span>
+              </div>
+              <div className="flex items-center justify-between rounded-lg bg-void/70 px-3.5 py-2.5 text-xs">
+                <span className="text-slate-400">被迫脱离盲道</span>
+                <span className="flex items-center gap-1.5 font-mono font-extrabold">
+                  <span className="text-tactile">{baselineReport.offTactilePercent}%</span>
+                  <ArrowRight className="h-3.5 w-3.5 text-slate-500" />
+                  <span className="text-clear">{report.offTactilePercent}%</span>
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* 4 Real Measured Data Pillars */}
         {mode === 'reveal' && (
@@ -150,7 +192,7 @@ export function RevealRemodelPanel({
               </p>
             </div>
             <div className="rounded-xl border border-slate-800 bg-void/70 p-3.5">
-              <p className="text-xs text-slate-400">黑暗中真实碰撞</p>
+              <p className="text-xs text-slate-400">真实碰撞障碍</p>
               <p
                 className={`tabular-nums-strict mt-1 font-mono text-xl font-extrabold ${
                   report.totalBumps > 0 ? 'text-hazard' : 'text-clear'
@@ -171,7 +213,7 @@ export function RevealRemodelPanel({
               </p>
             </div>
             <div className="rounded-xl border border-slate-800 bg-void/70 p-3.5">
-              <p className="text-xs text-slate-400">盲杖声呐探路 / 用时</p>
+              <p className="text-xs text-slate-400">盲杖探路 / 用时</p>
               <p className="tabular-nums-strict mt-1 font-mono text-xl font-extrabold text-ivory">
                 {report.sonarTaps} 次
                 <span className="ml-1.5 text-xs font-normal text-slate-400">
@@ -183,7 +225,7 @@ export function RevealRemodelPanel({
         )}
       </section>
 
-      {/* Selected Barrier Legal & Reality Detail Strip */}
+      {/* Selected Barrier Reality Detail Strip */}
       {activeMeta && (
         <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-[#0F1726] px-5 py-4">
           <div className="max-w-3xl space-y-1">
@@ -213,7 +255,9 @@ export function RevealRemodelPanel({
                 : 'bg-clear text-void hover:bg-emerald-300'
             }`}
           >
-            {remodel[activeMeta.id] ? '撤销整改（恢复原状）' : `整改：${activeMeta.remodelActionLabel}`}
+            {remodel[activeMeta.id]
+              ? '撤销整改（恢复原状）'
+              : `整改：${activeMeta.remodelActionLabel}`}
           </button>
         </section>
       )}
@@ -270,14 +314,13 @@ export function RevealRemodelPanel({
           );
         })}
 
-        {/* Restart Original Walk Card */}
         <button
           type="button"
           onClick={onResetOriginalWalk}
           className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-700 bg-void/50 p-3.5 text-center text-slate-300 transition-colors hover:border-sonar hover:text-white"
         >
           <RotateCcw className="h-5 w-5 text-sonar" />
-          <span className="text-xs font-bold">重新体验原始暗夜 300m</span>
+          <span className="text-xs font-bold">重新体验原始 300m</span>
         </button>
       </section>
     </div>

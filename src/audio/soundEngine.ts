@@ -2,12 +2,34 @@ import { BumpMaterial } from '../core/accessibilityFacts';
 import { SurfaceType } from '../core/streetMap';
 
 /**
- * Pure WebAudio procedural spatial sound engine for EchoWalk 300m.
- * Zero external audio assets — works 100% offline and degrades silently if unavailable.
+ * Multi-layer WebAudio Spatial Urban Soundscape Engine for EchoWalk 300m.
+ *
+ * Designed for a quiet, restrained, melancholic contrast:
+ * - The city around you is continuously alive, noisy, and indifferent
+ *   (distant arterial traffic rumble, evening breeze, passing bicycle bells,
+ *   convenience store "ding-dong" chimes, distant construction thuds, muted café warmth,
+ *   wet-asphalt rushing cars at the silent crosswalk).
+ * - Your own personal sounds (footsteps on 4mm tactile tiles vs stone, quiet white-cane taps,
+ *   muted metallic scrape when bumping a parked bike) stay intimate and restrained.
+ *
+ * 100% procedural WebAudio (zero external MP3 bloat, 100% offline, instant unlock).
  */
 class EchoSoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
+
+  // Continuous ambient city bed nodes
+  private ambientRunning = false;
+  private ambientMasterGain: GainNode | null = null;
+  private trafficFilter: BiquadFilterNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+
+  // Ambient spatial event scheduler timers
+  private bellTimer = 4.5;
+  private shopChimeCooldown = 0;
+  private constructionTimer = 1.6;
+  private cafeTimer = 2.8;
+  private distantHornTimer = 9.0;
 
   public isMuted(): boolean {
     return this.muted;
@@ -15,6 +37,10 @@ class EchoSoundEngine {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
+    if (this.ambientMasterGain && this.ctx) {
+      const target = muted ? 0.0001 : 0.22;
+      this.ambientMasterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.15);
+    }
   }
 
   public unlock(): void {
@@ -35,6 +61,9 @@ class EchoSoundEngine {
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
     }
+    if (!this.noiseBuffer && this.ctx) {
+      this.noiseBuffer = this.createPinkNoiseBuffer(this.ctx, 4.0);
+    }
   }
 
   private getReadyContext(): AudioContext | null {
@@ -44,12 +73,339 @@ class EchoSoundEngine {
     return this.ctx;
   }
 
+  private createPinkNoiseBuffer(ctx: AudioContext, seconds: number): AudioBuffer {
+    const length = Math.floor(ctx.sampleRate * seconds);
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const out = buffer.getChannelData(0);
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    let b3 = 0;
+    let b4 = 0;
+    let b5 = 0;
+    let b6 = 0;
+    for (let i = 0; i < length; i += 1) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.99886 * b0 + white * 0.0555179;
+      b1 = 0.99332 * b1 + white * 0.0750759;
+      b2 = 0.969 * b2 + white * 0.153852;
+      b3 = 0.8665 * b3 + white * 0.3104856;
+      b4 = 0.55 * b4 + white * 0.5329522;
+      b5 = -0.7616 * b5 - white * 0.016898;
+      out[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.045;
+      b6 = white * 0.115926;
+    }
+    return buffer;
+  }
+
+  private connectWithPan(node: AudioNode, pan: number): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (typeof ctx.createStereoPanner === 'function') {
+      const panner = ctx.createStereoPanner();
+      panner.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), ctx.currentTime);
+      node.connect(panner);
+      panner.connect(ctx.destination);
+    } else {
+      node.connect(ctx.destination);
+    }
+  }
+
   /**
-   * Crisp white-cane tap acoustic signature differentiated by ground surface:
-   * - tactile-line: warm hollow ceramic/stone click (920Hz)
-   * - tactile-dot: crisp double warning tap (1320Hz + 1680Hz)
-   * - crosswalk: sharp painted-asphalt snap (620Hz)
-   * - asphalt: dull low thud (310Hz) -> immediately tells your ears you drifted off the blind path!
+   * Start continuous dusk street atmosphere (distant city traffic wash + cool evening drizzle hush).
+   */
+  public startUrbanAmbience(): void {
+    this.unlock();
+    const ctx = this.ctx;
+    if (!ctx || this.ambientRunning) return;
+    if (!this.noiseBuffer) {
+      this.noiseBuffer = this.createPinkNoiseBuffer(ctx, 4.0);
+    }
+
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(this.muted ? 0.0001 : 0.22, ctx.currentTime);
+    master.connect(ctx.destination);
+    this.ambientMasterGain = master;
+
+    // Layer 1: Low distant arterial city traffic rumble (warm low-pass pink noise)
+    const trafficSrc = ctx.createBufferSource();
+    trafficSrc.buffer = this.noiseBuffer;
+    trafficSrc.loop = true;
+
+    const trafficFilter = ctx.createBiquadFilter();
+    trafficFilter.type = 'lowpass';
+    trafficFilter.frequency.setValueAtTime(240, ctx.currentTime);
+    trafficFilter.Q.setValueAtTime(0.7, ctx.currentTime);
+    this.trafficFilter = trafficFilter;
+
+    const trafficGain = ctx.createGain();
+    trafficGain.gain.setValueAtTime(0.65, ctx.currentTime);
+
+    trafficSrc.connect(trafficFilter);
+    trafficFilter.connect(trafficGain);
+    trafficGain.connect(master);
+    trafficSrc.start();
+
+    // Layer 2: Soft misty evening air / fine drizzle hiss (high-shelf gentle air)
+    const rainSrc = ctx.createBufferSource();
+    rainSrc.buffer = this.noiseBuffer;
+    rainSrc.loop = true;
+    rainSrc.playbackRate.setValueAtTime(1.18, ctx.currentTime);
+
+    const rainFilter = ctx.createBiquadFilter();
+    rainFilter.type = 'bandpass';
+    rainFilter.frequency.setValueAtTime(2800, ctx.currentTime);
+    rainFilter.Q.setValueAtTime(0.45, ctx.currentTime);
+
+    const rainGain = ctx.createGain();
+    rainGain.gain.setValueAtTime(0.11, ctx.currentTime);
+
+    rainSrc.connect(rainFilter);
+    rainFilter.connect(rainGain);
+    rainGain.connect(master);
+    rainSrc.start();
+
+    this.ambientRunning = true;
+  }
+
+  public stopUrbanAmbience(): void {
+    if (!this.ambientMasterGain || !this.ctx) return;
+    this.ambientMasterGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.25);
+  }
+
+  public resumeUrbanAmbience(): void {
+    if (!this.ambientRunning) {
+      this.startUrbanAmbience();
+      return;
+    }
+    if (this.ambientMasterGain && this.ctx && !this.muted) {
+      this.ambientMasterGain.gain.setTargetAtTime(0.22, this.ctx.currentTime, 0.25);
+    }
+  }
+
+  /**
+   * Called each frame during Walk to breathe living spatial city noise around the player:
+   * - Increases low traffic roar as you approach the crosswalk (x ≈ 895)
+   * - Triggers passing bicycle bells, convenience store chimes, distant construction clanks,
+   *   muffled café chords, and distant city horns panned realistically in stereo!
+   */
+  public updateSpatialStreetNoise(
+    playerX: number,
+    playerAngleRad: number,
+    dt: number,
+    isRemodeled: boolean,
+  ): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+
+    // Modulate traffic roar filter as player nears the busy crosswalk intersection (x=895)
+    if (this.trafficFilter) {
+      const distCross = Math.abs(playerX - 895);
+      const crossProximity = Math.max(0, 1 - distCross / 360);
+      const targetFreq = 210 + crossProximity * 340 + Math.sin(ctx.currentTime * 0.55) * 35;
+      this.trafficFilter.frequency.setTargetAtTime(targetFreq, ctx.currentTime, 0.2);
+    }
+
+    // Helper: compute stereo pan [-0.9, 0.9] of a world sound source relative to player heading
+    const computeRelativePan = (srcX: number, srcY: number): number => {
+      const angleToSrc = Math.atan2(srcY - 274, srcX - playerX);
+      let rel = angleToSrc - playerAngleRad;
+      while (rel > Math.PI) rel -= Math.PI * 2;
+      while (rel < -Math.PI) rel += Math.PI * 2;
+      return Math.max(-0.9, Math.min(0.9, Math.sin(rel)));
+    };
+
+    // 1. Convenience Store electronic "ding-dong" door chime near x ≈ 240..310
+    if (this.shopChimeCooldown > 0) this.shopChimeCooldown -= dt;
+    if (playerX > 180 && playerX < 340 && this.shopChimeCooldown <= 0) {
+      this.shopChimeCooldown = 14.0;
+      this.playConvenienceChime(computeRelativePan(255, 110));
+    }
+
+    // 2. Passing pedestrian/commuter bicycle bell ("叮铃") every ~7-11s
+    this.bellTimer -= dt;
+    if (this.bellTimer <= 0) {
+      this.bellTimer = 7.5 + (Math.sin(ctx.currentTime * 1.7) + 1) * 2.5;
+      const sidePan = Math.cos(ctx.currentTime) > 0 ? 0.65 : -0.65;
+      this.playDistantBicycleBell(sidePan);
+    }
+
+    // 3. Distant muffled metallic construction clank near construction zone (x ≈ 680)
+    if (!isRemodeled && Math.abs(playerX - 690) < 220) {
+      this.constructionTimer -= dt;
+      if (this.constructionTimer <= 0) {
+        this.constructionTimer = 2.4 + (Math.sin(ctx.currentTime * 3.1) + 1) * 0.9;
+        this.playConstructionClank(computeRelativePan(695, 210));
+      }
+    }
+
+    // 4. Muffled warm café chord drifting out of window near x ≈ 1240
+    if (Math.abs(playerX - 1245) < 190) {
+      this.cafeTimer -= dt;
+      if (this.cafeTimer <= 0) {
+        this.cafeTimer = 4.2;
+        this.playMutedCafeDrift(computeRelativePan(1245, 110));
+      }
+    }
+
+    // 5. Distant impatient evening traffic horn far down the road (subtly builds urban tension)
+    this.distantHornTimer -= dt;
+    if (this.distantHornTimer <= 0) {
+      this.distantHornTimer = 11.5 + (Math.sin(ctx.currentTime * 0.9) + 1) * 4.0;
+      this.playDistantCityHorn(computeRelativePan(895, 520));
+    }
+  }
+
+  private playConvenienceChime(pan: number): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = [659.25, 523.25]; // classic E5 -> C5 muffled store chime
+    notes.forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const env = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now + i * 0.22);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(1200, now);
+      env.gain.setValueAtTime(0.001, now + i * 0.22);
+      env.gain.linearRampToValueAtTime(0.045, now + i * 0.22 + 0.02);
+      env.gain.exponentialRampToValueAtTime(0.001, now + i * 0.22 + 0.55);
+      osc.connect(filter);
+      filter.connect(env);
+      this.connectWithPan(env, pan);
+      osc.start(now + i * 0.22);
+      osc.stop(now + i * 0.22 + 0.58);
+    });
+  }
+
+  private playDistantBicycleBell(pan: number): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    for (const offset of [0, 0.14]) {
+      for (const freq of [1960, 2945]) {
+        const osc = ctx.createOscillator();
+        const env = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + offset);
+        env.gain.setValueAtTime(0.001, now + offset);
+        env.gain.linearRampToValueAtTime(0.028, now + offset + 0.008);
+        env.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.36);
+        osc.connect(env);
+        this.connectWithPan(env, pan);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.38);
+      }
+    }
+  }
+
+  private playConstructionClank(pan: number): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const env = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(92, now + 0.22);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(480, now);
+    env.gain.setValueAtTime(0.055, now);
+    env.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(filter);
+    filter.connect(env);
+    this.connectWithPan(env, pan);
+    osc.start(now);
+    osc.stop(now + 0.26);
+  }
+
+  private playMutedCafeDrift(pan: number): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Soft muffled minor-7 evening café chord behind glass
+    const chord = [220, 261.63, 329.63, 392];
+    chord.forEach((f) => {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const env = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, now);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(560, now);
+      env.gain.setValueAtTime(0.001, now);
+      env.gain.linearRampToValueAtTime(0.016, now + 0.4);
+      env.gain.exponentialRampToValueAtTime(0.001, now + 2.4);
+      osc.connect(filter);
+      filter.connect(env);
+      this.connectWithPan(env, pan);
+      osc.start(now);
+      osc.stop(now + 2.5);
+    });
+  }
+
+  private playDistantCityHorn(pan: number): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    for (const f of [370, 466.16]) {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const env = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f, now);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(620, now);
+      env.gain.setValueAtTime(0.001, now);
+      env.gain.linearRampToValueAtTime(0.022, now + 0.04);
+      env.gain.setValueAtTime(0.022, now + 0.22);
+      env.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+      osc.connect(filter);
+      filter.connect(env);
+      this.connectWithPan(env, pan);
+      osc.start(now);
+      osc.stop(now + 0.44);
+    }
+  }
+
+  /**
+   * Subtle realistic footstep sound on damp urban stone vs textured 4mm tactile tiles.
+   */
+  public playFootstep(surface: SurfaceType): void {
+    const ctx = this.getReadyContext();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(
+      surface === 'tactile-line' || surface === 'tactile-dot' ? 920 : 420,
+      now,
+    );
+    filter.Q.setValueAtTime(2.0, now);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.001, now);
+    env.gain.linearRampToValueAtTime(0.085, now + 0.012);
+    env.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+
+    src.connect(filter);
+    filter.connect(env);
+    env.connect(ctx.destination);
+    src.start(now, Math.random() * 2.5, 0.12);
+  }
+
+  /**
+   * Restrained, realistic white-cane tap acoustic signature (replaces sci-fi ping).
+   * - tactile-line: crisp ceramic/stone hollow tap
+   * - tactile-dot: distinct double raised-bump click
+   * - crosswalk: low asphalt tap
+   * - asphalt: dull hollow thud
    */
   public playCaneTap(surface: SurfaceType, manual: boolean): void {
     const ctx = this.getReadyContext();
@@ -57,69 +413,69 @@ class EchoSoundEngine {
 
     const now = ctx.currentTime;
     const gainMaster = ctx.createGain();
-    gainMaster.gain.setValueAtTime(manual ? 0.34 : 0.14, now);
+    gainMaster.gain.setValueAtTime(manual ? 0.26 : 0.11, now);
     gainMaster.connect(ctx.destination);
 
-    // 1. Short physical cane click transient
+    // Physical cane ferrule click
     const osc = ctx.createOscillator();
     const env = ctx.createGain();
     const baseFreq =
       surface === 'tactile-dot'
-        ? 1340
+        ? 1240
         : surface === 'tactile-line'
-          ? 880
+          ? 840
           : surface === 'crosswalk'
-            ? 640
-            : 300;
+            ? 560
+            : 290;
 
     osc.type = surface === 'asphalt' ? 'triangle' : 'sine';
     osc.frequency.setValueAtTime(baseFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.42, now + 0.065);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.45, now + 0.055);
 
     env.gain.setValueAtTime(0.001, now);
-    env.gain.linearRampToValueAtTime(1.0, now + 0.004);
-    env.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+    env.gain.linearRampToValueAtTime(0.95, now + 0.004);
+    env.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
 
     osc.connect(env);
     env.connect(gainMaster);
     osc.start(now);
-    osc.stop(now + 0.08);
+    osc.stop(now + 0.075);
 
-    // Second quick tap harmonic for GB 50763 warning dot tiles
     if (surface === 'tactile-dot') {
       const osc2 = ctx.createOscillator();
       const env2 = ctx.createGain();
       osc2.type = 'sine';
-      osc2.frequency.setValueAtTime(1680, now + 0.055);
-      osc2.frequency.exponentialRampToValueAtTime(980, now + 0.12);
+      osc2.frequency.setValueAtTime(1520, now + 0.055);
+      osc2.frequency.exponentialRampToValueAtTime(880, now + 0.115);
       env2.gain.setValueAtTime(0.001, now + 0.055);
-      env2.gain.linearRampToValueAtTime(0.75, now + 0.062);
-      env2.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      env2.gain.linearRampToValueAtTime(0.65, now + 0.062);
+      env2.gain.exponentialRampToValueAtTime(0.001, now + 0.125);
       osc2.connect(env2);
       env2.connect(gainMaster);
       osc2.start(now + 0.055);
-      osc2.stop(now + 0.14);
+      osc2.stop(now + 0.13);
     }
 
-    // 2. Subtle sonar harmonic bloom on manual spacebar/tap pulse
+    // Subtle soft damped acoustic room tail on manual tap (melancholic, not arcade!)
     if (manual) {
-      const ping = ctx.createOscillator();
-      const pingEnv = ctx.createGain();
-      ping.type = 'sine';
-      ping.frequency.setValueAtTime(surface === 'asphalt' ? 480 : 660, now + 0.02);
-      ping.frequency.exponentialRampToValueAtTime(310, now + 0.45);
-      pingEnv.gain.setValueAtTime(0.001, now + 0.02);
-      pingEnv.gain.linearRampToValueAtTime(0.16, now + 0.06);
-      pingEnv.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
-      ping.connect(pingEnv);
-      pingEnv.connect(ctx.destination);
-      ping.start(now + 0.02);
-      ping.stop(now + 0.5);
+      const echo = ctx.createOscillator();
+      const echoEnv = ctx.createGain();
+      echo.type = 'sine';
+      echo.frequency.setValueAtTime(surface === 'asphalt' ? 320 : 490, now + 0.04);
+      echo.frequency.exponentialRampToValueAtTime(220, now + 0.42);
+      echoEnv.gain.setValueAtTime(0.001, now + 0.04);
+      echoEnv.gain.linearRampToValueAtTime(0.07, now + 0.08);
+      echoEnv.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+      echo.connect(echoEnv);
+      echoEnv.connect(ctx.destination);
+      echo.start(now + 0.04);
+      echo.stop(now + 0.46);
     }
   }
 
   /**
-   * Visceral material-specific impact sound when colliding in darkness.
+   * Restrained, cold tactile bump sound (replaces harsh arcade clash):
+   * muted metal bike spoke knock, heavy damp concrete thump, or tense crosswalk brake horn.
    */
   public playBump(material: BumpMaterial): void {
     const ctx = this.getReadyContext();
@@ -128,151 +484,137 @@ class EchoSoundEngine {
     const now = ctx.currentTime;
 
     if (material === 'car-horn') {
-      // Dramatic dual-tone car horn near-miss!
       for (const freq of [392, 493.88]) {
         const osc = ctx.createOscillator();
         const env = ctx.createGain();
+        const filter = ctx.createBiquadFilter();
         osc.type = 'sawtooth';
         osc.frequency.setValueAtTime(freq, now);
-        const filter = ctx.createBiquadFilter();
         filter.type = 'lowpass';
-        filter.frequency.setValueAtTime(1400, now);
+        filter.frequency.setValueAtTime(1050, now);
 
         env.gain.setValueAtTime(0.001, now);
-        env.gain.linearRampToValueAtTime(0.14, now + 0.02);
-        env.gain.setValueAtTime(0.14, now + 0.28);
-        env.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+        env.gain.linearRampToValueAtTime(0.11, now + 0.025);
+        env.gain.setValueAtTime(0.11, now + 0.26);
+        env.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
 
         osc.connect(filter);
         filter.connect(env);
         env.connect(ctx.destination);
         osc.start(now);
-        osc.stop(now + 0.44);
+        osc.stop(now + 0.46);
       }
       return;
     }
 
     if (material === 'metal-bike' || material === 'ebike') {
-      // Metallic bicycle clang + handlebar rattle (inharmonic partials)
-      const freqs = material === 'metal-bike' ? [520, 790, 1290] : [260, 415, 740];
+      // Muted hollow metallic bike frame knock (quiet, cold, realistic)
+      const freqs = material === 'metal-bike' ? [430, 685, 1080] : [235, 390, 650];
       freqs.forEach((f, idx) => {
         const osc = ctx.createOscillator();
+        const filter = ctx.createBiquadFilter();
         const env = ctx.createGain();
         osc.type = 'triangle';
         osc.frequency.setValueAtTime(f, now);
-        osc.frequency.exponentialRampToValueAtTime(f * 0.72, now + 0.28);
-        env.gain.setValueAtTime(0.14 / (idx + 1), now);
-        env.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
-        osc.connect(env);
+        osc.frequency.exponentialRampToValueAtTime(f * 0.78, now + 0.24);
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(1100, now);
+        env.gain.setValueAtTime(0.095 / (idx + 1), now);
+        env.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+        osc.connect(filter);
+        filter.connect(env);
         env.connect(ctx.destination);
         osc.start(now);
-        osc.stop(now + 0.32);
+        osc.stop(now + 0.28);
       });
       return;
     }
 
-    // Concrete pole or fence heavy dull thud
+    // Dull heavy pole / fence stumble thud
     const osc = ctx.createOscillator();
     const env = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(material === 'concrete-pole' ? 145 : 210, now);
-    osc.frequency.exponentialRampToValueAtTime(48, now + 0.18);
-    env.gain.setValueAtTime(0.32, now);
-    env.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    osc.frequency.setValueAtTime(material === 'concrete-pole' ? 125 : 175, now);
+    osc.frequency.exponentialRampToValueAtTime(46, now + 0.17);
+    env.gain.setValueAtTime(0.22, now);
+    env.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
     osc.connect(env);
     env.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.22);
+    osc.stop(now + 0.21);
   }
 
   /**
-   * Accessible audible pedestrian green-light chirp (per 《无障碍环境建设法》第21条).
+   * Warm, reassuring accessible crosswalk audible signal chirp (when remodeled!).
    */
   public playCrosswalkChirp(): void {
     const ctx = this.getReadyContext();
     if (!ctx) return;
-
     const now = ctx.currentTime;
-    for (const offset of [0, 0.11]) {
+    for (const offset of [0, 0.13]) {
       const osc = ctx.createOscillator();
       const env = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(2200, now + offset);
-      osc.frequency.exponentialRampToValueAtTime(1650, now + offset + 0.06);
+      osc.frequency.setValueAtTime(1960, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(1480, now + offset + 0.07);
       env.gain.setValueAtTime(0.001, now + offset);
-      env.gain.linearRampToValueAtTime(0.11, now + offset + 0.01);
-      env.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.07);
+      env.gain.linearRampToValueAtTime(0.085, now + offset + 0.012);
+      env.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.085);
       osc.connect(env);
       env.connect(ctx.destination);
       osc.start(now + offset);
-      osc.stop(now + offset + 0.08);
+      osc.stop(now + offset + 0.09);
     }
   }
 
   /**
-   * Stereo-panned passing vehicle whoosh (adds deep real-street acoustic immersion).
+   * Stereo wet-asphalt passing car swoosh (heavier & more realistic than dry noise!).
    */
   public playCarWhoosh(pan: number): void {
     const ctx = this.getReadyContext();
-    if (!ctx) return;
+    if (!ctx || !this.noiseBuffer) return;
 
     const now = ctx.currentTime;
-    const dur = 0.7;
-    const bufferSize = Math.floor(ctx.sampleRate * dur);
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i += 1) {
-      data[i] = (Math.random() * 2 - 1) * 0.6;
-    }
-
+    const dur = 0.95;
     const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
+    noise.buffer = this.noiseBuffer;
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(260, now);
-    filter.frequency.exponentialRampToValueAtTime(110, now + dur);
-    filter.Q.setValueAtTime(1.4, now);
+    filter.frequency.setValueAtTime(420, now);
+    filter.frequency.exponentialRampToValueAtTime(135, now + dur);
+    filter.Q.setValueAtTime(0.95, now);
 
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.001, now);
-    env.gain.linearRampToValueAtTime(0.08, now + dur * 0.35);
+    env.gain.linearRampToValueAtTime(0.24, now + dur * 0.32);
     env.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
     noise.connect(filter);
     filter.connect(env);
+    this.connectWithPan(env, pan);
 
-    if (typeof ctx.createStereoPanner === 'function') {
-      const panner = ctx.createStereoPanner();
-      panner.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), now);
-      env.connect(panner);
-      panner.connect(ctx.destination);
-    } else {
-      env.connect(ctx.destination);
-    }
-
-    noise.start(now);
-    noise.stop(now + dur + 0.02);
+    noise.start(now, Math.random() * 1.8, dur + 0.05);
   }
 
   public playRemodelChime(): void {
     const ctx = this.getReadyContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const notes = [523.25, 659.25, 783.99]; // C5 E5 G5
+    const notes = [440, 554.37, 659.25]; // Warm A major soft chime
     notes.forEach((f, idx) => {
       const osc = ctx.createOscillator();
       const env = ctx.createGain();
       osc.type = 'sine';
-      const t = now + idx * 0.055;
+      const t = now + idx * 0.065;
       osc.frequency.setValueAtTime(f, t);
       env.gain.setValueAtTime(0.001, t);
-      env.gain.linearRampToValueAtTime(0.11, t + 0.015);
-      env.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+      env.gain.linearRampToValueAtTime(0.08, t + 0.02);
+      env.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
       osc.connect(env);
       env.connect(ctx.destination);
       osc.start(t);
-      osc.stop(t + 0.38);
+      osc.stop(t + 0.48);
     });
   }
 
@@ -280,20 +622,25 @@ class EchoSoundEngine {
     const ctx = this.getReadyContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const chord = [261.63, 329.63, 392.0, 523.25];
+    // Quiet, poignant piano-like warm swell (not loud arcade fanfare)
+    const chord = [220, 277.18, 329.63, 440];
     chord.forEach((f, idx) => {
       const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
       const env = ctx.createGain();
       osc.type = 'triangle';
-      const t = now + idx * 0.07;
+      const t = now + idx * 0.1;
       osc.frequency.setValueAtTime(f, t);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(900, t);
       env.gain.setValueAtTime(0.001, t);
-      env.gain.linearRampToValueAtTime(0.08, t + 0.16);
-      env.gain.exponentialRampToValueAtTime(0.001, t + 1.15);
-      osc.connect(env);
+      env.gain.linearRampToValueAtTime(0.06, t + 0.25);
+      env.gain.exponentialRampToValueAtTime(0.001, t + 1.8);
+      osc.connect(filter);
+      filter.connect(env);
       env.connect(ctx.destination);
       osc.start(t);
-      osc.stop(t + 1.2);
+      osc.stop(t + 1.9);
     });
   }
 }
