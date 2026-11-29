@@ -3,20 +3,11 @@ import {
   ArrowRight,
   CheckCircle2,
   HandHeart,
-  Loader2,
-  MessageCircle,
-  Send,
   SkipForward,
   Volume2,
   VolumeX,
   XCircle,
 } from 'lucide-react';
-import {
-  RoleSwapFreeReply,
-  speakAiText,
-  stopAiSpeech,
-  talkToBlindPedestrian,
-} from '../core/aiCompanion';
 import {
   getLastPickedOption,
   getQuestion,
@@ -32,7 +23,6 @@ interface RoleSwapOverlayProps {
   muted: boolean;
   onToggleMute: () => void;
   onPick: (optionId: string) => void;
-  onSolveBySpeech: () => void;
   onAdvance: () => void;
   onSkip: () => void;
 }
@@ -51,24 +41,13 @@ export function RoleSwapOverlay({
   muted,
   onToggleMute,
   onPick,
-  onSolveBySpeech,
   onAdvance,
   onSkip,
 }: RoleSwapOverlayProps) {
   const [introOpen, setIntroOpen] = useState(showIntro);
-  const [speechDraft, setSpeechDraft] = useState('');
-  const [speechLoading, setSpeechLoading] = useState(false);
-  const [aiReply, setAiReply] = useState<RoleSwapFreeReply | null>(null);
   const question = getQuestion(state.phase);
   const last = getLastPickedOption(state);
   const continueRef = useRef<HTMLButtonElement | null>(null);
-
-  // Clear AI free-speech bubble cleanly when moving to the next phase
-  useEffect(() => {
-    setAiReply(null);
-    setSpeechDraft('');
-    stopAiSpeech();
-  }, [state.phase]);
 
   useEffect(() => {
     if (!introOpen) return;
@@ -86,14 +65,10 @@ export function RoleSwapOverlay({
     };
   }, [introOpen]);
 
-  // Keyboard: 1/2/3 to pick, Enter/Space to continue (ignored while typing in the AI dialogue box!)
+  // Keyboard: 1/2/3 to pick, Enter/Space to continue
   useEffect(() => {
     if (introOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      const el = document.activeElement;
-      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
-        return;
-      }
       if (question && !state.solved && ['Digit1', 'Digit2', 'Digit3'].includes(e.code)) {
         const idx = Number(e.code.slice(-1)) - 1;
         const opt = question.options[idx];
@@ -241,99 +216,27 @@ export function RoleSwapOverlay({
               })}
             </div>
 
-            {!state.solved && (
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  const text = speechDraft.trim();
-                  if (!text || speechLoading) return;
-                  setSpeechLoading(true);
-                  setSpeechDraft('');
-                  try {
-                    const res = await talkToBlindPedestrian(state.phase, text);
-                    setAiReply(res);
-                    speakAiText(res.reply, muted);
-                    if (res.accepted) {
-                      onSolveBySpeech();
-                    }
-                  } finally {
-                    setSpeechLoading(false);
-                  }
-                }}
-                className="mt-2.5 flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-[#0b1220]/90 px-2.5 py-1.5"
-              >
-                <MessageCircle className="h-4 w-4 shrink-0 text-sonar" aria-hidden="true" />
-                <input
-                  type="text"
-                  value={speechDraft}
-                  onChange={(e) => setSpeechDraft(e.target.value)}
-                  placeholder="或者直接开口对陈师傅说一句…（AI 实时回应）"
-                  className="min-w-0 flex-1 bg-transparent px-1 py-1 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none sm:text-[13px]"
-                />
-                <button
-                  type="submit"
-                  disabled={speechLoading || !speechDraft.trim()}
-                  aria-label="发送给视障路人陈师傅"
-                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-sonar/20 px-2.5 text-xs font-bold text-sonar transition-colors hover:bg-sonar hover:text-void disabled:opacity-40"
-                >
-                  {speechLoading ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <>
-                      <Send className="h-3 w-3" />
-                      <span>说出口</span>
-                    </>
-                  )}
-                </button>
-              </form>
-            )}
-
             <div className="mt-2.5 flex flex-col gap-2.5 sm:flex-row sm:items-stretch">
               <div aria-live="polite" className="min-w-0 flex-1">
-                {aiReply ? (
+                {last && (
                   <div
+                    key={last.id}
                     className={`ink-fade-in flex h-full items-start gap-2 rounded-xl border px-3 py-2 text-[13px] leading-relaxed sm:text-sm ${
-                      aiReply.accepted
+                      last.correct
                         ? 'border-clear/45 bg-clear/10 text-emerald-100'
                         : 'border-hazard/45 bg-hazard/10 text-rose-100'
                     }`}
                   >
-                    {aiReply.accepted ? (
+                    {last.correct ? (
                       <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-clear" aria-hidden="true" />
                     ) : (
                       <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-hazard" aria-hidden="true" />
                     )}
-                    <div className="space-y-1">
-                      <p className="font-semibold text-[#f5ebd6]">陈师傅：{aiReply.reply}</p>
-                      <p className="text-xs opacity-90">
-                        {aiReply.coachingTip}{' '}
-                        <span className="text-[10px] opacity-65">
-                          ({aiReply.source === 'dashscope' ? '百炼 AI' : '本地对话'})
-                        </span>
-                      </p>
-                    </div>
+                    <span>
+                      {last.correct ? '' : '换个做法试试：'}
+                      {last.feedback}
+                    </span>
                   </div>
-                ) : (
-                  last && (
-                    <div
-                      key={last.id}
-                      className={`ink-fade-in flex h-full items-start gap-2 rounded-xl border px-3 py-2 text-[13px] leading-relaxed sm:text-sm ${
-                        last.correct
-                          ? 'border-clear/45 bg-clear/10 text-emerald-100'
-                          : 'border-hazard/45 bg-hazard/10 text-rose-100'
-                      }`}
-                    >
-                      {last.correct ? (
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-clear" aria-hidden="true" />
-                      ) : (
-                        <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-hazard" aria-hidden="true" />
-                      )}
-                      <span>
-                        {last.correct ? '' : '换个做法试试：'}
-                        {last.feedback}
-                      </span>
-                    </div>
-                  )
                 )}
               </div>
 

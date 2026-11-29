@@ -27,9 +27,7 @@ import {
   pickRoleSwapOption,
   ROLE_SWAP_CROSSING_SEC,
   RoleSwapState,
-  solveRoleSwapBySpeech,
 } from './core/roleSwap';
-import { stopAiSpeech } from './core/aiCompanion';
 import {
   ChallengeMode,
   createSimulationState,
@@ -71,7 +69,6 @@ export function App() {
   const [webglAvailable, setWebglAvailable] = useState(true);
   const [muted, setMuted] = useState(false);
   const [shakeEnabled, setShakeEnabled] = useState(true);
-  const [aiCompanionOpen, setAiCompanionOpen] = useState(false);
   const [soundCaption, setSoundCaption] = useState<{
     text: string;
     tone: 'ambient' | 'traffic' | 'clear';
@@ -341,14 +338,6 @@ export function App() {
     }
   }, []);
 
-  const handleRoleSwapSolveBySpeech = useCallback(() => {
-    const next = solveRoleSwapBySpeech(roleSwapRef.current);
-    if (next === roleSwapRef.current) return;
-    roleSwapRef.current = next;
-    setRoleSwap(next);
-    soundEngine.playTactileRefound();
-  }, []);
-
   const handleRoleSwapAdvance = useCallback(() => {
     const cur = roleSwapRef.current;
     if (cur.phase === 'thanks') {
@@ -494,28 +483,14 @@ export function App() {
     startTransformCg();
   }, [clearAutoCgTimer, startTransformCg]);
 
-  // Keyboard controls during Walk mode (cleanly ignored when typing inside the 听途 AI drawer!)
+  // Keyboard controls during Walk mode
   useEffect(() => {
     if (screen !== 'walk') {
       keysRef.current.clear();
-      setAiCompanionOpen(false);
-      stopAiSpeech();
       return;
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
-      const el = document.activeElement;
-      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
-        return;
-      }
-      if (e.code === 'KeyV') {
-        e.preventDefault();
-        if (!e.repeat) {
-          soundEngine.unlock();
-          setAiCompanionOpen((open) => !open);
-        }
-        return;
-      }
       if (e.code === 'Space') {
         e.preventDefault();
         if (!e.repeat) {
@@ -1213,16 +1188,11 @@ export function App() {
           webglAvailable={webglAvailable}
           muted={muted}
           shakeEnabled={shakeEnabled}
-          aiOpen={aiCompanionOpen}
           onChangeVisionMode={setVisionMode}
           onSetPeekingClear={setPeekingClear}
           onToggleView3D={() => setView3D((v) => !v)}
           onToggleMute={() => setMuted((m) => !m)}
           onToggleShake={() => setShakeEnabled((s) => !s)}
-          onToggleAi={() => {
-            soundEngine.unlock();
-            setAiCompanionOpen((v) => !v);
-          }}
           onTriggerSonar={() => {
             soundEngine.unlock();
             pendingSonarRef.current = true;
@@ -1320,7 +1290,6 @@ export function App() {
           muted={muted}
           onToggleMute={() => setMuted((m) => !m)}
           onPick={handleRoleSwapPick}
-          onSolveBySpeech={handleRoleSwapSolveBySpeech}
           onAdvance={handleRoleSwapAdvance}
           onSkip={() => finishRoleSwap(null)}
         />

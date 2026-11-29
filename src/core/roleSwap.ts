@@ -158,20 +158,6 @@ export function pickRoleSwapOption(state: RoleSwapState, optionId: string): Role
   };
 }
 
-/** 玩家通过自由语音/文字对话赢得陈师傅认可时，直接标记当前步完成。 */
-export function solveRoleSwapBySpeech(state: RoleSwapState): RoleSwapState {
-  const q = getQuestion(state.phase);
-  if (!q || state.solved) return state;
-  const correctOpt = q.options.find((o) => o.correct);
-  const isFirstTry = state.pickedIds.length === 0;
-  return {
-    ...state,
-    pickedIds: correctOpt ? [...state.pickedIds, correctOpt.id] : state.pickedIds,
-    solved: true,
-    firstTryCorrect: state.firstTryCorrect + (isFirstTry ? 1 : 0),
-  };
-}
-
 const NEXT_PHASE: Record<RoleSwapPhase, RoleSwapPhase> = {
   ask: 'guide',
   guide: 'crossing',
