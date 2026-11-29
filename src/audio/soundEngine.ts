@@ -41,6 +41,8 @@ class EchoSoundEngine {
   // Pre-rendered static studio-grade neural Chinese voice clips (public/audio/voices/*.mp3)
   private voiceCache = new Map<VoiceClipId, HTMLAudioElement>();
   private activeVoiceAudio: HTMLAudioElement | null = null;
+  private queuedVoice: { clipId: VoiceClipId; volume: number } | null = null;
+  private queuedVoiceTimer: number | null = null;
 
   // Warm post-rain documentary ambient pad for the 3D Finale Cruise
   private finalePadGain: GainNode | null = null;
@@ -792,8 +794,20 @@ class EchoSoundEngine {
    * Play a pre-baked warm natural Chinese neural voice clip from public/audio/voices/.
    * Works 100% offline & in WeChat mobile browser (zero runtime API keys, zero robotic TTS).
    */
-  public playVoiceClip(clipId: VoiceClipId, volume = 0.9): void {
+  public playVoiceClip(clipId: VoiceClipId, volume = 0.9, queueIfBusy = false): void {
     if (this.muted || typeof window === 'undefined' || typeof Audio === 'undefined') return;
+
+    // Never interrupt an active passerby sentence when a closing line arrives early!
+    if (
+      queueIfBusy &&
+      this.activeVoiceAudio &&
+      !this.activeVoiceAudio.paused &&
+      !this.activeVoiceAudio.ended
+    ) {
+      this.queuedVoice = { clipId, volume };
+      return;
+    }
+
     this.stopSpeech();
 
     const metaEnv = (import.meta as unknown as { env?: { BASE_URL?: string } }).env;
@@ -808,45 +822,47 @@ class EchoSoundEngine {
       this.voiceCache.set(clipId, audio);
     }
 
+    const handleComplete = () => {
+      if (this.activeVoiceAudio === audio) {
+        this.activeVoiceAudio = null;
+        const next = this.queuedVoice;
+        this.queuedVoice = null;
+        if (next && !this.muted) {
+          this.queuedVoiceTimer = window.setTimeout(() => {
+            this.queuedVoiceTimer = null;
+            if (!this.muted) {
+              this.playVoiceClip(next.clipId, next.volume, false);
+            }
+          }, 220);
+        } else {
+          this.setAmbientDuck(false);
+        }
+      }
+    };
+
     audio.volume = Math.max(0, Math.min(1, volume));
     audio.currentTime = 0;
-    audio.onended = () => {
-      if (this.activeVoiceAudio === audio) {
-        this.activeVoiceAudio = null;
-        this.setAmbientDuck(false);
-      }
-    };
-    audio.onerror = () => {
-      if (this.activeVoiceAudio === audio) {
-        this.activeVoiceAudio = null;
-        this.setAmbientDuck(false);
-      }
-    };
+    audio.onended = handleComplete;
+    audio.onerror = handleComplete;
 
     this.activeVoiceAudio = audio;
     this.setAmbientDuck(true);
     try {
       const playPromise = audio.play();
       if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => {
-          if (this.activeVoiceAudio === audio) {
-            this.activeVoiceAudio = null;
-            this.setAmbientDuck(false);
-          }
-        });
+        playPromise.catch(handleComplete);
       }
     } catch {
-      this.activeVoiceAudio = null;
-      this.setAmbientDuck(false);
+      handleComplete();
     }
   }
 
   /**
    * Warm human acoustic cue + authentic neural human voice when a kind passerby speaks.
    */
-  public playKindStrangerHelp(_spokenLine: string, clipId?: VoiceClipId): void {
+  public playKindStrangerHelp(_spokenLine: string, clipId?: VoiceClipId, queueIfBusy = false): void {
     const ctx = this.getReadyContext();
-    if (ctx) {
+    if (ctx && !queueIfBusy) {
       const now = ctx.currentTime;
       // Soft, warm two-note human chime (C4 -> G4, gentle & comforting against cold rain)
       [261.63, 392.0].forEach((f, idx) => {
@@ -870,11 +886,16 @@ class EchoSoundEngine {
     }
 
     if (clipId) {
-      this.playVoiceClip(clipId, 0.9);
+      this.playVoiceClip(clipId, 0.9, queueIfBusy);
     }
   }
 
   public stopSpeech(): void {
+    this.queuedVoice = null;
+    if (this.queuedVoiceTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.queuedVoiceTimer);
+      this.queuedVoiceTimer = null;
+    }
     if (this.activeVoiceAudio) {
       try {
         this.activeVoiceAudio.pause();

@@ -19,7 +19,7 @@ const BASE_FP: SimInput = {
 describe('First-person heading & steering physics', () => {
   it('walks forward along initial East heading (angle = 0) when forward = 1', () => {
     let state = createSimulationState();
-    for (let i = 0; i < 30; i += 1) {
+    for (let i = 0; i < 45; i += 1) {
       state = stepSimulation(
         state,
         { ...BASE_FP, firstPerson: { forward: 1, strafe: 0, turn: 0, yawDeltaRad: 0 } },
@@ -42,7 +42,7 @@ describe('First-person heading & steering physics', () => {
     expect(state.player.angle).toBeCloseTo(Math.PI / 2, 4);
 
     const startY = state.player.y;
-    for (let i = 0; i < 30; i += 1) {
+    for (let i = 0; i < 45; i += 1) {
       state = stepSimulation(
         state,
         { ...BASE_FP, firstPerson: { forward: 1, strafe: 0, turn: 0, yawDeltaRad: 0 } },
@@ -55,7 +55,7 @@ describe('First-person heading & steering physics', () => {
   it('strafes right (South when facing East) without altering camera yaw angle', () => {
     let state = createSimulationState();
     const startY = state.player.y;
-    for (let i = 0; i < 24; i += 1) {
+    for (let i = 0; i < 36; i += 1) {
       state = stepSimulation(
         state,
         { ...BASE_FP, firstPerson: { forward: 0, strafe: 1, turn: 0, yawDeltaRad: 0 } },
@@ -100,7 +100,7 @@ describe('First-person heading & steering physics', () => {
   it('steps backward smoothly with forward = -1 while keeping facing direction unchanged', () => {
     let state = createSimulationState();
     state.player.x = 180;
-    for (let i = 0; i < 20; i += 1) {
+    for (let i = 0; i < 30; i += 1) {
       state = stepSimulation(
         state,
         { ...BASE_FP, firstPerson: { forward: -1, strafe: 0, turn: 0, yawDeltaRad: 0 } },
@@ -114,7 +114,7 @@ describe('First-person heading & steering physics', () => {
   it('bumps into bike-cluster-1 straight ahead in first-person mode and recoils backward cleanly', () => {
     let state = createSimulationState();
     let bumped = false;
-    for (let i = 0; i < 200; i += 1) {
+    for (let i = 0; i < 260; i += 1) {
       const res = stepSimulation(
         state,
         { ...BASE_FP, firstPerson: { forward: 1, strafe: 0, turn: 0, yawDeltaRad: 0 } },

@@ -32,7 +32,7 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
 
   it('moves player east smoothly on keyboard input and records real walked distance & trail', () => {
     let state = createSimulationState();
-    for (let i = 0; i < 30; i += 1) {
+    for (let i = 0; i < 45; i += 1) {
       state = stepSimulation(state, { ...IDLE_INPUT, moveX: 1 }, 1 / 60).state;
     }
     expect(state.player.x).toBeGreaterThan(WORLD_CONFIG.START_POS.x + 45);
@@ -42,7 +42,7 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
 
   it('supports click/tap-to-walk target navigation without keyboard input', () => {
     let state = createSimulationState();
-    for (let i = 0; i < 40; i += 1) {
+    for (let i = 0; i < 60; i += 1) {
       state = stepSimulation(
         state,
         { ...IDLE_INPUT, walkTarget: { x: 240, y: 274 } },
@@ -202,7 +202,7 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
     let wpIdx = 0;
     let arrivedEvent = false;
 
-    for (let i = 0; i < 1200; i += 1) {
+    for (let i = 0; i < 1600; i += 1) {
       const wp = waypoints[wpIdx];
       if (Math.hypot(state.player.x - wp.x, state.player.y - wp.y) < 16 && wpIdx < waypoints.length - 1) {
         wpIdx += 1;
@@ -252,7 +252,7 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
     expect(state.metrics.helpRequests).toBe(1);
     expect(state.guideAssist.active).toBe(true);
 
-    for (let i = 0; i < 360; i += 1) {
+    for (let i = 0; i < 600; i += 1) {
       const res = stepSimulation(state, IDLE_INPUT, 1 / 60);
       state = res.state;
       if (res.events.some((e) => e.type === 'help-finished')) {
@@ -378,7 +378,7 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
     expect(helpStart.events.some((e) => e.type === 'help-started' && e.voiceId === 'help-fence')).toBe(true);
 
     let finished = false;
-    for (let i = 0; i < 360; i += 1) {
+    for (let i = 0; i < 600; i += 1) {
       const res = stepSimulation(state, IDLE_INPUT, 1 / 60);
       state = res.state;
       if (res.events.some((e) => e.type === 'help-finished' && e.voiceId === 'help-done')) {

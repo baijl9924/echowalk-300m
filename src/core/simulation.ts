@@ -187,7 +187,7 @@ export interface SimulationState {
   timeSec: number;
 }
 
-const PLAYER_SPEED = 128; // px/s (~27 m/s scaled walk feels snappy yet careful across 1420px -> ~25-45s exciting run!)
+const PLAYER_SPEED = 82; // px/s (grounded, careful blind-walk stride across 1420px -> ~35-45s thoughtful run)
 const MANUAL_SONAR_RADIUS = 300;
 const AUTO_STEP_SONAR_RADIUS = 125;
 const SONAR_WAVE_SPEED = 430;
@@ -765,14 +765,14 @@ export function stepSimulation(
     state.guideAssist = {
       active: true,
       stage: 'searching',
-      timerSec: 0.85,
+      timerSec: 1.55,
       waypoints: plan.waypoints,
       finishLine: plan.finishLine,
       helperX: state.player.x + Math.cos(state.player.angle) * 26,
       helperY: state.player.y - 16,
     };
     state.activeWhisper = plan.startLine;
-    state.whisperTimer = 5.5;
+    state.whisperTimer = 7.0;
     events.push({ type: 'help-started', line: plan.startLine, voiceId: plan.voiceId });
   }
 
@@ -845,7 +845,8 @@ export function stepSimulation(
           if (wdist < 14) {
             ga.waypoints.shift();
           } else {
-            const gSpeed = PLAYER_SPEED * 1.18;
+            // Gentle, unhurried elbow-guide pace (~59 px/s) so the kind passerby finishes speaking naturally
+            const gSpeed = PLAYER_SPEED * 0.72;
             state.player.vx = (wdx / wdist) * gSpeed;
             state.player.vy = (wdy / wdist) * gSpeed;
             state.player.x += state.player.vx * simDt;
@@ -855,8 +856,8 @@ export function stepSimulation(
             let adiff = desiredAngle - state.player.angle;
             while (adiff > Math.PI) adiff -= Math.PI * 2;
             while (adiff < -Math.PI) adiff += Math.PI * 2;
-            state.player.angle += adiff * Math.min(1, simDt * 6.5);
-            state.player.caneSweepPhase += simDt * 6.0;
+            state.player.angle += adiff * Math.min(1, simDt * 4.8);
+            state.player.caneSweepPhase += simDt * 4.5;
 
             ga.helperX = state.player.x + Math.cos(state.player.angle) * 26 - Math.sin(state.player.angle) * 14;
             ga.helperY = state.player.y + Math.sin(state.player.angle) * 26 + Math.cos(state.player.angle) * 14;
@@ -866,7 +867,7 @@ export function stepSimulation(
     }
   } else {
     if (input.firstPerson) {
-      const TURN_SPEED_RAD = 2.05; // crisp comfortable first-person turn speed
+      const TURN_SPEED_RAD = 1.72; // calm, deliberate first-person head turn speed
       state.player.angle += input.firstPerson.turn * TURN_SPEED_RAD * simDt + input.firstPerson.yawDeltaRad;
 
       // Natural 4mm tactile groove tracking: aligns gently along East (0) or West (PI) horizontal grooves!

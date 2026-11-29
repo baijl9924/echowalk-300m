@@ -1252,10 +1252,10 @@ export class FirstPersonSonarWorld {
     const px = toM(state.player.x);
     const pz = toM(state.player.y);
     const speed = Math.hypot(state.player.vx, state.player.vy);
-    if (speed > 12) {
-      this.headBobPhase += realDt * 8.0;
+    if (speed > 10) {
+      this.headBobPhase += realDt * 6.2;
     }
-    const bobY = speed > 12 ? Math.sin(this.headBobPhase) * 0.042 : 0;
+    const bobY = speed > 10 ? Math.sin(this.headBobPhase) * 0.036 : 0;
     const shakeLat = state.juice.shakeOffsetX * 0.016;
     const shakeVert = state.juice.shakeOffsetY * 0.016;
 

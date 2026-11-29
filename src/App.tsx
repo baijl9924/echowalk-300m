@@ -528,7 +528,7 @@ export function App() {
             nextCaption = { text: '有位路人停下撑伞，伸出手肘轻声为你引路', tone: 'clear' };
             forceHudSync = true;
           } else if (ev.type === 'help-finished') {
-            soundEngine.playKindStrangerHelp(ev.line, ev.voiceId);
+            soundEngine.playKindStrangerHelp(ev.line, ev.voiceId, true);
             nextCaption = { text: '路人轻轻松开手肘，你已安全回到盲道上', tone: 'clear' };
             forceHudSync = true;
           } else if (ev.type === 'arrived') {
