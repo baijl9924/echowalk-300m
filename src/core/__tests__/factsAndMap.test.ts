@@ -122,17 +122,15 @@ describe('streetMap.ts topology, GB 50763 tactile tiles & remodel state', () => 
     expect(getSurfaceAt(1240, 274, createInitialRemodelState())).toBe('tactile-line');
   });
 
-  it('classifies start dot pad, bends, main tactile line, crosswalk, and plain asphalt accurately', () => {
+  it('classifies start dot pad, main tactile line, crosswalk, pharmacy left-turn entry, and plain asphalt accurately', () => {
     const remodel = createInitialRemodelState();
     expect(getSurfaceAt(90, 274, remodel)).toBe('tactile-dot');
-    expect(getSurfaceAt(140, 274, remodel)).toBe('tactile-line');
-    expect(getSurfaceAt(194, 274, remodel)).toBe('tactile-dot'); // Bend #1 left turn dot pad
-    expect(getSurfaceAt(240, 192, remodel)).toBe('tactile-line'); // Bend #1 north corridor
+    expect(getSurfaceAt(200, 274, remodel)).toBe('tactile-line');
     expect(getSurfaceAt(895, 274, remodel)).toBe('crosswalk');
-    expect(getSurfaceAt(1058, 274, remodel)).toBe('tactile-dot'); // Bend #2 right turn dot pad
-    expect(getSurfaceAt(1105, 354, remodel)).toBe('tactile-line'); // Bend #2 south corridor
+    expect(getSurfaceAt(1510, 274, remodel)).toBe('tactile-dot'); // Pharmacy left-turn dot pad
+    expect(getSurfaceAt(1510, 224, remodel)).toBe('tactile-line'); // Vertical entry to pharmacy door
+    expect(getSurfaceAt(1510, 170, remodel)).toBe('tactile-dot'); // Pharmacy entrance goal dot
     expect(getSurfaceAt(200, 390, remodel)).toBe('asphalt');
-    expect(getSurfaceAt(1500, 274, remodel)).toBe('tactile-dot');
   });
 
   it('places all 4 remodel pin positions strictly inside world bounds', () => {

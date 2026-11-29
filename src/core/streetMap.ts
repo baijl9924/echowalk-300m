@@ -48,7 +48,7 @@ export const WORLD_CONFIG = {
   CROSSWALK_X: 836,
   CROSSWALK_W: 124,
   START_POS: { x: 90, y: 274 } as Point,
-  GOAL_POS: { x: 1510, y: 274 } as Point,
+  GOAL_POS: { x: 1510, y: 170 } as Point,
   GOAL_RADIUS: 42,
   PLAYER_RADIUS: 14,
   PIXELS_PER_METER: 1420 / 300, // 4.7333... px per real meter
@@ -202,9 +202,8 @@ export function getActiveBlockingObstacles(remodel: RemodelState): BlockingObsta
 
 /**
  * Active GB 50763 tactile paving segments along the 300m street:
- * includes two real-world left/right bends guided by circular warning dots (Bend #1 north + Bend #2 south)
- * plus the 3 obstacles + 1 silent crosswalk, so players genuinely experience both intact turning guidance
- * and the vulnerability of being forced off the 4mm tactile lifeline!
+ * clean straight main street with ONE purposeful 90° left turn at the end into the 24h Pharmacy doorway
+ * (plus the remodeled GB 50763 utility pole detour once fixed), avoiding fiddly multi-corner zigzags!
  */
 export function getActiveTactileSegments(remodel: RemodelState): TactileSegment[] {
   const y = 262;
@@ -217,70 +216,12 @@ export function getActiveTactileSegments(remodel: RemodelState): TactileSegment[
       orientation: 'horizontal',
       rect: { x: 76, y: y - 4, w: 32, h: h + 8 },
     },
-    // Home gate -> Bend #1 approach (x = 108..180, y = 274)
+    // Home -> Shared Bikes -> Rain Puddle -> Pole approach (clean straight line x = 108..604)
     {
-      id: 'tactile-seg-1a',
+      id: 'tactile-seg-1',
       kind: 'line',
       orientation: 'horizontal',
-      rect: { x: 108, y, w: 72, h },
-    },
-    // === BEND #1 (~22m): Real GB 50763 Left (North) Turn -> East along storefronts -> Right (South) back ===
-    {
-      id: 'tactile-bend1-dot-1',
-      kind: 'dot',
-      orientation: 'horizontal',
-      rect: { x: 180, y, w: 28, h },
-      turnHintEast: '脚下圆点提示砖——完好盲道在此向左转弯，左转顺着黄线走。',
-      turnHintWest: '脚下圆点提示砖——盲道直通前方小区大门。',
-    },
-    {
-      id: 'tactile-bend1-v-up',
-      kind: 'line',
-      orientation: 'vertical',
-      rect: { x: 182, y: 204, w: 24, h: 58 },
-    },
-    {
-      id: 'tactile-bend1-dot-2',
-      kind: 'dot',
-      orientation: 'horizontal',
-      rect: { x: 180, y: 180, w: 28, h },
-      turnHintEast: '脚下圆点提示砖——向右转，顺着商铺门前的盲道直行。',
-      turnHintWest: '脚下圆点提示砖——向左转回到主街盲道。',
-    },
-    {
-      id: 'tactile-bend1-top',
-      kind: 'line',
-      orientation: 'horizontal',
-      rect: { x: 208, y: 180, w: 72, h },
-    },
-    {
-      id: 'tactile-bend1-dot-3',
-      kind: 'dot',
-      orientation: 'horizontal',
-      rect: { x: 280, y: 180, w: 28, h },
-      turnHintEast: '脚下圆点提示砖——盲道在此向右转弯，准备并回主路。',
-      turnHintWest: '脚下圆点提示砖——向左转沿商铺门前直行。',
-    },
-    {
-      id: 'tactile-bend1-v-down',
-      kind: 'line',
-      orientation: 'vertical',
-      rect: { x: 282, y: 204, w: 24, h: 58 },
-    },
-    {
-      id: 'tactile-bend1-dot-4',
-      kind: 'dot',
-      orientation: 'horizontal',
-      rect: { x: 280, y, w: 28, h },
-      turnHintEast: '脚下圆点提示砖——向左转回正前方，顺着主路盲道直行。',
-      turnHintWest: '脚下圆点提示砖——向右转进入北侧弯道盲道。',
-    },
-    // Main stretch -> Shared Bikes -> Rain Puddle -> Pole approach (x = 308..604)
-    {
-      id: 'tactile-seg-1b',
-      kind: 'line',
-      orientation: 'horizontal',
-      rect: { x: 308, y, w: 296, h },
+      rect: { x: 108, y, w: 496, h },
     },
   ];
 
@@ -345,7 +286,7 @@ export function getActiveTactileSegments(remodel: RemodelState): TactileSegment[
     });
   }
 
-  // Post-pole -> Crosswalk -> Bend #2 (South turn & back) -> Construction fence -> 24h Pharmacy
+  // Post-pole -> Crosswalk -> Main east avenue -> ONE crisp 90° LEFT turn into the 24h Pharmacy door!
   segs.push(
     {
       id: 'tactile-seg-2',
@@ -367,76 +308,33 @@ export function getActiveTactileSegments(remodel: RemodelState): TactileSegment[
       orientation: 'vertical',
       rect: { x: 964, y: y - 10, w: 26, h: h + 20 },
     },
-    // Crosswalk east -> Bend #2 approach (x = 990..1044)
+    // Crosswalk east -> Warm shop -> Construction fence -> Pharmacy turn dot (clean straight line x = 990..1496)
     {
-      id: 'tactile-seg-3a',
+      id: 'tactile-seg-3',
       kind: 'line',
       orientation: 'horizontal',
-      rect: { x: 990, y, w: 54, h },
+      rect: { x: 990, y, w: 506, h },
     },
-    // === BEND #2 (~202m): Real GB 50763 Right (South) Turn around street corner -> East -> Left (North) back ===
+    // ONE purposeful 90° Left Turn into the 24h Pharmacy entrance on the north storefront!
     {
-      id: 'tactile-bend2-dot-1',
+      id: 'tactile-pharmacy-turn-dot',
       kind: 'dot',
       orientation: 'horizontal',
-      rect: { x: 1044, y, w: 28, h },
-      turnHintEast: '脚下圆点提示砖——盲道向右转弯绕开街角，顺着右侧黄线走。',
-      turnHintWest: '脚下圆点提示砖——向右转回正前方，前面就是回程斑马线。',
+      rect: { x: 1496, y, w: 28, h },
+      turnHintEast: '脚下圆点提示砖——24 小时药店就在左手边，向左转 90° 顺着黄线走几步就进门了。',
+      turnHintWest: '脚下圆点提示砖——直行沿主街回程。',
     },
     {
-      id: 'tactile-bend2-v-down',
+      id: 'tactile-pharmacy-entry-v',
       kind: 'line',
       orientation: 'vertical',
-      rect: { x: 1046, y: y + h, w: 24, h: 56 },
-    },
-    {
-      id: 'tactile-bend2-dot-2',
-      kind: 'dot',
-      orientation: 'horizontal',
-      rect: { x: 1044, y: y + h + 56, w: 28, h },
-      turnHintEast: '脚下圆点提示砖——向左转继续向东直行。',
-      turnHintWest: '脚下圆点提示砖——向右转，准备回到斑马线直道。',
-    },
-    {
-      id: 'tactile-bend2-bot',
-      kind: 'line',
-      orientation: 'horizontal',
-      rect: { x: 1072, y: y + h + 56, w: 68, h },
-    },
-    {
-      id: 'tactile-bend2-dot-3',
-      kind: 'dot',
-      orientation: 'horizontal',
-      rect: { x: 1140, y: y + h + 56, w: 28, h },
-      turnHintEast: '脚下圆点提示砖——盲道向左转弯，回到主街盲道。',
-      turnHintWest: '脚下圆点提示砖——向右转沿街角弯道继续向西。',
-    },
-    {
-      id: 'tactile-bend2-v-up',
-      kind: 'line',
-      orientation: 'vertical',
-      rect: { x: 1142, y: y + h, w: 24, h: 56 },
-    },
-    {
-      id: 'tactile-bend2-dot-4',
-      kind: 'dot',
-      orientation: 'horizontal',
-      rect: { x: 1140, y, w: 28, h },
-      turnHintEast: '脚下圆点提示砖——向右转回正前方，直通 24 小时药店方向。',
-      turnHintWest: '脚下圆点提示砖——盲道向左转弯绕开街角，顺着左侧黄线走。',
-    },
-    // Post-bend -> Construction fence -> 24h Pharmacy approach (x = 1168..1482)
-    {
-      id: 'tactile-seg-3b',
-      kind: 'line',
-      orientation: 'horizontal',
-      rect: { x: 1168, y, w: 314, h },
+      rect: { x: 1498, y: 186, w: 24, h: 76 },
     },
     {
       id: 'tactile-goal-dot',
       kind: 'dot',
       orientation: 'horizontal',
-      rect: { x: 1482, y: y - 8, w: 36, h: h + 16 },
+      rect: { x: 1492, y: 152, w: 36, h: 34 },
     },
   );
 

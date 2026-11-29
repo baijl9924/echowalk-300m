@@ -904,9 +904,9 @@ export class FirstPersonSonarWorld {
     this.audibleBeaconRing.rotation.y = Math.PI / 2;
     this.scene.add(gPole, gArm, lampBox, redBulb, greenBulb, this.audibleBeaconRing);
 
-    // 7. 24h Community Pharmacy Destination Arch & Bright Glowing Emerald Cross Beacon
+    // 7. 24h Community Pharmacy Destination Arch & Bright Glowing Emerald Cross Beacon (facing South at north door!)
     const gx = toM(WORLD_CONFIG.GOAL_POS.x);
-    const gz = toM(WORLD_CONFIG.GOAL_POS.y);
+    const gz = toM(WORLD_CONFIG.GOAL_POS.y - 18);
     const neonGreenMat = new THREE.MeshBasicMaterial({ color: 0x38c98a });
     const archMat = new THREE.MeshStandardMaterial({
       color: 0x10b981,
@@ -915,19 +915,19 @@ export class FirstPersonSonarWorld {
       roughness: 0.3,
     });
     const pLeft = new THREE.Mesh(new THREE.BoxGeometry(0.35, 3.6, 0.35), archMat);
-    pLeft.position.set(gx, 1.8, gz - 2.6);
+    pLeft.position.set(gx - 2.6, 1.8, gz);
     const pRight = new THREE.Mesh(new THREE.BoxGeometry(0.35, 3.6, 0.35), archMat);
-    pRight.position.set(gx, 1.8, gz + 2.6);
-    const pTop = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.42, 5.6), archMat);
+    pRight.position.set(gx + 2.6, 1.8, gz);
+    const pTop = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.42, 0.38), archMat);
     pTop.position.set(gx, 3.6, gz);
 
-    const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.46, 1.75), neonGreenMat);
-    crossH.position.set(gx - 0.2, 4.8, gz);
-    const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.75, 0.46), neonGreenMat);
-    crossV.position.set(gx - 0.2, 4.8, gz);
+    const crossH = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.46, 0.24), neonGreenMat);
+    crossH.position.set(gx, 4.8, gz + 0.2);
+    const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.46, 1.75, 0.24), neonGreenMat);
+    crossV.position.set(gx, 4.8, gz + 0.2);
 
-    const goalLight = new THREE.PointLight(0x38c98a, 32, 34, 1.4);
-    goalLight.position.set(gx - 1.5, 4.2, gz);
+    const goalLight = new THREE.PointLight(0x38c98a, 36, 38, 1.4);
+    goalLight.position.set(gx, 4.2, gz + 2.4);
     this.scene.add(pLeft, pRight, pTop, crossH, crossV, goalLight);
   }
 
@@ -1547,25 +1547,20 @@ export class FirstPersonSonarWorld {
     this.helperStranger.position.set(toM(1355), 0, toM(218));
     this.helperStranger.rotation.y = Math.PI * 0.15;
 
-    // Piecewise smooth cruise path following the exact repaired blind path (Bend #1, Pole Detour, Crosswalk, Bend #2!)
+    // Piecewise smooth cruise path following the clean straight street + pole detour + ONE left turn into 24h Pharmacy!
     const u = Math.max(0, Math.min(1, elapsedSec / Math.max(1, totalDurationSec)));
     const waypoints: Array<{ t: number; x: number; y: number; lookDx: number; lookDz: number }> = [
-      { t: 0.0, x: 108, y: 274, lookDx: 24, lookDz: -2 },
-      { t: 0.08, x: 194, y: 274, lookDx: 14, lookDz: -12 }, // Bend #1 north turn
-      { t: 0.14, x: 200, y: 192, lookDx: 24, lookDz: 0 },
-      { t: 0.21, x: 294, y: 192, lookDx: 14, lookDz: 12 }, // Bend #1 rejoin main avenue
-      { t: 0.27, x: 320, y: 274, lookDx: 24, lookDz: -6.5 }, // glance gently left toward tidy blue-sign bike bay
-      { t: 0.36, x: 470, y: 274, lookDx: 26, lookDz: 0 },
-      { t: 0.43, x: 618, y: 274, lookDx: 18, lookDz: 8 },
-      { t: 0.49, x: 626, y: 360, lookDx: 24, lookDz: 0 }, // compliant GB 50763 south detour around pole
-      { t: 0.56, x: 738, y: 360, lookDx: 16, lookDz: -8 },
-      { t: 0.62, x: 760, y: 274, lookDx: 28, lookDz: 0 }, // back onto main line facing glowing emerald audible crosswalk
-      { t: 0.72, x: 968, y: 274, lookDx: 26, lookDz: 0 }, // crossing green audible crosswalk
-      { t: 0.78, x: 1058, y: 274, lookDx: 14, lookDz: 10 }, // Bend #2 south turn around street corner
-      { t: 0.83, x: 1068, y: 354, lookDx: 22, lookDz: 0 },
-      { t: 0.88, x: 1154, y: 354, lookDx: 14, lookDz: -10 }, // Bend #2 rejoin main line
-      { t: 0.93, x: 1280, y: 274, lookDx: 26, lookDz: -2 }, // cleared sidewalk with warm bollards & benches
-      { t: 1.0, x: 1456, y: 274, lookDx: 22, lookDz: 0 }, // warm stop facing glowing 24h Pharmacy
+      { t: 0.0, x: 112, y: 274, lookDx: 26, lookDz: 0 },
+      { t: 0.2, x: 355, y: 274, lookDx: 24, lookDz: -6.5 }, // glance gently left toward tidy blue-sign bike bay
+      { t: 0.3, x: 465, y: 274, lookDx: 26, lookDz: 0 },
+      { t: 0.39, x: 616, y: 274, lookDx: 18, lookDz: 8 },
+      { t: 0.46, x: 622, y: 360, lookDx: 24, lookDz: 0 }, // compliant GB 50763 south detour around pole
+      { t: 0.54, x: 738, y: 360, lookDx: 16, lookDz: -8 },
+      { t: 0.6, x: 756, y: 274, lookDx: 28, lookDz: 0 }, // back onto main line facing glowing emerald audible crosswalk
+      { t: 0.72, x: 965, y: 274, lookDx: 28, lookDz: 0 }, // crossing green audible crosswalk
+      { t: 0.85, x: 1290, y: 274, lookDx: 26, lookDz: -2 }, // cleared sidewalk with warm bollards & benches
+      { t: 0.93, x: 1510, y: 274, lookDx: 2, lookDz: -22 }, // ONE clean 90° left turn toward glowing 24h Pharmacy door!
+      { t: 1.0, x: 1510, y: 205, lookDx: 0, lookDz: -18 }, // warm stop facing glowing green pharmacy entrance
     ];
 
     let seg = 0;

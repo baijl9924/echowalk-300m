@@ -197,6 +197,7 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
       { x: 618, y: 364 },
       { x: 740, y: 364 },
       { x: 740, y: 274 },
+      { x: 1510, y: 274 },
       { x: WORLD_CONFIG.GOAL_POS.x, y: WORLD_CONFIG.GOAL_POS.y },
     ];
     let wpIdx = 0;
@@ -462,14 +463,14 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
     const curbRes = stepSimulation(curbState, { ...IDLE_INPUT, moveX: 1 }, 1 / 60);
     expect(curbRes.events.some((e) => e.type === 'curb-edge' && e.side === 'road')).toBe(true);
 
-    // 3. Stepping onto Bend #1 warning dot pad emits 'tactile-turn' guidance
-    let bendState = createSimulationState(createInitialRemodelState(), false);
-    bendState.player.x = 166;
-    bendState.player.y = 274;
+    // 3. Stepping onto the single pharmacy-entry warning dot pad emits 'tactile-turn' guidance
+    let turnState = createSimulationState(createInitialRemodelState(), false);
+    turnState.player.x = 1482;
+    turnState.player.y = 274;
     let sawTurn = false;
     for (let i = 0; i < 30; i += 1) {
-      const res = stepSimulation(bendState, { ...IDLE_INPUT, moveX: 1 }, 1 / 60);
-      bendState = res.state;
+      const res = stepSimulation(turnState, { ...IDLE_INPUT, moveX: 1 }, 1 / 60);
+      turnState = res.state;
       if (res.events.some((e) => e.type === 'tactile-turn')) {
         sawTurn = true;
         break;
