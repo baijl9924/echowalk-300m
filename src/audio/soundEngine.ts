@@ -59,12 +59,13 @@ const ALL_SFX_IDS: readonly SfxId[] = [
   'crosswalk-chirp',
 ];
 
-const AMBIENT_NORMAL_GAIN = 0.44;
-const AMBIENT_DUCKED_GAIN = 0.13;
-const OPENING_RAIN_GAIN = 0.28;
-const OPENING_PIANO_GAIN = 0.56;
-const FINALE_PIANO_GAIN = 0.28;
-const FINALE_PIANO_DUCKED_GAIN = 0.11;
+const AMBIENT_NORMAL_GAIN = 0.24;
+const AMBIENT_DUCKED_GAIN = 0.08;
+const OPENING_RAIN_GAIN = 0.23;
+const TITLE_IDLE_RAIN_GAIN = 0.11;
+const OPENING_PIANO_GAIN = 0.5;
+const FINALE_PIANO_GAIN = 0.26;
+const FINALE_PIANO_DUCKED_GAIN = 0.1;
 
 function getAudioBaseUrl(): string {
   const metaEnv = (import.meta as unknown as { env?: { BASE_URL?: string } }).env;
@@ -90,11 +91,16 @@ class EchoSoundEngine {
 
   // Opening blind-science documentary cinema bed (real rain + real cinematic piano)
   private openingWanted = false;
+  private openingSettledToTitle = false;
   private openingRainGain: GainNode | null = null;
+  private openingRainFilter: BiquadFilterNode | null = null;
   private openingRainSrc: AudioBufferSourceNode | null = null;
   private openingPianoGain: GainNode | null = null;
   private openingPianoSrc: AudioBufferSourceNode | null = null;
   private openingTimers: number[] = [];
+
+  // Anti-stacking throttle for overlapping crosswalk passing cars
+  private lastCarWhooshMs = 0;
 
   // Warm post-rain documentary piano bed for the 3D Finale Cruise
   private finaleWanted = false;
@@ -143,18 +149,18 @@ class EchoSoundEngine {
       this.ambientMasterGain.gain.setTargetAtTime(target, now, 0.14);
     }
     if (this.openingRainGain) {
-      this.openingRainGain.gain.setTargetAtTime(
-        muted || !this.openingWanted ? 0.0001 : OPENING_RAIN_GAIN,
-        now,
-        0.14,
-      );
+      const targetRain =
+        muted || !this.openingWanted
+          ? 0.0001
+          : this.openingSettledToTitle
+            ? TITLE_IDLE_RAIN_GAIN
+            : OPENING_RAIN_GAIN;
+      this.openingRainGain.gain.setTargetAtTime(targetRain, now, 0.18);
     }
     if (this.openingPianoGain) {
-      this.openingPianoGain.gain.setTargetAtTime(
-        muted || !this.openingWanted ? 0.0001 : OPENING_PIANO_GAIN,
-        now,
-        0.14,
-      );
+      const targetPiano =
+        muted || !this.openingWanted || this.openingSettledToTitle ? 0.0001 : OPENING_PIANO_GAIN;
+      this.openingPianoGain.gain.setTargetAtTime(targetPiano, now, 0.18);
     }
     if (this.finaleGain) {
       const target =
@@ -375,8 +381,8 @@ class EchoSoundEngine {
 
       const filter = this.ctx.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(2800, now);
-      filter.Q.setValueAtTime(0.6, now);
+      filter.frequency.setValueAtTime(1750, now);
+      filter.Q.setValueAtTime(0.55, now);
 
       const master = this.ctx.createGain();
       const target = this.muted
@@ -433,8 +439,8 @@ class EchoSoundEngine {
     if (ctx && this.ambientFilter) {
       const distCross = Math.abs(playerX - 895);
       const crossProximity = Math.max(0, 1 - distCross / 360);
-      const targetFreq = 2500 + crossProximity * 2600;
-      this.ambientFilter.frequency.setTargetAtTime(targetFreq, ctx.currentTime, 0.25);
+      const targetFreq = 1650 + crossProximity * 1450;
+      this.ambientFilter.frequency.setTargetAtTime(targetFreq, ctx.currentTime, 0.3);
     }
 
     if (this.ambientEventCooldown > 0) {
@@ -505,7 +511,7 @@ class EchoSoundEngine {
   }
 
   /**
-   * Real recorded footsteps on wet concrete (round-robin 3 takes + organic pitch jitter + surface EQ).
+   * Real recorded footsteps on wet concrete (round-robin 3 takes, gentle grounded mix so walking never feels noisy).
    */
   public playFootstep(surface: SurfaceType): void {
     const ids: readonly SfxId[] = ['footstep-1', 'footstep-2', 'footstep-3'];
@@ -514,39 +520,41 @@ class EchoSoundEngine {
     const jitter = 0.96 + Math.random() * 0.08;
     const isTactile = surface === 'tactile-line' || surface === 'tactile-dot';
     this.playSample(id, {
-      gain: isTactile ? 0.56 : 0.48,
-      rate: (isTactile ? 1.06 : 0.94) * jitter,
-      lowpassHz: isTactile ? 5200 : 1800,
+      gain: isTactile ? 0.34 : 0.28,
+      rate: (isTactile ? 1.05 : 0.94) * jitter,
+      lowpassHz: isTactile ? 3200 : 1350,
     });
   }
 
   /**
-   * Real recorded solid stick/cane tapping concrete pavement (2 authentic takes + tactile double-tap).
+   * Real recorded solid stick/cane tapping concrete pavement:
+   * - Automatic walking taps offset +0.24s off-beat from footsteps (authentic O&M alternating step-tap cadence!)
+   * - Manual Space sweep plays immediately & clearly.
    */
   public playCaneTap(surface: SurfaceType, manual: boolean): void {
     const id: SfxId = this.caneIdx % 2 === 0 ? 'cane-tap-1' : 'cane-tap-2';
     this.caneIdx += 1;
     const jitter = 0.97 + Math.random() * 0.06;
-    const baseGain = manual ? 0.74 : 0.36;
+    const baseGain = manual ? 0.56 : 0.21;
+    const baseDelay = manual ? 0 : 0.24;
 
     if (surface === 'tactile-dot') {
-      this.playSample(id, { gain: baseGain, rate: 1.1 * jitter, lowpassHz: 6200 });
+      this.playSample(id, { gain: baseGain, rate: 1.08 * jitter, delaySec: baseDelay, lowpassHz: 4800 });
       this.playSample(id === 'cane-tap-1' ? 'cane-tap-2' : 'cane-tap-1', {
-        gain: baseGain * 0.82,
-        rate: 1.2 * jitter,
-        delaySec: 0.075,
-        lowpassHz: 6200,
+        gain: baseGain * 0.8,
+        rate: 1.18 * jitter,
+        delaySec: baseDelay + 0.075,
+        lowpassHz: 4800,
       });
       return;
     }
 
     if (surface === 'tactile-line') {
-      this.playSample(id, { gain: baseGain, rate: 1.02 * jitter, lowpassHz: 5400 });
+      this.playSample(id, { gain: baseGain, rate: 1.02 * jitter, delaySec: baseDelay, lowpassHz: 4200 });
     } else if (surface === 'crosswalk') {
-      this.playSample(id, { gain: baseGain * 0.92, rate: 0.86 * jitter, lowpassHz: 2600 });
+      this.playSample(id, { gain: baseGain * 0.9, rate: 0.86 * jitter, delaySec: baseDelay, lowpassHz: 2200 });
     } else {
-      // Plain wet sidewalk / off-tactile: noticeably duller & heavier
-      this.playSample(id, { gain: baseGain * 0.85, rate: 0.76 * jitter, lowpassHz: 1500 });
+      this.playSample(id, { gain: baseGain * 0.82, rate: 0.76 * jitter, delaySec: baseDelay, lowpassHz: 1350 });
     }
   }
 
@@ -556,59 +564,60 @@ class EchoSoundEngine {
   public playCaneMaterialHit(material: 'metal' | 'concrete' | 'fence' | 'puddle'): void {
     if (material === 'metal') {
       this.playSample('bike-clatter', {
-        gain: 0.52,
+        gain: 0.38,
         rate: 1.18,
         delaySec: 0.045,
-        durationSec: 0.38,
+        durationSec: 0.36,
         fadeOutSec: 0.14,
       });
     } else if (material === 'concrete') {
       this.playSample('bump-thud', {
-        gain: 0.54,
+        gain: 0.42,
         rate: 1.25,
         delaySec: 0.045,
-        lowpassHz: 2400,
+        lowpassHz: 2100,
       });
     } else if (material === 'fence') {
       this.playSample('bike-clatter', {
-        gain: 0.54,
+        gain: 0.4,
         rate: 0.78,
         delaySec: 0.045,
-        lowpassHz: 2400,
-        durationSec: 0.45,
+        lowpassHz: 2100,
+        durationSec: 0.42,
         fadeOutSec: 0.14,
       });
     } else {
       this.playSample('puddle-splash', {
-        gain: 0.58,
+        gain: 0.42,
         rate: 1.16,
         delaySec: 0.045,
-        durationSec: 0.45,
+        durationSec: 0.42,
         fadeOutSec: 0.16,
       });
     }
   }
 
   /**
-   * Real recorded body-bump & crosswalk near-miss audio (metal bicycle clatter, solid thud, or real car horn + wet spray).
+   * Real recorded body-bump & crosswalk near-miss audio (clear, grounded, never overly harsh).
    */
   public playBump(material: BumpMaterial): void {
     if (material === 'car-horn') {
-      this.playSample('car-horn', { gain: 0.5, lowpassHz: 2600 });
+      this.playSample('car-horn', { gain: 0.38, lowpassHz: 2200 });
       this.playSample('car-pass-wet', {
-        gain: 0.46,
-        offsetSec: 0.8,
-        durationSec: 0.9,
+        gain: 0.34,
+        offsetSec: 0.85,
+        durationSec: 0.85,
         fadeOutSec: 0.35,
+        lowpassHz: 2800,
       });
       return;
     }
     if (material === 'metal-bike') {
-      this.playSample('bike-clatter', { gain: 0.74, rate: 0.96 });
+      this.playSample('bike-clatter', { gain: 0.52, rate: 0.96, lowpassHz: 3800 });
       return;
     }
     this.playSample('bump-thud', {
-      gain: 0.8,
+      gain: 0.58,
       rate: material === 'concrete-pole' ? 0.88 : 1.04,
     });
   }
@@ -617,19 +626,26 @@ class EchoSoundEngine {
    * Real recorded pedestrian crosswalk audible green-light signal chirp (when remodeled!).
    */
   public playCrosswalkChirp(): void {
-    this.playSample('crosswalk-chirp', { gain: 0.56, lowpassHz: 4600 });
+    this.playSample('crosswalk-chirp', { gain: 0.42, lowpassHz: 4000 });
   }
 
   /**
-   * Real recorded car passing on wet rainy asphalt with stereo panning!
+   * Real recorded car passing on wet rainy asphalt with stereo panning & anti-stacking spacing
+   * so consecutive crosswalk traffic sounds spatial and realistic rather than noisy.
    */
   public playCarWhoosh(pan: number): void {
-    const rate = 0.94 + Math.random() * 0.12;
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastCarWhooshMs < 1150) return;
+    this.lastCarWhooshMs = nowMs;
+    const rate = 0.95 + Math.random() * 0.1;
     this.playSample('car-pass-wet', {
-      gain: 0.72,
+      gain: 0.44,
       pan,
       rate,
-      lowpassHz: 4200,
+      lowpassHz: 3000,
+      offsetSec: 0.35,
+      durationSec: 1.85,
+      fadeOutSec: 0.55,
     });
   }
 
@@ -821,16 +837,16 @@ class EchoSoundEngine {
   }
 
   public playPuddleSplash(): void {
-    this.playSample('puddle-splash', { gain: 0.78 });
+    this.playSample('puddle-splash', { gain: 0.54, lowpassHz: 3800 });
   }
 
   public playTactileDotAlert(): void {
-    this.playSample('cane-tap-2', { gain: 0.56, rate: 1.18, lowpassHz: 5600 });
-    this.playSample('cane-tap-1', { gain: 0.48, rate: 1.26, delaySec: 0.08, lowpassHz: 5600 });
+    this.playSample('cane-tap-2', { gain: 0.4, rate: 1.16, lowpassHz: 4600 });
+    this.playSample('cane-tap-1', { gain: 0.34, rate: 1.24, delaySec: 0.08, lowpassHz: 4600 });
   }
 
   public playTactileRefound(): void {
-    this.playSample('cane-tap-1', { gain: 0.52, rate: 0.96, lowpassHz: 4200 });
+    this.playSample('cane-tap-1', { gain: 0.38, rate: 0.96, lowpassHz: 3600 });
   }
 
   public playCurbEdgeWarning(isRoad: boolean): void {
@@ -838,29 +854,29 @@ class EchoSoundEngine {
       this.playCarWhoosh(0.65);
     }
     this.playSample('bump-thud', {
-      gain: isRoad ? 0.55 : 0.44,
+      gain: isRoad ? 0.42 : 0.34,
       rate: isRoad ? 0.95 : 1.15,
-      lowpassHz: 1400,
+      lowpassHz: 1300,
     });
   }
 
   public playPharmacyDoorChime(): void {
-    this.playSample('shop-chime', { gain: 0.68 });
+    this.playSample('shop-chime', { gain: 0.54 });
   }
 
   public playTransformSweep(stepIdx: number): void {
     const rates = [0.92, 1.0, 1.08, 1.18];
     const rate = rates[Math.min(rates.length - 1, Math.max(0, stepIdx))];
-    this.playSample('shop-chime', { gain: 0.46, rate, lowpassHz: 3200 });
+    this.playSample('shop-chime', { gain: 0.38, rate, lowpassHz: 3000 });
   }
 
   public playRemodelChime(): void {
-    this.playSample('shop-chime', { gain: 0.52, rate: 1.08, lowpassHz: 3400 });
+    this.playSample('shop-chime', { gain: 0.42, rate: 1.08, lowpassHz: 3200 });
   }
 
   public playRevealDawn(): void {
     this.playSample('opening-piano', {
-      gain: 0.48,
+      gain: 0.42,
       offsetSec: 0,
       durationSec: 2.8,
       fadeOutSec: 1.2,
@@ -871,21 +887,21 @@ class EchoSoundEngine {
    * Subtle natural wet-air transition whoosh (filtered real wet-road air glide — zero harsh synth noise).
    */
   public playSceneWarpWhoosh(intensity = 0.65): void {
-    const amp = Math.max(0.14, Math.min(0.42, 0.32 * intensity));
+    const amp = Math.max(0.1, Math.min(0.28, 0.22 * intensity));
     this.playSample('car-pass-wet', {
       gain: amp,
-      rate: 1.25,
-      lowpassHz: 1150,
+      rate: 1.22,
+      lowpassHz: 1050,
       highpassHz: 140,
       offsetSec: 0.85,
-      durationSec: 0.82,
-      fadeOutSec: 0.4,
+      durationSec: 0.8,
+      fadeOutSec: 0.42,
     });
   }
 
   /**
    * Opening Blind-Science Documentary Film Soundtrack:
-   * REAL recorded quiet street rain + REAL recorded cinematic piano (no synthesized white noise or beeps!).
+   * REAL recorded quiet street rain + REAL recorded cinematic piano.
    */
   public startOpeningCinemaBed(): boolean {
     if (this.muted) return true;
@@ -895,101 +911,159 @@ class EchoSoundEngine {
       return false;
     }
     this.openingWanted = true;
+    this.openingSettledToTitle = false;
 
     if (this.openingRainSrc && this.openingRainGain) {
-      this.openingRainGain.gain.setTargetAtTime(OPENING_RAIN_GAIN, ctx.currentTime, 0.35);
-      return true;
+      this.openingRainGain.gain.setTargetAtTime(OPENING_RAIN_GAIN, ctx.currentTime, 0.45);
+      if (this.openingRainFilter) {
+        this.openingRainFilter.frequency.setTargetAtTime(2200, ctx.currentTime, 0.45);
+      }
+    } else {
+      // Layer 1: Real quiet street rain loop
+      void this.loadSfx('rain-night-loop').then((buf) => {
+        if (!buf || !this.openingWanted || !this.ctx || this.openingRainSrc) return;
+        const now = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(this.openingSettledToTitle ? 1650 : 2200, now);
+
+        const g = this.ctx.createGain();
+        const target = this.muted
+          ? 0.0001
+          : this.openingSettledToTitle
+            ? TITLE_IDLE_RAIN_GAIN
+            : OPENING_RAIN_GAIN;
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(target, now + 1.0);
+
+        src.connect(lp);
+        lp.connect(g);
+        g.connect(this.getOut(this.ctx));
+        src.start(now);
+
+        this.openingRainSrc = src;
+        this.openingRainFilter = lp;
+        this.openingRainGain = g;
+      });
     }
 
-    // Layer 1: Real quiet street rain loop
-    void this.loadSfx('rain-night-loop').then((buf) => {
-      if (!buf || !this.openingWanted || !this.ctx || this.openingRainSrc) return;
-      const now = this.ctx.currentTime;
-      const src = this.ctx.createBufferSource();
-      src.buffer = buf;
-      src.loop = true;
-
-      const lp = this.ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(2400, now);
-
-      const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.0001, now);
-      g.gain.linearRampToValueAtTime(this.muted ? 0.0001 : OPENING_RAIN_GAIN, now + 0.9);
-
-      src.connect(lp);
-      lp.connect(g);
-      g.connect(this.getOut(this.ctx));
-      src.start(now);
-
-      this.openingRainSrc = src;
-      this.openingRainGain = g;
-    });
-
     // Layer 2: Real emotional documentary cinematic piano recording
-    void this.loadSfx('opening-piano').then((buf) => {
-      if (!buf || !this.openingWanted || !this.ctx || this.openingPianoSrc) return;
-      const now = this.ctx.currentTime;
-      const src = this.ctx.createBufferSource();
-      src.buffer = buf;
-      src.loop = false;
+    if (!this.openingPianoSrc) {
+      void this.loadSfx('opening-piano').then((buf) => {
+        if (!buf || !this.openingWanted || this.openingSettledToTitle || !this.ctx || this.openingPianoSrc) return;
+        const now = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop = false;
 
-      const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.0001, now);
-      g.gain.linearRampToValueAtTime(this.muted ? 0.0001 : OPENING_PIANO_GAIN, now + 0.7);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(this.muted ? 0.0001 : OPENING_PIANO_GAIN, now + 0.8);
 
-      src.connect(g);
-      g.connect(this.getOut(this.ctx));
-      src.start(now);
+        src.connect(g);
+        g.connect(this.getOut(this.ctx));
+        src.start(now);
 
-      this.openingPianoSrc = src;
-      this.openingPianoGain = g;
-    });
+        this.openingPianoSrc = src;
+        this.openingPianoGain = g;
+      });
+    }
 
     return true;
+  }
+
+  /**
+   * Gracefully dissolve opening piano over a silky exponential tail while settling the real rain
+   * into a whisper-quiet Title-screen evening drizzle — ZERO abrupt audio cutoff on homepage reveal!
+   */
+  public settleOpeningToTitleRain(fastSkip = false): void {
+    this.openingSettledToTitle = true;
+    for (const tid of this.openingTimers) {
+      window.clearTimeout(tid);
+    }
+    this.openingTimers = [];
+
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const pianoTau = fastSkip ? 0.38 : 0.82; // ~2.6s silky film tail on natural ending, ~1.1s on skip
+
+    if (this.openingPianoGain) {
+      try {
+        this.openingPianoGain.gain.setTargetAtTime(0.0001, now, pianoTau);
+      } catch {
+        // ignore
+      }
+    }
+    const pSrc = this.openingPianoSrc;
+    this.openingPianoSrc = null;
+    this.openingPianoGain = null;
+    if (pSrc && typeof window !== 'undefined') {
+      const cleanupMs = fastSkip ? 1500 : 3800;
+      window.setTimeout(() => {
+        try {
+          pSrc.stop();
+          pSrc.disconnect();
+        } catch {
+          // ignore
+        }
+      }, cleanupMs);
+    }
+
+    // Rain stays softly alive on the rainy Title homepage instead of dropping to dead silence!
+    if (this.openingRainGain && !this.muted) {
+      this.openingRainGain.gain.setTargetAtTime(TITLE_IDLE_RAIN_GAIN, now, fastSkip ? 0.45 : 0.95);
+    }
+    if (this.openingRainFilter) {
+      this.openingRainFilter.frequency.setTargetAtTime(1600, now, fastSkip ? 0.45 : 0.95);
+    }
   }
 
   /**
    * Synchronized real foley accents for each opening cinema beat:
    * - beat 0 (0.0s): distant wet-road car passing softly across the rainy boulevard
    * - beat 1 (3.5s): two crisp real concrete-pavement white-cane taps as the 4mm tactile caption enters
-   * - beat 2 (6.8s): smooth fade-out of opening rain & piano as cinema letterbox lifts into homepage
+   * - beat 2 (6.8s): smooth silk tail fade of piano while rain settles softly onto the homepage
    */
   public playOpeningCinemaBeat(beat: 0 | 1 | 2): void {
     if (!this.getReadyContext()) return;
 
     if (beat === 0) {
       const tid = window.setTimeout(() => {
-        if (this.openingWanted) {
-          this.playSample('car-pass-wet', { gain: 0.44, pan: 0.42, lowpassHz: 2600 });
+        if (this.openingWanted && !this.openingSettledToTitle) {
+          this.playSample('car-pass-wet', {
+            gain: 0.34,
+            pan: 0.42,
+            lowpassHz: 2200,
+            offsetSec: 0.3,
+            durationSec: 1.9,
+            fadeOutSec: 0.55,
+          });
         }
       }, 950);
       this.openingTimers.push(tid);
     } else if (beat === 1) {
       // Real white-cane taps on stone right as "4 毫米高的盲道凸棱与盲杖回声" appears!
       const t1 = window.setTimeout(() => {
-        if (this.openingWanted) this.playCaneTap('tactile-line', true);
+        if (this.openingWanted && !this.openingSettledToTitle) this.playCaneTap('tactile-line', true);
       }, 850);
       const t2 = window.setTimeout(() => {
-        if (this.openingWanted) this.playCaneTap('tactile-dot', true);
+        if (this.openingWanted && !this.openingSettledToTitle) this.playCaneTap('tactile-dot', true);
       }, 1580);
       this.openingTimers.push(t1, t2);
     } else {
-      const ctx = this.ctx;
-      if (ctx) {
-        const now = ctx.currentTime;
-        if (this.openingRainGain) {
-          this.openingRainGain.gain.setTargetAtTime(0.0001, now + 0.4, 0.55);
-        }
-        if (this.openingPianoGain) {
-          this.openingPianoGain.gain.setTargetAtTime(0.0001, now + 0.6, 0.65);
-        }
-      }
+      // Natural film ending: zero abrupt cut — piano melts over ~2.6s while gentle rain stays alive on Title!
+      this.settleOpeningToTitleRain(false);
     }
   }
 
   public stopOpeningCinemaBed(): void {
     this.openingWanted = false;
+    this.openingSettledToTitle = false;
     for (const tid of this.openingTimers) {
       window.clearTimeout(tid);
     }
@@ -1000,14 +1074,14 @@ class EchoSoundEngine {
       const now = ctx.currentTime;
       if (this.openingRainGain) {
         try {
-          this.openingRainGain.gain.setTargetAtTime(0.0001, now, 0.18);
+          this.openingRainGain.gain.setTargetAtTime(0.0001, now, 0.28);
         } catch {
           // ignore
         }
       }
       if (this.openingPianoGain) {
         try {
-          this.openingPianoGain.gain.setTargetAtTime(0.0001, now, 0.22);
+          this.openingPianoGain.gain.setTargetAtTime(0.0001, now, 0.28);
         } catch {
           // ignore
         }
@@ -1017,6 +1091,7 @@ class EchoSoundEngine {
     const rSrc = this.openingRainSrc;
     const pSrc = this.openingPianoSrc;
     this.openingRainSrc = null;
+    this.openingRainFilter = null;
     this.openingRainGain = null;
     this.openingPianoSrc = null;
     this.openingPianoGain = null;
@@ -1032,7 +1107,7 @@ class EchoSoundEngine {
             // ignore
           }
         }
-      }, 480);
+      }, 950);
     }
   }
 }

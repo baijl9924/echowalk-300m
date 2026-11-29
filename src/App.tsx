@@ -186,7 +186,7 @@ export function App() {
 
   const handleSkipTitleIntro = useCallback(() => {
     soundEngine.unlock();
-    soundEngine.stopOpeningCinemaBed();
+    soundEngine.settleOpeningToTitleRain(true);
     setOpeningAudioBlocked(false);
     titleIntroActiveRef.current = false;
     titleIntroElapsedRef.current = 10;
@@ -230,13 +230,18 @@ export function App() {
     setTitleClarityLabel('傍晚 20:30 · 真实街景');
   }, []);
 
-  // Synchronized documentary opening film soundtrack & beat cues (gracefully unlocks if browser allows autoplay)
+  // Cleanly stop Title/Opening audio bed only when actually leaving the Title screen
   useEffect(() => {
-    if (screen !== 'title' || !titleIntroActive) {
+    if (screen !== 'title') {
       soundEngine.stopOpeningCinemaBed();
       setOpeningAudioBlocked(false);
-      return;
     }
+  }, [screen]);
+
+  // Synchronized documentary opening film soundtrack & beat cues (piano melts naturally into quiet homepage rain!)
+  useEffect(() => {
+    if (screen !== 'title' || !titleIntroActive) return;
+
     if (titleIntroBeat === 0) {
       let cancelled = false;
       void soundEngine.unlockAsync().then((running) => {
@@ -263,7 +268,7 @@ export function App() {
         soundEngine.playOpeningCinemaBeat(2);
       }
     } else if (titleIntroBeat === 3) {
-      soundEngine.stopOpeningCinemaBed();
+      // Do NOT cut audio abruptly — piano finishes its silky 2.6s tail while soft rain lingers on Title!
       setOpeningAudioBlocked(false);
     }
   }, [screen, titleIntroActive, titleIntroBeat]);
