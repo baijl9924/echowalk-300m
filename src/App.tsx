@@ -80,9 +80,9 @@ export function App() {
     return !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   });
   const [titleIntroBeat, setTitleIntroBeat] = useState<TitleIntroBeat>(() => {
-    if (typeof window === 'undefined') return 2;
-    if (window.location.hash === '#roleswap') return 2;
-    return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 2 : 0;
+    if (typeof window === 'undefined') return 3;
+    if (window.location.hash === '#roleswap') return 3;
+    return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 3 : 0;
   });
   const [chapterMorphing, setChapterMorphing] = useState<boolean>(false);
   const [chapterMorphKey, setChapterMorphKey] = useState<number>(0);
@@ -185,10 +185,10 @@ export function App() {
 
   const handleSkipTitleIntro = useCallback(() => {
     titleIntroActiveRef.current = false;
-    titleIntroElapsedRef.current = 8;
-    titleIntroBeatRef.current = 2;
+    titleIntroElapsedRef.current = 10;
+    titleIntroBeatRef.current = 3;
     setTitleIntroActive(false);
-    setTitleIntroBeat(2);
+    setTitleIntroBeat(3);
     const target = visionModeRef.current === 'light-perception' ? 0.0 : 0.08;
     chapterMorphRef.current = {
       active: true,
@@ -690,9 +690,14 @@ export function App() {
         if (titleIntroActiveRef.current) {
           titleIntroElapsedRef.current += wallDt;
           const it = titleIntroElapsedRef.current;
-          introProgress01 = Math.min(1, it / 7.8);
+          // Continuous slow crane deceleration spanning all the way through homepage settlement (0..9.2s)
+          introProgress01 = Math.min(1, it / 9.2);
 
-          const nextBeat: TitleIntroBeat = it < 3.5 ? 0 : it < 7.0 ? 1 : 2;
+          // 0.0-3.5s: Beat 0 (clear street + fact 1)
+          // 3.5-6.8s: Beat 1 (2.0s live bokeh dissolve + fact 2)
+          // 6.8-7.8s: Beat 2 (1.0s breathless dissolve-out of caption + letterbox curtain glides open)
+          // 7.8-9.5s: Beat 3 (staggered homepage top bar & book-leaf emerge gracefully into place)
+          const nextBeat: TitleIntroBeat = it < 3.5 ? 0 : it < 6.8 ? 1 : it < 7.8 ? 2 : 3;
           if (nextBeat !== titleIntroBeatRef.current) {
             titleIntroBeatRef.current = nextBeat;
             setTitleIntroBeat(nextBeat);
@@ -709,7 +714,7 @@ export function App() {
             clarityAnimRef.current = 0.08;
           }
 
-          if (it >= 8.2) {
+          if (it >= 9.5) {
             titleIntroActiveRef.current = false;
             setTitleIntroActive(false);
           }

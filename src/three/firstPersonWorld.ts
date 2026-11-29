@@ -2378,15 +2378,11 @@ export class FirstPersonSonarWorld {
     let lookY = THREE.MathUtils.lerp(ch1LookY, ch2LookY, b);
     let lookZ = THREE.MathUtils.lerp(ch1LookZ, ch2LookZ, b);
 
-    // Cinematic opening glide: begins inside the clean rainy sidewalk corridor (clear of roadside lamp cones),
-    // descending smoothly into eye-level Chapter 1 framing as the blind-science opening reveals the Title leaf.
+    // Silky cubic ease-out deceleration so camera glides gently to rest right as the Title leaf settles into view!
     const introClamped = Math.max(0, Math.min(1, introProgress01));
     let introFovBoost = 0;
     if (introClamped < 0.999) {
-      const ie =
-        introClamped < 0.5
-          ? 4 * introClamped * introClamped * introClamped
-          : 1 - Math.pow(-2 * introClamped + 2, 3) / 2;
+      const ie = 1 - Math.pow(1 - introClamped, 3);
       const startX = toM(204);
       const startY = 1.98;
       const startZ = toM(322);

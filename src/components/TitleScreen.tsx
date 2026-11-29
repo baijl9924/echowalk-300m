@@ -16,7 +16,7 @@ import {
   VisionModeId,
 } from '../core/visionModes';
 
-export type TitleIntroBeat = 0 | 1 | 2;
+export type TitleIntroBeat = 0 | 1 | 2 | 3;
 
 interface TitleScreenProps {
   selectedVisionMode: VisionModeId;
@@ -95,33 +95,41 @@ export function TitleScreen({
   onSkipToReveal,
 }: TitleScreenProps) {
   const activeChapter = getChapterByVisionMode(selectedVisionMode);
+  // Beat 0..1: science captions + letterbox active; Beat 2: 1.0s dissolve-out & curtain open; Beat 3: homepage settles in
   const showLetterbox = introActive && introBeat < 2;
-  const homeVisible = !introActive || introBeat === 2;
+  const captionVisible = introActive && introBeat < 2;
+  const keepIntroLayer = introActive;
+  const homeVisible = !introActive || introBeat >= 3;
   const activeScienceBeat = INTRO_SCIENCE_BEATS[Math.min(introBeat, 1)];
 
   return (
     <div className="pointer-events-none fixed inset-0 z-10 flex min-h-screen w-full flex-col justify-between overflow-hidden">
-      {/* Cinema 2.35:1 letterbox bars during the opening blind-science sequence, retracting smoothly on reveal */}
+      {/* Cinema 2.35:1 letterbox bars gliding slowly off-screen during Beat 2 curtain-open */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none fixed inset-x-0 top-0 z-30 h-[8vh] min-h-[42px] max-h-[68px] bg-[#03050a] transition-transform duration-1000 ease-out ${
+        className={`pointer-events-none fixed inset-x-0 top-0 z-30 h-[8vh] min-h-[42px] max-h-[68px] bg-[#03050a] transition-transform duration-[1400ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
           showLetterbox ? 'translate-y-0' : '-translate-y-full'
         }`}
       />
       <div
         aria-hidden="true"
-        className={`pointer-events-none fixed inset-x-0 bottom-0 z-30 h-[8vh] min-h-[42px] max-h-[68px] bg-[#03050a] transition-transform duration-1000 ease-out ${
+        className={`pointer-events-none fixed inset-x-0 bottom-0 z-30 h-[8vh] min-h-[42px] max-h-[68px] bg-[#03050a] transition-transform duration-[1400ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
           showLetterbox ? 'translate-y-0' : 'translate-y-full'
         }`}
       />
 
-      {/* Documentary Blind-Science Opening Overlay (clickable anywhere to reveal homepage early) */}
-      {showLetterbox && (
+      {/* Documentary Blind-Science Opening Overlay — stays mounted through Beat 2 so it dissolves out like film ink instead of popping off! */}
+      {keepIntroLayer && (
         <div
-          onClick={onSkipIntro}
+          onClick={captionVisible ? onSkipIntro : undefined}
           role="region"
           aria-label="视障科普电影开篇"
-          className="pointer-events-auto fixed inset-0 z-20 flex cursor-pointer flex-col items-center justify-center px-6 text-center"
+          aria-hidden={!captionVisible}
+          className={`fixed inset-0 z-20 flex flex-col items-center justify-center px-6 text-center transition-opacity duration-1000 ease-out ${
+            captionVisible
+              ? 'pointer-events-auto cursor-pointer opacity-100'
+              : 'pointer-events-none opacity-0'
+          }`}
         >
           {/* Soft radial scrim behind centered film titles so the live rainy 3D city breathes around the edges */}
           <div
@@ -132,41 +140,56 @@ export function TitleScreen({
           {/* Top-right skip pill tucked cleanly below top letterbox bar */}
           <button
             type="button"
+            tabIndex={captionVisible ? 0 : -1}
             onClick={(e) => {
               e.stopPropagation();
               onSkipIntro();
             }}
-            className="fixed right-5 top-[calc(8vh+14px)] z-40 inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#d6bb80]/35 bg-[#070c16]/80 px-3.5 py-1.5 text-xs font-semibold text-[#efe4cf] backdrop-blur-md transition-colors hover:border-tactile hover:text-white sm:right-8"
+            className={`fixed right-5 top-[calc(8vh+14px)] z-40 inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#d6bb80]/35 bg-[#070c16]/80 px-3.5 py-1.5 text-xs font-semibold text-[#efe4cf] backdrop-blur-md transition-all duration-700 hover:border-tactile hover:text-white sm:right-8 ${
+              captionVisible ? 'translate-y-0 opacity-100' : '-translate-y-2 opacity-0'
+            }`}
           >
             <SkipForward className="h-3.5 w-3.5 text-tactile" />
             <span>跳过开篇 · 直接进入</span>
           </button>
 
-          {/* Centered minimal documentary film caption with feather-soft radial vignette (zero rectangular card edge) */}
+          {/* Centered minimal documentary film caption with feather-soft radial vignette + gentle mist dissolve-out */}
           <div
-            key={introBeat}
-            className="cinema-caption-enter relative z-10 max-w-2xl space-y-4 px-8 py-10 sm:px-14 sm:py-12"
-            style={{
-              background:
-                'radial-gradient(ellipse at center, rgba(3,6,12,0.72) 0%, rgba(3,6,12,0.42) 48%, rgba(3,6,12,0) 76%)',
-            }}
+            className={`transition-all duration-1000 ease-out ${
+              captionVisible
+                ? 'translate-y-0 scale-100 opacity-100 blur-0'
+                : '-translate-y-3 scale-[1.015] opacity-0 blur-[6px]'
+            }`}
           >
-            <div className="inline-flex items-center gap-2.5 rounded-full border border-[#c8a258]/35 bg-[#070c16]/75 px-3.5 py-1 text-[11px] font-semibold tracking-[0.2em] text-[#e0c487] backdrop-blur-sm">
-              <span className="tactile-stripe-bar h-1.5 w-6 rounded-sm" aria-hidden="true" />
-              <span>{activeScienceBeat.tag}</span>
+            <div
+              key={Math.min(introBeat, 1)}
+              className="cinema-caption-enter relative z-10 max-w-2xl space-y-4 px-8 py-10 sm:px-14 sm:py-12"
+              style={{
+                background:
+                  'radial-gradient(ellipse at center, rgba(3,6,12,0.72) 0%, rgba(3,6,12,0.42) 48%, rgba(3,6,12,0) 76%)',
+              }}
+            >
+              <div className="inline-flex items-center gap-2.5 rounded-full border border-[#c8a258]/35 bg-[#070c16]/75 px-3.5 py-1 text-[11px] font-semibold tracking-[0.2em] text-[#e0c487] backdrop-blur-sm">
+                <span className="tactile-stripe-bar h-1.5 w-6 rounded-sm" aria-hidden="true" />
+                <span>{activeScienceBeat.tag}</span>
+              </div>
+
+              <h2 className="font-art-serif text-2xl font-bold leading-snug tracking-[0.06em] text-[#f7f1e5] drop-shadow-[0_4px_24px_rgba(0,0,0,0.85)] sm:text-4xl">
+                {activeScienceBeat.headline}
+              </h2>
+
+              <p className="mx-auto max-w-xl font-art-calligraphy text-base leading-relaxed text-[#e6dac3]/95 drop-shadow-[0_2px_16px_rgba(0,0,0,0.9)] sm:text-lg">
+                {activeScienceBeat.subline}
+              </p>
             </div>
-
-            <h2 className="font-art-serif text-2xl font-bold leading-snug tracking-[0.06em] text-[#f7f1e5] drop-shadow-[0_4px_24px_rgba(0,0,0,0.85)] sm:text-4xl">
-              {activeScienceBeat.headline}
-            </h2>
-
-            <p className="mx-auto max-w-xl font-art-calligraphy text-base leading-relaxed text-[#e6dac3]/95 drop-shadow-[0_2px_16px_rgba(0,0,0,0.9)] sm:text-lg">
-              {activeScienceBeat.subline}
-            </p>
           </div>
 
           {/* Subtle progress indicator above bottom letterbox bar */}
-          <div className="fixed bottom-[calc(8vh+18px)] z-30 flex items-center gap-3 text-[11px] tracking-[0.16em] text-slate-300/80">
+          <div
+            className={`fixed bottom-[calc(8vh+18px)] z-30 flex items-center gap-3 text-[11px] tracking-[0.16em] text-slate-300/80 transition-opacity duration-700 ${
+              captionVisible ? 'opacity-100' : 'opacity-0'
+            }`}
+          >
             <span
               className={`h-1.5 rounded-full transition-all duration-500 ${
                 introBeat === 0 ? 'w-7 bg-tactile shadow-[0_0_8px_#f4b83a]' : 'w-2 bg-slate-500/70'
@@ -184,9 +207,9 @@ export function TitleScreen({
         </div>
       )}
 
-      {/* Soft edge gradient so homepage typography reads crisply while 70% of the live 3D city breathes */}
+      {/* Soft edge gradient breathing in smoothly ahead of the book-leaf */}
       <div
-        className={`pointer-events-none fixed inset-0 bg-gradient-to-tr from-[#03060c]/85 via-[#04070e]/35 to-transparent transition-opacity duration-1000 ${
+        className={`pointer-events-none fixed inset-0 bg-gradient-to-tr from-[#03060c]/85 via-[#04070e]/35 to-transparent transition-opacity duration-[1300ms] ease-out ${
           homeVisible ? 'opacity-100' : 'opacity-0'
         }`}
         aria-hidden="true"
@@ -194,8 +217,8 @@ export function TitleScreen({
 
       {/* Quiet Top Bar + Live Full-Screen Sighted Compare Pill + Opening Replay */}
       <header
-        className={`relative z-10 mx-auto flex w-full max-w-7xl items-center justify-between gap-3 px-4 pt-4 transition-all duration-1000 ease-out sm:px-8 sm:pt-6 ${
-          homeVisible ? 'translate-y-0 opacity-100' : '-translate-y-4 opacity-0'
+        className={`relative z-10 mx-auto flex w-full max-w-7xl items-center justify-between gap-3 px-4 pt-4 transition-all duration-[1200ms] ease-[cubic-bezier(0.22,1,0.36,1)] sm:px-8 sm:pt-6 ${
+          homeVisible ? 'translate-y-0 opacity-100 blur-0' : '-translate-y-3 opacity-0 blur-[3px]'
         }`}
       >
         <div
@@ -260,13 +283,13 @@ export function TitleScreen({
         </div>
       </header>
 
-      {/* Bottom-Left Floating Translucent Dark-Ink Handmade Book Leaf */}
+      {/* Bottom-Left Floating Translucent Dark-Ink Handmade Book Leaf (staggered 200ms after curtain opens for film-grade continuity) */}
       <main className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 items-end px-4 pb-6 pt-10 sm:px-8 sm:pb-10">
         <div
-          className={`w-full max-w-[520px] transition-all duration-1000 ease-out ${
+          className={`w-full max-w-[520px] transition-all duration-[1350ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
             homeVisible
-              ? 'pointer-events-auto translate-y-0 opacity-100'
-              : 'pointer-events-none translate-y-6 opacity-0'
+              ? 'pointer-events-auto translate-y-0 scale-100 opacity-100 blur-0 delay-200'
+              : 'pointer-events-none translate-y-5 scale-[0.985] opacity-0 blur-[4px] delay-0'
           }`}
         >
           {/* Prominent 2-Column Perspective Tabs for the 2 Anonymous Collective Views */}
