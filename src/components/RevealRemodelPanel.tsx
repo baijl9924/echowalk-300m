@@ -5,6 +5,7 @@ import {
   Film,
   Hammer,
   HeartHandshake,
+  Lock,
   Moon,
   RotateCcw,
   Sparkles,
@@ -120,7 +121,7 @@ export function RevealRemodelPanel({
                   <button
                     type="button"
                     onClick={onFixAllBarriers}
-                    className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border border-clear/60 bg-clear/15 px-4 py-2.5 text-sm font-extrabold text-clear hover:bg-clear hover:text-void"
+                    className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-tactile px-5 py-2.5 text-sm font-extrabold text-void shadow-[0_0_22px_rgba(244,184,58,0.3)] hover:bg-amber-300"
                   >
                     <Sparkles className="h-4 w-4" />
                     一键全部合规整改
@@ -128,15 +129,25 @@ export function RevealRemodelPanel({
                 )}
                 <button
                   type="button"
+                  disabled={fixedCount < ALL_BARRIER_IDS.length}
                   onClick={onPlayFinaleCinema}
-                  className={`inline-flex min-h-[46px] items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-extrabold shadow-lg transition-all ${
+                  className={`inline-flex min-h-[46px] items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-extrabold transition-all ${
                     fixedCount === ALL_BARRIER_IDS.length
-                      ? 'bg-clear text-void shadow-[0_0_24px_rgba(56,201,138,0.35)] hover:bg-emerald-300'
-                      : 'bg-tactile text-void hover:bg-amber-300'
+                      ? 'bg-clear text-void shadow-[0_0_24px_rgba(56,201,138,0.38)] hover:bg-emerald-300'
+                      : 'cursor-not-allowed border border-slate-700/80 bg-slate-900/70 text-slate-400'
                   }`}
                 >
-                  <Film className="h-4 w-4" />
-                  播放改造后暖夜实景
+                  {fixedCount === ALL_BARRIER_IDS.length ? (
+                    <>
+                      <Film className="h-4 w-4" />
+                      <span>播放改造后暖夜实景</span>
+                    </>
+                  ) : (
+                    <>
+                      <Lock className="h-4 w-4" />
+                      <span>完成 4 处整改后解锁实景巡游（{fixedCount}/4）</span>
+                    </>
+                  )}
                 </button>
                 <button
                   type="button"

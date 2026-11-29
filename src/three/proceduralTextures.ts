@@ -71,6 +71,84 @@ export function createSidewalkTexture(repeatX: number, repeatY: number): THREE.C
 }
 
 /**
+ * Freshly renovated, clean warm-sandstone municipal granite sidewalk pavers (post-remodel street!).
+ */
+export function createRenovatedSidewalkTexture(repeatX: number, repeatY: number): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#8F8A7F';
+      ctx.fillRect(0, 0, w, h);
+
+      // Clean warm sandstone staggered paving slabs
+      const cellW = 64;
+      const cellH = 32;
+      for (let row = 0; row < 8; row += 1) {
+        const offsetX = row % 2 === 0 ? 0 : cellW / 2;
+        for (let col = -1; col < 5; col += 1) {
+          const x = col * cellW + offsetX;
+          const y = row * cellH;
+          const tone = 148 + ((row * 11 + col * 17 + 40) % 16);
+          ctx.fillStyle = `rgb(${tone + 10}, ${tone + 5}, ${tone - 5})`;
+          ctx.fillRect(x + 2, y + 2, cellW - 4, cellH - 4);
+        }
+      }
+
+      // Fine granite mineral sparkle
+      for (let i = 0; i < 420; i += 1) {
+        const px = (i * 83) % w;
+        const py = (i * 61) % h;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,250,235,0.12)' : 'rgba(60,55,48,0.08)';
+        ctx.fillRect(px, py, 2, 2);
+      }
+
+      // Clean subtle warm stone joints
+      ctx.strokeStyle = 'rgba(72, 68, 60, 0.35)';
+      ctx.lineWidth = 1.5;
+      for (let r = 0; r <= 8; r += 1) {
+        ctx.beginPath();
+        ctx.moveTo(0, r * cellH);
+        ctx.lineTo(w, r * cellH);
+        ctx.stroke();
+      }
+    },
+    { repeatX, repeatY },
+  );
+}
+
+/**
+ * Clean Chinese municipal street sign texture for renovated barrier-free facilities.
+ */
+export function createMunicipalSignTexture(
+  title: string,
+  subtitle: string,
+  bgHex: string,
+  accentHex: string,
+): THREE.CanvasTexture {
+  return makeCanvasTexture(384, 224, (ctx, w, h) => {
+    ctx.fillStyle = bgHex;
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(10, 10, w - 20, h - 20);
+
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(22, 24, w - 44, 14);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '800 34px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(title, w / 2, 104);
+
+    ctx.fillStyle = '#E2E8F0';
+    ctx.font = '600 22px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText(subtitle, w / 2, 162);
+  });
+}
+
+/**
  * Authentic GB 50763-2012 Yellow Tactile Paving Tile texture + height bump map
  * (longitudinal 4mm bar ridges OR raised circular warning dots).
  */

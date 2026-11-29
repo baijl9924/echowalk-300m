@@ -93,8 +93,13 @@ export function App() {
   const shakeEnabledRef = useRef<boolean>(true);
   const visionModeRef = useRef<VisionModeId>('low-vision');
   const peekingClearRef = useRef<boolean>(false);
+  const remodelRef = useRef<RemodelState>(remodel);
   const clarityAnimRef = useRef<number>(1);
   const revealProgressRef = useRef<number>(0);
+
+  useEffect(() => {
+    remodelRef.current = remodel;
+  }, [remodel]);
 
   useEffect(() => {
     shakeEnabledRef.current = shakeEnabled;
@@ -605,7 +610,7 @@ export function App() {
         );
         if (view3D && world3dRef.current) {
           world3dRef.current.renderFinaleCruise(
-            simRef.current.remodel,
+            remodelRef.current,
             finaleTimeRef.current,
             FINALE_TOTAL_DURATION_SEC,
             realDt,

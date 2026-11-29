@@ -13,6 +13,8 @@ import {
   createApartmentTowerTexture,
   createAsphaltTexture,
   createHazardFenceTexture,
+  createMunicipalSignTexture,
+  createRenovatedSidewalkTexture,
   createShopfrontTexture,
   createSidewalkTexture,
   createTactileTileTextures,
@@ -317,6 +319,11 @@ export class FirstPersonSonarWorld {
   private hemiLight!: THREE.HemisphereLight;
   private dirLight!: THREE.DirectionalLight;
   private puddleMesh!: THREE.Mesh;
+  private sidewalkMat!: THREE.MeshStandardMaterial;
+  private oldSidewalkTex!: THREE.CanvasTexture;
+  private newSidewalkTex!: THREE.CanvasTexture;
+  private readonly bikeBaySignTex: THREE.CanvasTexture;
+  private readonly audibleSignTex: THREE.CanvasTexture;
   private isWarmNight = false;
   private readonly trafficRedLamp: THREE.MeshBasicMaterial;
   private readonly trafficGreenLamp: THREE.MeshBasicMaterial;
@@ -367,6 +374,18 @@ export class FirstPersonSonarWorld {
     this.tactileV = createTactileTileTextures('line-v', 1, 1);
     this.tactileDot = createTactileTileTextures('dot', 1, 1);
     this.fenceTex = createHazardFenceTexture(4);
+    this.bikeBaySignTex = createMunicipalSignTexture(
+      '非机动车规范停放区',
+      '请勿占用黄色盲道 · 多推半米',
+      '#12468A',
+      '#38C98A',
+    );
+    this.audibleSignTex = createMunicipalSignTexture(
+      '过街音响提示装置',
+      '绿灯响起 · 安心直行过街',
+      '#0E5B43',
+      '#F4B83A',
+    );
 
     this.trafficRedLamp = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
     this.trafficGreenLamp = new THREE.MeshBasicMaterial({ color: 0x163827 });
@@ -489,6 +508,11 @@ export class FirstPersonSonarWorld {
       this.dirLight.intensity = 1.18;
       this.drizzleLines.visible = false;
       if (this.puddleMesh) this.puddleMesh.visible = false;
+      if (this.sidewalkMat && this.newSidewalkTex) {
+        this.sidewalkMat.map = this.newSidewalkTex;
+        this.sidewalkMat.roughness = 0.72;
+        this.sidewalkMat.needsUpdate = true;
+      }
     } else {
       this.scene.background = new THREE.Color(0x0c131d);
       this.scene.fog = new THREE.FogExp2(0x0d1520, 0.0155);
@@ -499,6 +523,11 @@ export class FirstPersonSonarWorld {
       this.dirLight.intensity = 0.85;
       this.drizzleLines.visible = true;
       if (this.puddleMesh) this.puddleMesh.visible = true;
+      if (this.sidewalkMat && this.oldSidewalkTex) {
+        this.sidewalkMat.map = this.oldSidewalkTex;
+        this.sidewalkMat.roughness = 0.86;
+        this.sidewalkMat.needsUpdate = true;
+      }
     }
   }
 
@@ -510,14 +539,15 @@ export class FirstPersonSonarWorld {
     const cwX = toM(WORLD_CONFIG.CROSSWALK_X);
     const cwW = toM(WORLD_CONFIG.CROSSWALK_W);
 
-    // 1. Textured Urban Stone Sidewalk (y = 0)
-    const swTex = createSidewalkTexture(52, 12);
-    const swMat = new THREE.MeshStandardMaterial({
-      map: swTex,
+    // 1. Textured Urban Stone Sidewalk (swaps to clean freshly-repaved sandstone granite after remodel!)
+    this.oldSidewalkTex = createSidewalkTexture(52, 12);
+    this.newSidewalkTex = createRenovatedSidewalkTexture(52, 12);
+    this.sidewalkMat = new THREE.MeshStandardMaterial({
+      map: this.oldSidewalkTex,
       roughness: 0.86,
       metalness: 0.05,
     });
-    const swMesh = new THREE.Mesh(new THREE.PlaneGeometry(worldW, swBot - swTop), swMat);
+    const swMesh = new THREE.Mesh(new THREE.PlaneGeometry(worldW, swBot - swTop), this.sidewalkMat);
     swMesh.rotation.x = -Math.PI / 2;
     swMesh.position.set(worldW / 2, 0, (swTop + swBot) / 2);
     this.scene.add(swMesh);
@@ -662,7 +692,7 @@ export class FirstPersonSonarWorld {
 
     // Opposite south sidewalk + full row of evening buildings across the 4-lane road!
     const southSwZ = swBot + 24;
-    const southSw = new THREE.Mesh(new THREE.PlaneGeometry(worldW + 60, 12), swMat);
+    const southSw = new THREE.Mesh(new THREE.PlaneGeometry(worldW + 60, 12), this.sidewalkMat);
     southSw.rotation.x = -Math.PI / 2;
     southSw.position.set(worldW / 2, 0, southSwZ + 6);
     this.scene.add(southSw);
@@ -905,6 +935,18 @@ export class FirstPersonSonarWorld {
     }
     this.blinkingCones.length = 0;
 
+    // Swap sidewalk surface dynamically to newly repaved warm sandstone granite once barriers are renovated!
+    const allRenovated =
+      remodel['bike-cluster-1'] &&
+      remodel['dead-end-pole'] &&
+      remodel['silent-crosswalk'] &&
+      remodel['construction-fence'];
+    if (this.sidewalkMat && this.newSidewalkTex && this.oldSidewalkTex) {
+      this.sidewalkMat.map = allRenovated || this.isWarmNight ? this.newSidewalkTex : this.oldSidewalkTex;
+      this.sidewalkMat.roughness = allRenovated || this.isWarmNight ? 0.72 : 0.86;
+      this.sidewalkMat.needsUpdate = true;
+    }
+
     // 1. Realistic 4mm-exaggerated Yellow GB 50763 Tactile Paving Tiles with Bump Maps!
     for (const seg of getActiveTactileSegments(remodel)) {
       const w = toM(seg.rect.w);
@@ -942,26 +984,55 @@ export class FirstPersonSonarWorld {
       this.dynamicGroup.add(mesh);
     }
 
-    // 1b. When shared bikes are remodeled, show a crisp painted parking bay NORTH of the tactile line with 6 tidy bikes!
+    // 1b. Visible Municipal Renovations for each fixed barrier (so post-remodel looks unmistakably upgraded!)
+    const metalPostMat = new THREE.MeshStandardMaterial({
+      color: 0xcbd5e1,
+      roughness: 0.32,
+      metalness: 0.65,
+    });
+
+    // #1 Remodeled Shared Bike Parking Bay + Municipal Signboard
     if (remodel['bike-cluster-1']) {
       const bayX = toM(388);
       const bayZ = toM(178);
       const bayW = toM(88);
       const bayD = toM(46);
+      const bayFloor = new THREE.Mesh(
+        new THREE.PlaneGeometry(bayW - 0.3, bayD - 0.3),
+        new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.14 }),
+      );
+      bayFloor.rotation.x = -Math.PI / 2;
+      bayFloor.position.set(bayX, 0.02, bayZ);
       const bayBorderMat = new THREE.MeshBasicMaterial({
         color: 0x38c98a,
         transparent: true,
-        opacity: 0.78,
+        opacity: 0.88,
       });
-      const topBar = new THREE.Mesh(new THREE.BoxGeometry(bayW, 0.03, 0.22), bayBorderMat);
+      const topBar = new THREE.Mesh(new THREE.BoxGeometry(bayW, 0.035, 0.24), bayBorderMat);
       topBar.position.set(bayX, 0.025, bayZ - bayD / 2);
-      const botBar = new THREE.Mesh(new THREE.BoxGeometry(bayW, 0.03, 0.22), bayBorderMat);
+      const botBar = new THREE.Mesh(new THREE.BoxGeometry(bayW, 0.035, 0.24), bayBorderMat);
       botBar.position.set(bayX, 0.025, bayZ + bayD / 2);
-      const leftBar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, bayD), bayBorderMat);
+      const leftBar = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.035, bayD), bayBorderMat);
       leftBar.position.set(bayX - bayW / 2, 0.025, bayZ);
-      const rightBar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, bayD), bayBorderMat);
+      const rightBar = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.035, bayD), bayBorderMat);
       rightBar.position.set(bayX + bayW / 2, 0.025, bayZ);
-      this.dynamicGroup.add(topBar, botBar, leftBar, rightBar);
+      this.dynamicGroup.add(bayFloor, topBar, botBar, leftBar, rightBar);
+
+      // Standing illuminated municipal sign right beside the bike bay ("非机动车规范停放区")
+      const signPost = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 2.55, 8), metalPostMat);
+      signPost.position.set(bayX - bayW / 2 - 0.8, 1.28, bayZ + bayD / 2 - 0.3);
+      const signBoard = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, 1.05, 1.8),
+        new THREE.MeshStandardMaterial({
+          map: this.bikeBaySignTex,
+          emissive: 0x1e3a5f,
+          emissiveIntensity: 0.45,
+          roughness: 0.35,
+        }),
+      );
+      signBoard.position.set(bayX - bayW / 2 - 0.8, 2.35, bayZ + bayD / 2 - 0.3);
+      signBoard.rotation.y = -0.35;
+      this.dynamicGroup.add(signPost, signBoard);
 
       const neatColors = [0xfacc15, 0x38bdf8, 0x22c55e, 0xfacc15, 0x38bdf8, 0x22c55e];
       for (let i = 0; i < 6; i += 1) {
@@ -971,6 +1042,81 @@ export class FirstPersonSonarWorld {
         bike.rotation.y = Math.PI / 2;
         bike.scale.setScalar(1.22);
         this.dynamicGroup.add(bike);
+      }
+    }
+
+    // #2 Remodeled Utility Pole Landscaped Green Planter
+    if (remodel['dead-end-pole']) {
+      const px = toM(677);
+      const pz = toM(276);
+      const timberBorderMat = new THREE.MeshStandardMaterial({ color: 0xa16207, roughness: 0.75 });
+      const shrubMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.85 });
+      const planterFrame = new THREE.Mesh(new THREE.BoxGeometry(toM(42), 0.38, toM(56)), timberBorderMat);
+      planterFrame.position.set(px, 0.19, pz);
+      this.dynamicGroup.add(planterFrame);
+      for (const [ox, oz] of [
+        [-2.2, -3.4],
+        [2.2, -3.4],
+        [-2.2, 3.4],
+        [2.2, 3.4],
+      ]) {
+        const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 1), shrubMat);
+        bush.position.set(px + ox, 0.75, pz + oz);
+        this.dynamicGroup.add(bush);
+      }
+    }
+
+    // #3 Remodeled Audible Crosswalk Tactile Acoustic Pillars on Both Curbs ("过街音响提示柱")
+    if (remodel['silent-crosswalk']) {
+      const emeraldGlowMat = new THREE.MeshBasicMaterial({ color: 0x38c98a });
+      const darkHousingMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.38, metalness: 0.55 });
+      for (const postWorldX of [818, 978]) {
+        const ax = toM(postWorldX);
+        const az = toM(236);
+        const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 2.35, 12), darkHousingMat);
+        pillar.position.set(ax, 1.18, az);
+        const speakerCap = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.38, 12), emeraldGlowMat);
+        speakerCap.position.set(ax, 2.48, az);
+        const plaque = new THREE.Mesh(
+          new THREE.BoxGeometry(0.08, 0.78, 1.32),
+          new THREE.MeshStandardMaterial({
+            map: this.audibleSignTex,
+            emissive: 0x065f46,
+            emissiveIntensity: 0.5,
+            roughness: 0.35,
+          }),
+        );
+        plaque.position.set(ax, 1.72, az - 0.1);
+        const wash = new THREE.PointLight(0x38c98a, 14, 16, 1.5);
+        wash.position.set(ax, 2.6, az + 1.5);
+        this.dynamicGroup.add(pillar, speakerCap, plaque, wash);
+      }
+    }
+
+    // #4 Remodeled Construction Zone: Warm Illuminated Walkway Bollards & Tidy Benches
+    if (remodel['construction-fence']) {
+      const benchWoodMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.72 });
+      const bollardBodyMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.6 });
+      const bollardGlowMat = new THREE.MeshBasicMaterial({ color: 0xfde68a });
+      for (const bxWorld of [1222, 1258, 1294, 1330]) {
+        const bx = toM(bxWorld);
+        const bz = toM(208);
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.92, 10), bollardBodyMat);
+        body.position.set(bx, 0.46, bz);
+        const lampHead = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.22, 10), bollardGlowMat);
+        lampHead.position.set(bx, 0.96, bz);
+        this.dynamicGroup.add(body, lampHead);
+      }
+      const warmStripLight = new THREE.PointLight(0xfde68a, 24, 24, 1.4);
+      warmStripLight.position.set(toM(1276), 2.4, toM(226));
+      this.dynamicGroup.add(warmStripLight);
+
+      for (const benchX of [1248, 1304]) {
+        const seat = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.16, 1.0), benchWoodMat);
+        seat.position.set(toM(benchX), 0.56, toM(182));
+        const back = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.55, 0.14), benchWoodMat);
+        back.position.set(toM(benchX), 0.92, toM(178));
+        this.dynamicGroup.add(seat, back);
       }
     }
 
@@ -1453,6 +1599,10 @@ export class FirstPersonSonarWorld {
     this.tactileDot.map.dispose();
     this.tactileDot.bumpMap.dispose();
     this.fenceTex.dispose();
+    this.oldSidewalkTex?.dispose();
+    this.newSidewalkTex?.dispose();
+    this.bikeBaySignTex.dispose();
+    this.audibleSignTex.dispose();
     this.drizzleGeo.dispose();
     this.drizzleMat.dispose();
     this.renderer.dispose();
