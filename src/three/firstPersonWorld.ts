@@ -29,11 +29,19 @@ import {
   createZebraTexture,
 } from './proceduralTextures';
 
-const PX_TO_M = 1 / WORLD_CONFIG.PIXELS_PER_METER;
+// Compact human-scale 3D street multiplier (condenses the 300m narrative journey into an authentic ~108m
+// boulevard so player stride feels like grounded ~2.8 m/s human walking instead of 62 km/h flying,
+// crosswalks span a real ~9.4m, and storefronts sit at real 11-13m street width!)
+const STREET_SCALE = 0.36;
+const PX_TO_M = (1 / WORLD_CONFIG.PIXELS_PER_METER) * STREET_SCALE;
 const EYE_HEIGHT_M = 1.62;
 
 function toM(px: number): number {
   return px * PX_TO_M;
+}
+
+function sM(legacyMeters: number): number {
+  return legacyMeters * STREET_SCALE;
 }
 
 /**
@@ -243,7 +251,7 @@ function buildRealisticCar(axis: 'horizontal' | 'vertical', bodyColorHex: number
   }
 
   car.add(lower, cabin);
-  car.scale.setScalar(1.16);
+  car.scale.setScalar(0.92);
 
   // Horizontal cars travel West (-X); vertical crosswalk cars travel South (+Z)
   if (axis === 'horizontal') {
@@ -823,8 +831,8 @@ export class FirstPersonSonarWorld {
         }
       `,
     });
-    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(460, 24, 16), this.skyDomeMat);
-    skyDome.position.set(170, 0, 60);
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(280, 24, 16), this.skyDomeMat);
+    skyDome.position.set(60, 0, 22);
     this.scene.add(skyDome);
 
     // Restrained twilight ambient fill so warm streetlamp & storefront pools sculpt real 3D light/shadow contrast
@@ -912,10 +920,10 @@ export class FirstPersonSonarWorld {
     const cwW = toM(WORLD_CONFIG.CROSSWALK_W);
 
     // 1. Textured Wet Urban Granite Sidewalk (with specular puddle roughnessMap & bevel bumpMap!)
-    this.oldSidewalkTex = createSidewalkTexture(56, 14);
-    this.newSidewalkTex = createRenovatedSidewalkTexture(56, 14);
-    this.wetRoughnessTex = createWetRoughnessTexture(26, 7);
-    this.sidewalkBumpTex = createSidewalkBumpTexture(56, 14);
+    this.oldSidewalkTex = createSidewalkTexture(22, 6);
+    this.newSidewalkTex = createRenovatedSidewalkTexture(22, 6);
+    this.wetRoughnessTex = createWetRoughnessTexture(12, 4);
+    this.sidewalkBumpTex = createSidewalkBumpTexture(22, 6);
     this.sidewalkMat = new THREE.MeshStandardMaterial({
       map: this.oldSidewalkTex,
       roughnessMap: this.wetRoughnessTex,
@@ -939,7 +947,7 @@ export class FirstPersonSonarWorld {
       opacity: 0.42,
     });
     this.puddleMesh = new THREE.Mesh(
-      new THREE.CircleGeometry(toM(RAIN_PUDDLE_RECT.h) * 0.55, 24),
+      new THREE.CircleGeometry(toM(RAIN_PUDDLE_RECT.h) * 0.52, 24),
       puddleMat,
     );
     this.puddleMesh.rotation.x = -Math.PI / 2;
@@ -951,20 +959,20 @@ export class FirstPersonSonarWorld {
     );
     this.scene.add(this.puddleMesh);
 
-    const roadTex = createAsphaltTexture(34, 4);
+    const roadTex = createAsphaltTexture(14, 2);
     const roadMat = new THREE.MeshStandardMaterial({
       map: roadTex,
       roughness: 0.36,
       metalness: 0.24,
     });
-    const roadMesh = new THREE.Mesh(new THREE.PlaneGeometry(worldW, worldD - swBot + 24), roadMat);
+    const roadMesh = new THREE.Mesh(new THREE.PlaneGeometry(worldW, worldD - swBot + 12), roadMat);
     roadMesh.rotation.x = -Math.PI / 2;
-    roadMesh.position.set(worldW / 2, -0.14, swBot + (worldD - swBot + 24) / 2);
+    roadMesh.position.set(worldW / 2, -0.14, swBot + (worldD - swBot + 12) / 2);
     this.scene.add(roadMesh);
 
     // Cross-street asphalt running North-South through crosswalk
     const crossRoadMat = new THREE.MeshStandardMaterial({ color: 0x1a212b, roughness: 0.72 });
-    const crossRoad = new THREE.Mesh(new THREE.PlaneGeometry(cwW, worldD + 40), crossRoadMat);
+    const crossRoad = new THREE.Mesh(new THREE.PlaneGeometry(cwW, worldD + 26), crossRoadMat);
     crossRoad.rotation.x = -Math.PI / 2;
     crossRoad.position.set(cwX + cwW / 2, -0.02, worldD / 2);
     this.scene.add(crossRoad);
@@ -981,22 +989,22 @@ export class FirstPersonSonarWorld {
 
     // Concrete curb edge along south sidewalk
     const curbMat = new THREE.MeshStandardMaterial({ color: 0x7b8798, roughness: 0.82 });
-    const curbWest = new THREE.Mesh(new THREE.BoxGeometry(cwX, 0.16, 0.36), curbMat);
+    const curbWest = new THREE.Mesh(new THREE.BoxGeometry(cwX, 0.16, 0.3), curbMat);
     curbWest.position.set(cwX / 2, -0.06, swBot);
-    const curbEast = new THREE.Mesh(new THREE.BoxGeometry(worldW - (cwX + cwW), 0.16, 0.36), curbMat);
+    const curbEast = new THREE.Mesh(new THREE.BoxGeometry(worldW - (cwX + cwW), 0.16, 0.3), curbMat);
     curbEast.position.set(cwX + cwW + (worldW - (cwX + cwW)) / 2, -0.06, swBot);
     this.scene.add(curbWest, curbEast);
 
-    // 3. Authentic Lit Chinese Street Shopfront Buildings along North Side
+    // 3. Authentic Lit Chinese Street Shopfront Buildings along North Side (real ~12-13m storefront width!)
     //    with 3D protruding rain awnings, fascia cornice trim, projecting vertical neon sign blades & warm wet-stone light spill!
     const shopConfigs = [
-      { x: 18, w: 30, h: 10.5, title: '阳光社区大门', sub: '起点 · 距药店 300m', blade: '阳光社区', bg: '#1E3A5F', accent: '#60A5FA', glow: '#FDE68A', glowHex: 0xfde68a },
-      { x: 54, w: 36, h: 11.5, title: '24H 便利超市', sub: '生鲜 · 日用 · 热饮', blade: '便利超市', bg: '#0F4C81', accent: '#38BDF8', glow: '#BAE6FD', glowHex: 0xbae6fd },
-      { x: 96, w: 36, h: 10.0, title: '老街早点铺', sub: '豆浆 · 包子 · 面点', blade: '老街早点', bg: '#7C2D12', accent: '#FB923C', glow: '#FED7AA', glowHex: 0xfed7aa },
-      { x: 140, w: 34, h: 11.0, title: '文具打印店', sub: '复印 · 论文装订', blade: '文具打印', bg: '#1E293B', accent: '#94A3B8', glow: '#E2E8F0', glowHex: 0xdbeafe },
-      { x: 222, w: 36, h: 10.5, title: '巷口面馆', sub: '特色拌面 · 营业至23:00', blade: '巷口面馆', bg: '#881337', accent: '#FB7185', glow: '#FDE68A', glowHex: 0xfdba74 },
-      { x: 264, w: 36, h: 9.8, title: '街角手冲咖啡', sub: 'CORNER COFFEE · 外摆区', blade: '手冲咖啡', bg: '#451A03', accent: '#F59E0B', glow: '#FDBA74', glowHex: 0xfdba74 },
-      { x: 308, w: 36, h: 11.5, title: '24H 社区大药房', sub: '医保定点 · 夜间窗口', blade: '24H药房', bg: '#065F46', accent: '#34D399', glow: '#A7F3D0', glowHex: 0x6ee7b7 },
+      { x: sM(18), w: sM(30), h: 7.4, title: '阳光社区大门', sub: '起点 · 距药店 300m', blade: '阳光社区', bg: '#1E3A5F', accent: '#60A5FA', glow: '#FDE68A', glowHex: 0xfde68a },
+      { x: sM(54), w: sM(36), h: 8.2, title: '24H 便利超市', sub: '生鲜 · 日用 · 热饮', blade: '便利超市', bg: '#0F4C81', accent: '#38BDF8', glow: '#BAE6FD', glowHex: 0xbae6fd },
+      { x: sM(96), w: sM(36), h: 7.4, title: '老街早点铺', sub: '豆浆 · 包子 · 面点', blade: '老街早点', bg: '#7C2D12', accent: '#FB923C', glow: '#FED7AA', glowHex: 0xfed7aa },
+      { x: sM(140), w: sM(34), h: 7.8, title: '文具打印店', sub: '复印 · 论文装订', blade: '文具打印', bg: '#1E293B', accent: '#94A3B8', glow: '#E2E8F0', glowHex: 0xdbeafe },
+      { x: sM(222), w: sM(36), h: 7.6, title: '巷口面馆', sub: '特色拌面 · 营业至23:00', blade: '巷口面馆', bg: '#881337', accent: '#FB7185', glow: '#FDE68A', glowHex: 0xfdba74 },
+      { x: sM(264), w: sM(36), h: 7.2, title: '街角手冲咖啡', sub: 'CORNER COFFEE · 外摆区', blade: '手冲咖啡', bg: '#451A03', accent: '#F59E0B', glow: '#FDBA74', glowHex: 0xfdba74 },
+      { x: sM(308), w: sM(36), h: 8.2, title: '24H 社区大药房', sub: '医保定点 · 夜间窗口', blade: '24H药房', bg: '#065F46', accent: '#34D399', glow: '#A7F3D0', glowHex: 0x6ee7b7 },
     ];
     const sideWallMat = new THREE.MeshStandardMaterial({ color: 0x222c3c, roughness: 0.9 });
     const awningMat = new THREE.MeshStandardMaterial({ color: 0x1b2534, roughness: 0.48, metalness: 0.55 });
@@ -1020,21 +1028,21 @@ export class FirstPersonSonarWorld {
       });
       // Box material order: +x, -x, +y, -y, +z (facing south onto sidewalk!), -z
       const mats = [sideWallMat, sideWallMat, sideWallMat, sideWallMat, frontMat, sideWallMat];
-      const bldg = new THREE.Mesh(new THREE.BoxGeometry(s.w, s.h, 12), mats);
-      bldg.position.set(s.x, s.h / 2, swTop - 6.1);
+      const bldg = new THREE.Mesh(new THREE.BoxGeometry(s.w, s.h, 8), mats);
+      bldg.position.set(s.x, s.h / 2, swTop - 4.1);
       this.scene.add(bldg);
 
       // 3D protruding rain awning / storefront canopy with angled steel overhang & vertical pillars
-      const awning = new THREE.Mesh(new THREE.BoxGeometry(s.w - 1.2, 0.22, 3.4), awningMat);
-      awning.position.set(s.x, 4.35, swTop + 1.55);
+      const awning = new THREE.Mesh(new THREE.BoxGeometry(s.w - 0.6, 0.18, 2.2), awningMat);
+      awning.position.set(s.x, 3.65, swTop + 1.0);
       awning.rotation.x = 0.14;
-      const cornice = new THREE.Mesh(new THREE.BoxGeometry(s.w + 0.4, 0.42, 0.7), sideWallMat);
-      cornice.position.set(s.x, s.h - 0.15, swTop + 0.15);
+      const cornice = new THREE.Mesh(new THREE.BoxGeometry(s.w + 0.3, 0.32, 0.5), sideWallMat);
+      cornice.position.set(s.x, s.h - 0.12, swTop + 0.1);
       this.scene.add(awning, cornice);
 
       for (const sx of [-s.w * 0.44, s.w * 0.44]) {
-        const col = new THREE.Mesh(new THREE.BoxGeometry(0.32, 4.3, 0.32), strutMat);
-        col.position.set(s.x + sx, 2.15, swTop + 2.95);
+        const col = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.6, 0.22), strutMat);
+        col.position.set(s.x + sx, 1.8, swTop + 1.95);
         this.scene.add(col);
       }
 
@@ -1047,7 +1055,7 @@ export class FirstPersonSonarWorld {
         emissiveIntensity: 0.85,
         roughness: 0.3,
       });
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.36, 4.2, 1.55), [
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.26, 3.1, 1.1), [
         bladeFaceMat,
         bladeFaceMat,
         strutMat,
@@ -1055,11 +1063,11 @@ export class FirstPersonSonarWorld {
         strutMat,
         strutMat,
       ]);
-      blade.position.set(s.x + s.w * 0.32, 6.7, swTop + 1.25);
-      const bracketTop = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 1.3), strutMat);
-      bracketTop.position.set(s.x + s.w * 0.32, 8.2, swTop + 0.55);
-      const bracketBot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 1.3), strutMat);
-      bracketBot.position.set(s.x + s.w * 0.32, 5.2, swTop + 0.55);
+      blade.position.set(s.x + s.w * 0.34, 5.2, swTop + 0.88);
+      const bracketTop = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.9), strutMat);
+      bracketTop.position.set(s.x + s.w * 0.34, 6.2, swTop + 0.4);
+      const bracketBot = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.9), strutMat);
+      bracketBot.position.set(s.x + s.w * 0.34, 4.2, swTop + 0.4);
       this.scene.add(blade, bracketTop, bracketBot);
 
       // Warm wet-pavement storefront reflection pool spilling out from the glowing glass windows
@@ -1074,16 +1082,13 @@ export class FirstPersonSonarWorld {
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
-      const spill = new THREE.Mesh(new THREE.PlaneGeometry(s.w * 0.88, 12.5), spillMat);
+      const spill = new THREE.Mesh(new THREE.PlaneGeometry(s.w * 0.88, 6.8), spillMat);
       spill.rotation.x = -Math.PI / 2;
-      spill.position.set(s.x, 0.016, swTop + 5.8);
+      spill.position.set(s.x, 0.016, swTop + 3.2);
       this.scene.add(spill);
     }
 
-    // 3B. Complete 360° Chinese Evening City Skyline (so no side ever looks like empty void!):
-    // - Tall lit residential apartment towers rising behind the north shopfronts
-    // - Full row of lit commercial/residential buildings across the 4-lane avenue (south side)
-    // - Far East & West horizon high-rises receding softly into misty twilight fog
+    // 3B. Complete 360° Chinese Evening City Skyline (human-scale residential towers around the compact avenue!)
     const towerTexA = createApartmentTowerTexture(1);
     const towerTexB = createApartmentTowerTexture(2);
     const towerMatA = new THREE.MeshStandardMaterial({
@@ -1102,63 +1107,61 @@ export class FirstPersonSonarWorld {
     });
     const roofBeaconMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
 
-    // North residential high-rises behind the 1-story street shops
+    // North residential high-rises behind the street shops
     const northTowers = [
-      { x: 24, w: 30, h: 34, z: swTop - 22 },
-      { x: 64, w: 34, h: 42, z: swTop - 25 },
-      { x: 108, w: 30, h: 36, z: swTop - 23 },
-      { x: 150, w: 34, h: 46, z: swTop - 26 },
-      { x: 218, w: 32, h: 38, z: swTop - 24 },
-      { x: 262, w: 36, h: 48, z: swTop - 26 },
-      { x: 308, w: 34, h: 40, z: swTop - 23 },
+      { x: sM(24), w: 12, h: 24, z: swTop - 13 },
+      { x: sM(64), w: 14, h: 30, z: swTop - 15 },
+      { x: sM(108), w: 12, h: 26, z: swTop - 14 },
+      { x: sM(150), w: 14, h: 32, z: swTop - 15 },
+      { x: sM(218), w: 13, h: 28, z: swTop - 14 },
+      { x: sM(262), w: 14, h: 34, z: swTop - 15 },
+      { x: sM(308), w: 13, h: 28, z: swTop - 14 },
     ];
     northTowers.forEach((nt, idx) => {
       const m = idx % 2 === 0 ? towerMatA : towerMatB;
-      const tower = new THREE.Mesh(new THREE.BoxGeometry(nt.w, nt.h, 16), [
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(nt.w, nt.h, 11), [
         m, m, sideWallMat, sideWallMat, m, m,
       ]);
       tower.position.set(nt.x, nt.h / 2, nt.z);
       this.scene.add(tower);
-      // Subtle rooftop red aviation warning beacon
-      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), roofBeaconMat);
-      beacon.position.set(nt.x, nt.h + 0.4, nt.z);
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), roofBeaconMat);
+      beacon.position.set(nt.x, nt.h + 0.35, nt.z);
       this.scene.add(beacon);
     });
 
-    // Opposite south sidewalk + full row of evening buildings across the 4-lane road!
-    const southSwZ = swBot + 24;
-    const southSw = new THREE.Mesh(new THREE.PlaneGeometry(worldW + 60, 12), this.sidewalkMat);
+    // Opposite south sidewalk + full row of evening buildings across the 14m 4-lane avenue!
+    const southSwZ = swBot + 14;
+    const southSw = new THREE.Mesh(new THREE.PlaneGeometry(worldW + 30, 8), this.sidewalkMat);
     southSw.rotation.x = -Math.PI / 2;
-    southSw.position.set(worldW / 2, 0, southSwZ + 6);
+    southSw.position.set(worldW / 2, 0, southSwZ + 4);
     this.scene.add(southSw);
 
-    for (let sx = -10; sx <= worldW + 20; sx += 34) {
-      // Leave clean cross-street corridor open at the intersection
-      if (sx > cwX - 10 && sx < cwX + cwW + 10) continue;
-      const idx = Math.abs(Math.round(sx / 34));
-      const sh = 20 + (idx % 4) * 7;
-      const sw = 28 + (idx % 2) * 3;
+    for (let sx = -4; sx <= worldW + 10; sx += 14) {
+      if (sx > cwX - 5 && sx < cwX + cwW + 5) continue;
+      const idx = Math.abs(Math.round(sx / 14));
+      const sh = 16 + (idx % 4) * 5;
+      const sw = 11.5 + (idx % 2) * 1.5;
       const m = idx % 2 === 0 ? towerMatB : towerMatA;
-      const sb = new THREE.Mesh(new THREE.BoxGeometry(sw, sh, 16), [
+      const sb = new THREE.Mesh(new THREE.BoxGeometry(sw, sh, 10), [
         m, m, sideWallMat, sideWallMat, m, m,
       ]);
-      sb.position.set(sx, sh / 2, southSwZ + 14);
+      sb.position.set(sx, sh / 2, southSwZ + 9);
       this.scene.add(sb);
     }
 
     // Far East & West horizon city skyline towers fading naturally into dusk fog
     const horizonTowers = [
-      { x: worldW + 22, z: swTop - 6, w: 24, h: 42 },
-      { x: worldW + 26, z: (swTop + swBot) / 2, w: 22, h: 36 },
-      { x: worldW + 24, z: swBot + 20, w: 26, h: 48 },
-      { x: worldW + 52, z: swTop + 14, w: 28, h: 54 },
-      { x: -24, z: swTop - 4, w: 24, h: 38 },
-      { x: -26, z: (swTop + swBot) / 2, w: 22, h: 34 },
-      { x: -24, z: swBot + 18, w: 26, h: 44 },
+      { x: worldW + 12, z: swTop - 3, w: 12, h: 28 },
+      { x: worldW + 14, z: (swTop + swBot) / 2, w: 11, h: 24 },
+      { x: worldW + 13, z: swBot + 12, w: 13, h: 32 },
+      { x: worldW + 26, z: swTop + 8, w: 14, h: 36 },
+      { x: -12, z: swTop - 2, w: 12, h: 26 },
+      { x: -14, z: (swTop + swBot) / 2, w: 11, h: 24 },
+      { x: -12, z: swBot + 10, w: 13, h: 30 },
     ];
     horizonTowers.forEach((ht, idx) => {
       const m = idx % 2 === 0 ? towerMatA : towerMatB;
-      const tb = new THREE.Mesh(new THREE.BoxGeometry(ht.w, ht.h, 20), [
+      const tb = new THREE.Mesh(new THREE.BoxGeometry(ht.w, ht.h, 12), [
         m, m, sideWallMat, sideWallMat, m, m,
       ]);
       tb.position.set(ht.x, ht.h / 2, ht.z);
@@ -1168,10 +1171,10 @@ export class FirstPersonSonarWorld {
     // 4. Warm Evening Streetlamps with Soft Additive Halo Sprites, Volumetric Rain Cones & Wet Ground Pools!
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.36, metalness: 0.78 });
     const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfff0c8 });
-    const coneGeo = new THREE.ConeGeometry(3.4, 5.8, 16, 1, true);
-    const pedConeGeo = new THREE.ConeGeometry(2.6, 4.7, 14, 1, true);
-    const poolGeo = new THREE.PlaneGeometry(13.5, 13.5);
-    const pedPoolGeo = new THREE.PlaneGeometry(11.5, 11.5);
+    const coneGeo = new THREE.ConeGeometry(2.6, 5.1, 16, 1, true);
+    const pedConeGeo = new THREE.ConeGeometry(2.0, 4.1, 14, 1, true);
+    const poolGeo = new THREE.PlaneGeometry(9.5, 9.5);
+    const pedPoolGeo = new THREE.PlaneGeometry(8.0, 8.0);
 
     const addStreetLamp = (
       lx: number,
@@ -1179,132 +1182,127 @@ export class FirstPersonSonarWorld {
       armDz: number,
       height: number,
       withPointLight: boolean,
-      lightIntensity = 42,
-      lightDist = 36,
+      lightIntensity = 36,
+      lightDist = 26,
     ) => {
       const post = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.08, 0.125, height, 8),
+        new THREE.CylinderGeometry(0.07, 0.11, height, 8),
         poleMat,
       );
       post.position.set(lx, height / 2, lz);
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.45, 8), poleMat);
-      base.position.set(lx, 0.225, lz);
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.19, 0.4, 8), poleMat);
+      base.position.set(lx, 0.2, lz);
       const armLen = Math.abs(armDz);
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.1, armLen), poleMat);
-      arm.position.set(lx, height - 0.16, lz + armDz * 0.5);
-      const hood = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.68), poleMat);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, armLen), poleMat);
+      arm.position.set(lx, height - 0.14, lz + armDz * 0.5);
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.1, 0.56), poleMat);
       const headZ = lz + armDz;
-      hood.position.set(lx, height - 0.18, headZ);
+      hood.position.set(lx, height - 0.16, headZ);
 
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), bulbMat);
-      bulb.position.set(lx, height - 0.28, headZ);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), bulbMat);
+      bulb.position.set(lx, height - 0.25, headZ);
 
-      // Silky soft radial glow sprite (ZERO flat hard-edged yellow circles!)
       const glow = new THREE.Sprite(this.lampGlowMat);
-      glow.position.set(lx, height - 0.28, headZ);
-      glow.scale.set(2.8, 2.8, 1);
+      glow.position.set(lx, height - 0.25, headZ);
+      glow.scale.set(2.3, 2.3, 1);
 
-      // Subtle atmospheric rain-mist volumetric light cone descending from the fixture
-      const cone = new THREE.Mesh(height > 5.5 ? coneGeo : pedConeGeo, this.lampConeMat);
-      const coneH = height > 5.5 ? 5.8 : 4.7;
-      cone.position.set(lx, height - 0.3 - coneH / 2, headZ);
+      const cone = new THREE.Mesh(height > 5.0 ? coneGeo : pedConeGeo, this.lampConeMat);
+      const coneH = height > 5.0 ? 5.1 : 4.1;
+      cone.position.set(lx, height - 0.28 - coneH / 2, headZ);
 
-      // Warm golden wet-pavement specular pool directly beneath the lamp
-      const pool = new THREE.Mesh(height > 5.5 ? poolGeo : pedPoolGeo, this.groundPoolMat);
+      const pool = new THREE.Mesh(height > 5.0 ? poolGeo : pedPoolGeo, this.groundPoolMat);
       pool.rotation.x = -Math.PI / 2;
       pool.position.set(lx, 0.018, headZ);
 
       this.scene.add(post, base, arm, hood, bulb, glow, cone, pool);
 
       if (withPointLight) {
-        const ptLight = new THREE.PointLight(0xffcb78, lightIntensity, lightDist, 1.38);
-        ptLight.position.set(lx, height - 0.55, headZ);
+        const ptLight = new THREE.PointLight(0xffcb78, lightIntensity, lightDist, 1.4);
+        ptLight.position.set(lx, height - 0.5, headZ);
         this.scene.add(ptLight);
       }
     };
 
-    // Outer avenue curb lamps (soft glow sprites + rain cones + ground pools; keep PointLights focused on inner walking corridor for 60fps!)
-    const lampPositionsX = [26, 72, 120, 165, 214, 260, 304];
+    // Outer avenue curb lamps
+    const lampPositionsX = [10, 26, 44, 60, 78, 94, 110];
     for (const lx of lampPositionsX) {
-      addStreetLamp(lx, swBot - 0.5, -1.65, 6.4, false);
+      addStreetLamp(lx, swBot - 0.45, -1.25, 5.4, false);
 
-      const oppPost = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 6.4, 8), poleMat);
-      oppPost.position.set(lx + 12, 3.2, swBot + 23.8);
-      const oppBulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), bulbMat);
-      oppBulb.position.set(lx + 12, 6.1, swBot + 22.4);
+      const oppPost = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 5.4, 8), poleMat);
+      oppPost.position.set(lx + 5, 2.7, swBot + 14.2);
+      const oppBulb = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 8), bulbMat);
+      oppBulb.position.set(lx + 5, 5.15, swBot + 13.1);
       const oppGlow = new THREE.Sprite(this.lampGlowMat);
-      oppGlow.position.set(lx + 12, 6.1, swBot + 22.4);
-      oppGlow.scale.set(3.2, 3.2, 1);
+      oppGlow.position.set(lx + 5, 5.15, swBot + 13.1);
+      oppGlow.scale.set(2.5, 2.5, 1);
       this.scene.add(oppPost, oppBulb, oppGlow);
     }
 
-    // Inner pedestrian promenade lamps lining BOTH sides of the walking corridor (safely clear of all obstacles & detours!)
-    // Uses 5 strategic high-reach PointLights + additive wet pools & rain cones for lush chiaroscuro at silky 60fps!
+    // Inner pedestrian promenade lamps safely clear of bike bay, pole detour, crosswalk, fence & pharmacy door!
     const northPromenadeLamps: Array<[number, number, boolean]> = [
-      [28, 42.0, true],
-      [71.5, 43.2, true], // hero golden pool illuminating the #1 tangled shared bikes & opening cinema shot!
-      [110, 42.0, false],
-      [152, 42.0, true],
-      [226, 42.0, true],
-      [294, 42.0, false],
+      [10, 14.8, true],
+      [25.2, 15.6, true], // hero golden pool illuminating #1 tangled bikes & opening shot!
+      [41, 14.8, false],
+      [55, 14.8, true],
+      [81, 14.8, true],
+      [105, 14.8, false],
     ];
     for (const [lx, lz, hasLight] of northPromenadeLamps) {
-      addStreetLamp(lx, lz, 1.35, 5.1, hasLight, lx === 71.5 ? 64 : 52, lx === 71.5 ? 52 : 46);
+      addStreetLamp(lx, lz, 1.05, 4.5, hasLight, lx === 25.2 ? 44 : 36, 26);
     }
 
     const southPromenadeLamps: Array<[number, number, boolean]> = [
-      [42, 74.8, false],
-      [88, 74.8, true],
-      [118, 74.8, false],
-      [168, 74.8, false],
-      [224, 74.8, false],
-      [266, 74.8, true],
-      [302, 74.8, false],
+      [16, 28.6, false],
+      [33, 28.6, true],
+      [45, 28.6, false],
+      [60, 28.6, false],
+      [80, 28.6, false],
+      [96, 28.6, true],
+      [109, 28.6, false],
     ];
     for (const [lx, lz, hasLight] of southPromenadeLamps) {
-      addStreetLamp(lx, lz, -1.35, 5.1, hasLight, 50, 46);
+      addStreetLamp(lx, lz, -1.05, 4.5, hasLight, 36, 26);
     }
 
-    // 5. Multi-Tiered Urban Street Trees with Stone Tree-Pit Curbs + Promenade Planters + Bollards + Bus Stop
+    // 5. Multi-Tiered Urban Street Trees with Stone Tree-Pit Curbs + Bollards + Bus Stop
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3b2c22, roughness: 0.94 });
     const leafDarkMat = new THREE.MeshStandardMaterial({ color: 0x163326, roughness: 0.86 });
     const leafMidMat = new THREE.MeshStandardMaterial({ color: 0x204735, roughness: 0.82 });
     const treeCurbMat = new THREE.MeshStandardMaterial({ color: 0x525e6e, roughness: 0.84 });
     const treeSoilMat = new THREE.MeshStandardMaterial({ color: 0x28211b, roughness: 0.98 });
 
-    const addLayeredTree = (tx: number, tz: number, scale = 1.0) => {
-      const pit = new THREE.Mesh(new THREE.BoxGeometry(2.1 * scale, 0.16, 2.1 * scale), treeCurbMat);
-      pit.position.set(tx, 0.08, tz);
-      const soil = new THREE.Mesh(new THREE.BoxGeometry(1.7 * scale, 0.18, 1.7 * scale), treeSoilMat);
-      soil.position.set(tx, 0.08, tz);
+    const addLayeredTree = (tx: number, tz: number, scale = 0.85) => {
+      const pit = new THREE.Mesh(new THREE.BoxGeometry(1.7 * scale, 0.14, 1.7 * scale), treeCurbMat);
+      pit.position.set(tx, 0.07, tz);
+      const soil = new THREE.Mesh(new THREE.BoxGeometry(1.35 * scale, 0.16, 1.35 * scale), treeSoilMat);
+      soil.position.set(tx, 0.07, tz);
       const trunk = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.14 * scale, 0.22 * scale, 3.0 * scale, 8),
+        new THREE.CylinderGeometry(0.12 * scale, 0.19 * scale, 2.7 * scale, 8),
         trunkMat,
       );
-      trunk.position.set(tx, 1.5 * scale, tz);
-      const c1 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.55 * scale, 1), leafDarkMat);
-      c1.position.set(tx, 3.85 * scale, tz);
+      trunk.position.set(tx, 1.35 * scale, tz);
+      const c1 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.35 * scale, 1), leafDarkMat);
+      c1.position.set(tx, 3.45 * scale, tz);
       c1.scale.set(1.15, 0.85, 1.1);
-      const c2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.22 * scale, 1), leafMidMat);
-      c2.position.set(tx + 0.72 * scale, 3.35 * scale, tz - 0.45 * scale);
-      const c3 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.15 * scale, 1), leafDarkMat);
-      c3.position.set(tx - 0.65 * scale, 3.45 * scale, tz + 0.52 * scale);
+      const c2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.05 * scale, 1), leafMidMat);
+      c2.position.set(tx + 0.6 * scale, 3.0 * scale, tz - 0.38 * scale);
+      const c3 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.98 * scale, 1), leafDarkMat);
+      c3.position.set(tx - 0.55 * scale, 3.1 * scale, tz + 0.44 * scale);
       this.scene.add(pit, soil, trunk, c1, c2, c3);
     };
 
-    for (const tx of [38, 66, 96, 128, 158, 224, 256, 288]) {
-      addLayeredTree(tx, swBot - 1.3, 1.05);
+    for (const tx of [14, 24, 35, 47, 57, 81, 92, 104]) {
+      addLayeredTree(tx, swBot - 1.1, 0.9);
     }
-    // Inner boulevard framing trees safely outside obstacle & detour lanes (adds immediate 3D parallax!)
     for (const [tx, tz] of [
-      [48, 37.5],
-      [126, 37.5],
-      [240, 37.5],
-      [56, 78.5],
-      [104, 78.5],
-      [244, 78.5],
+      [18, 13.0],
+      [46, 13.0],
+      [86, 13.0],
+      [21, 30.2],
+      [38, 30.2],
+      [88, 30.2],
     ]) {
-      addLayeredTree(tx, tz, 0.92);
+      addLayeredTree(tx, tz, 0.78);
     }
 
     // Steel roadside bollards & dark-green trash bins along the sidewalk edge
@@ -1315,83 +1313,83 @@ export class FirstPersonSonarWorld {
       emissiveIntensity: 0.25,
     });
     const binMat = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.65 });
-    for (let bx = 18; bx < worldW - 14; bx += 11) {
-      if (bx > cwX - 4 && bx < cwX + cwW + 4) continue;
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.82, 8), bollardMat);
-      post.position.set(bx, 0.41, swBot - 0.35);
-      const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.14, 8), bollardReflectMat);
-      ring.position.set(bx, 0.68, swBot - 0.35);
+    for (let bx = 6; bx < worldW - 5; bx += 4.5) {
+      if (bx > cwX - 2 && bx < cwX + cwW + 2) continue;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.78, 8), bollardMat);
+      post.position.set(bx, 0.39, swBot - 0.3);
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.12, 8), bollardReflectMat);
+      ring.position.set(bx, 0.64, swBot - 0.3);
       this.scene.add(post, ring);
     }
-    for (const binX of [48, 114, 232, 294]) {
-      const bin = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.05, 0.55), binMat);
-      bin.position.set(binX, 0.525, swBot - 1.35);
+    for (const binX of [18, 42, 84, 106]) {
+      const bin = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.95, 0.48), binMat);
+      bin.position.set(binX, 0.475, swBot - 1.15);
       this.scene.add(bin);
     }
 
-    // Glowing Evening Bus-Stop Shelter near x = 122m
-    const busStopX = 122;
+    // Glowing Evening Bus-Stop Shelter
+    const busStopX = sM(122);
     const shelterFrameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.4 });
     const shelterAdMat = new THREE.MeshBasicMaterial({ color: 0xdbeafe });
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.16, 2.2), shelterFrameMat);
-    roof.position.set(busStopX, 2.85, swBot - 2.1);
-    const adPanel = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.0, 0.18), shelterAdMat);
-    adPanel.position.set(busStopX, 1.5, swBot - 2.9);
-    const adLight = new THREE.PointLight(0x93c5fd, 14, 16, 1.5);
-    adLight.position.set(busStopX, 2.1, swBot - 2.0);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.14, 1.8), shelterFrameMat);
+    roof.position.set(busStopX, 2.7, swBot - 1.6);
+    const adPanel = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.8, 0.14), shelterAdMat);
+    adPanel.position.set(busStopX, 1.4, swBot - 2.3);
+    const adLight = new THREE.PointLight(0x93c5fd, 12, 12, 1.5);
+    adLight.position.set(busStopX, 2.0, swBot - 1.5);
     this.scene.add(roof, adPanel, adLight);
 
     // Decorative parked bicycles neatly perpendicular along north shopfront walls (zero pair overlap!)
     const wallBikeColors = [0xfacc15, 0x38bdf8, 0x22c55e, 0xe2e8f0];
-    for (let i = 0; i < 12; i += 1) {
-      const bx = 28 + i * 25;
-      if (bx > cwX - 6 && bx < cwX + cwW + 6) continue;
+    for (let i = 0; i < 10; i += 1) {
+      const bx = 10 + i * 10.5;
+      if (bx > cwX - 3.5 && bx < cwX + cwW + 3.5) continue;
       for (let j = 0; j < 2; j += 1) {
         const b = buildRealisticBike(wallBikeColors[(i + j) % wallBikeColors.length]);
-        b.position.set(bx + j * 1.75, 0, swTop + 2.35 + (j % 2) * 0.18);
+        b.position.set(bx + j * 1.45, 0, swTop + 1.9 + (j % 2) * 0.14);
         b.rotation.y = Math.PI / 2 + (j === 0 ? 0.14 : -0.16);
-        b.scale.setScalar(1.08);
+        b.scale.setScalar(0.94);
         this.scene.add(b);
       }
     }
 
     // Curbside parked cars along the far road lane
     const parkedPaints = [0x334155, 0x475569, 0x1e3a5f, 0x3f3f46, 0x1f2937];
-    [42, 86, 148, 238, 286].forEach((px, idx) => {
+    [16, 34, 54, 86, 104].forEach((px, idx) => {
       const parked = buildRealisticCar('horizontal', parkedPaints[idx % parkedPaints.length]);
-      parked.position.set(px, -0.14, swBot + 17.5);
+      parked.position.set(px, -0.14, swBot + 11.0);
       this.scene.add(parked);
     });
 
-    // 4 Continuously Streaming Ambient Traffic Sedans on the Main 4-Lane Avenue!
+    // 4 Continuously Streaming Ambient Traffic Sedans on the Main 4-Lane Avenue (~38 km/h!)
     const trafficSpecs = [
-      { x: 40, z: swBot + 5.2, speed: -14.5, paint: 0x94a3b8 },
-      { x: 185, z: swBot + 5.2, speed: -16.0, paint: 0x475569 },
-      { x: 95, z: swBot + 11.2, speed: 15.2, paint: 0x334155 },
-      { x: 255, z: swBot + 11.2, speed: 13.8, paint: 0x64748b },
+      { x: 16, z: swBot + 3.2, speed: -10.5, paint: 0x94a3b8 },
+      { x: 68, z: swBot + 3.2, speed: -11.6, paint: 0x475569 },
+      { x: 36, z: swBot + 7.2, speed: 10.8, paint: 0x334155 },
+      { x: 92, z: swBot + 7.2, speed: 9.8, paint: 0x64748b },
     ];
     for (const ts of trafficSpecs) {
       const car = buildRealisticCar('horizontal', ts.paint);
       if (ts.speed > 0) car.rotation.y = 0; // Eastbound lane
       car.position.set(ts.x, -0.14, ts.z);
       this.scene.add(car);
-      this.ambientCars.push({ mesh: car, speedMps: ts.speed, minX: -12, maxX: worldW + 12 });
+      this.ambientCars.push({ mesh: car, speedMps: ts.speed, minX: -8, maxX: worldW + 8 });
     }
 
-    // 10 Living Evening Pedestrians Holding Umbrellas Striding Indifferently Along Both Sidewalk Lanes!
+    // 10 Living Evening Pedestrians Holding Umbrellas Striding Along Both Sidewalk Lanes!
     const umbColors = [0x1e293b, 0x334155, 0x1e3a5f, 0x4c1d3d, 0x475569, 0x0f172a];
     const coatColors = [0x18181b, 0x1e293b, 0x27272a, 0x292524, 0x172554];
     const pedSpecs = [
-      { x: 28, z: swTop + 6.2, speed: 1.55, phone: true },
-      { x: 74, z: swTop + 8.5, speed: -1.65, phone: false },
-      { x: 118, z: swBot - 6.8, speed: 1.45, phone: true },
-      { x: 156, z: swTop + 7.2, speed: -1.5, phone: false },
-      { x: 196, z: swBot - 7.5, speed: -1.7, phone: true },
-      { x: 230, z: swTop + 6.8, speed: 1.6, phone: false },
-      { x: 266, z: swBot - 6.2, speed: -1.48, phone: true },
-      { x: 298, z: swTop + 7.8, speed: -1.58, phone: false },
-      { x: 52, z: swBot - 8.2, speed: 1.42, phone: false },
-      { x: 138, z: swTop + 5.8, speed: 1.52, phone: true },
+      { x: sM(28), z: swTop + 3.8, speed: 1.32, phone: true },
+      { x: sM(74), z: swTop + 4.8, speed: -1.38, phone: false },
+      { x: sM(118), z: swBot - 3.6, speed: 1.25, phone: true },
+      { x: sM(156), z: swTop + 4.2, speed: -1.28, phone: false },
+      { x: sM(196), z: swBot - 3.9, speed: -1.42, phone: true },
+      { x: sM(230), z: swTop + 4.0, speed: 1.35, phone: false },
+      { x: sM(266), z: swBot - 3.5, speed: -1.26, phone: true },
+      { x: sM(298), z: swTop + 4.5, speed: -1.34, phone: false },
+      { x: sM(52), z: swBot - 4.1, speed: 1.22, phone: false },
+      { x: sM(138), z: swTop + 3.6, speed: 1.3, phone: true },
     ];
     pedSpecs.forEach((ps, idx) => {
       const ped = buildUmbrellaPedestrian(
@@ -1405,34 +1403,34 @@ export class FirstPersonSonarWorld {
       this.pedestrians.push({
         mesh: ped,
         speedMps: ps.speed,
-        minX: 14,
-        maxX: worldW - 14,
+        minX: 6,
+        maxX: worldW - 6,
         baseZ: ps.z,
         phase: idx * 1.1,
       });
     });
 
     // 6. Crosswalk Traffic Signal Gantry
-    const gantryX = cwX + cwW + 1.1;
-    const gantryZ = swTop + 3.0;
-    const gPole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 5.4, 8), poleMat);
-    gPole.position.set(gantryX, 2.7, gantryZ);
-    const gArm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 5.0), poleMat);
-    gArm.position.set(gantryX, 5.1, gantryZ + 2.4);
+    const gantryX = cwX + cwW + 0.8;
+    const gantryZ = swTop + 2.0;
+    const gPole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 4.9, 8), poleMat);
+    gPole.position.set(gantryX, 2.45, gantryZ);
+    const gArm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 3.6), poleMat);
+    gArm.position.set(gantryX, 4.65, gantryZ + 1.7);
     const boxMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.5 });
-    const lampBox = new THREE.Mesh(new THREE.BoxGeometry(0.46, 1.18, 0.46), boxMat);
-    lampBox.position.set(gantryX, 4.35, gantryZ + 3.6);
+    const lampBox = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.08, 0.42), boxMat);
+    lampBox.position.set(gantryX, 4.0, gantryZ + 2.6);
 
-    const redBulb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 12), this.trafficRedLamp);
-    redBulb.position.set(gantryX - 0.24, 4.64, gantryZ + 3.6);
-    const greenBulb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 12), this.trafficGreenLamp);
-    greenBulb.position.set(gantryX - 0.24, 4.06, gantryZ + 3.6);
+    const redBulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 12), this.trafficRedLamp);
+    redBulb.position.set(gantryX - 0.22, 4.26, gantryZ + 2.6);
+    const greenBulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 12), this.trafficGreenLamp);
+    greenBulb.position.set(gantryX - 0.22, 3.74, gantryZ + 2.6);
 
-    this.audibleBeaconRing.position.set(gantryX - 0.34, 3.85, gantryZ + 3.6);
+    this.audibleBeaconRing.position.set(gantryX - 0.3, 3.55, gantryZ + 2.6);
     this.audibleBeaconRing.rotation.y = Math.PI / 2;
     this.scene.add(gPole, gArm, lampBox, redBulb, greenBulb, this.audibleBeaconRing);
 
-    // 7. 24h Community Pharmacy Destination Arch & Bright Glowing Emerald Cross Beacon (facing South at north door!)
+    // 7. 24h Community Pharmacy Destination Arch & Bright Glowing Emerald Cross Beacon
     const gx = toM(WORLD_CONFIG.GOAL_POS.x);
     const gz = toM(WORLD_CONFIG.GOAL_POS.y - 18);
     const neonGreenMat = new THREE.MeshBasicMaterial({ color: 0x38c98a });
@@ -1442,20 +1440,20 @@ export class FirstPersonSonarWorld {
       emissiveIntensity: 0.45,
       roughness: 0.3,
     });
-    const pLeft = new THREE.Mesh(new THREE.BoxGeometry(0.35, 3.6, 0.35), archMat);
-    pLeft.position.set(gx - 2.6, 1.8, gz);
-    const pRight = new THREE.Mesh(new THREE.BoxGeometry(0.35, 3.6, 0.35), archMat);
-    pRight.position.set(gx + 2.6, 1.8, gz);
-    const pTop = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.42, 0.38), archMat);
-    pTop.position.set(gx, 3.6, gz);
+    const pLeft = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.2, 0.28), archMat);
+    pLeft.position.set(gx - 1.9, 1.6, gz);
+    const pRight = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.2, 0.28), archMat);
+    pRight.position.set(gx + 1.9, 1.6, gz);
+    const pTop = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.34, 0.3), archMat);
+    pTop.position.set(gx, 3.2, gz);
 
-    const crossH = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.46, 0.24), neonGreenMat);
-    crossH.position.set(gx, 4.8, gz + 0.2);
-    const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.46, 1.75, 0.24), neonGreenMat);
-    crossV.position.set(gx, 4.8, gz + 0.2);
+    const crossH = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.36, 0.2), neonGreenMat);
+    crossH.position.set(gx, 4.2, gz + 0.16);
+    const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.36, 1.35, 0.2), neonGreenMat);
+    crossV.position.set(gx, 4.2, gz + 0.16);
 
-    const goalLight = new THREE.PointLight(0x38c98a, 36, 38, 1.4);
-    goalLight.position.set(gx, 4.2, gz + 2.4);
+    const goalLight = new THREE.PointLight(0x38c98a, 28, 26, 1.4);
+    goalLight.position.set(gx, 3.6, gz + 1.8);
     this.scene.add(pLeft, pRight, pTop, crossH, crossV, goalLight);
   }
 
@@ -1496,15 +1494,15 @@ export class FirstPersonSonarWorld {
       const cz = toM(seg.rect.y) + fullD / 2;
       const visW =
         seg.kind === 'dot'
-          ? Math.min(fullW, 2.45)
+          ? Math.min(fullW, 1.48)
           : seg.orientation === 'vertical'
-            ? Math.min(fullW, 1.85)
+            ? Math.min(fullW, 1.08)
             : fullW;
       const visD =
         seg.kind === 'dot'
-          ? Math.min(fullD, 2.45)
+          ? Math.min(fullD, 1.48)
           : seg.orientation === 'horizontal'
-            ? Math.min(fullD, 1.85)
+            ? Math.min(fullD, 1.08)
             : fullD;
       const src =
         seg.kind === 'dot'
@@ -1517,7 +1515,7 @@ export class FirstPersonSonarWorld {
       mapClone.needsUpdate = true;
       mapClone.wrapS = THREE.RepeatWrapping;
       mapClone.wrapT = THREE.RepeatWrapping;
-      mapClone.repeat.set(Math.max(1, Math.round(visW / 0.62)), Math.max(1, Math.round(visD / 0.62)));
+      mapClone.repeat.set(Math.max(1, Math.round(visW / 0.45)), Math.max(1, Math.round(visD / 0.45)));
 
       const bumpClone = src.bumpMap.clone();
       bumpClone.needsUpdate = true;
@@ -1597,13 +1595,13 @@ export class FirstPersonSonarWorld {
       signBoard.rotation.y = -0.35;
       grp.add(signPost, signBoard);
 
-      const neatColors = [0xfacc15, 0x38bdf8, 0x22c55e, 0xfacc15, 0x38bdf8, 0x22c55e];
-      for (let i = 0; i < 6; i += 1) {
-        const bx = bayX - bayW * 0.38 + (i / 5) * bayW * 0.76;
+      const neatColors = [0xfacc15, 0x38bdf8, 0x22c55e, 0xfacc15];
+      for (let i = 0; i < neatColors.length; i += 1) {
+        const bx = bayX - bayW * 0.36 + (i / (neatColors.length - 1)) * bayW * 0.72;
         const bike = buildRealisticBike(neatColors[i]);
         bike.position.set(bx, 0, bayZ);
         bike.rotation.y = Math.PI / 2;
-        bike.scale.setScalar(1.12);
+        bike.scale.setScalar(0.92);
         grp.add(bike);
       }
       this.remodelPopGroups.set('bike-cluster-1', grp);
@@ -1617,17 +1615,17 @@ export class FirstPersonSonarWorld {
       const pz = toM(274);
       const timberBorderMat = new THREE.MeshStandardMaterial({ color: 0xa16207, roughness: 0.75 });
       const shrubMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.85 });
-      const planterFrame = new THREE.Mesh(new THREE.BoxGeometry(toM(28), 0.38, toM(38)), timberBorderMat);
-      planterFrame.position.set(px, 0.19, pz);
+      const planterFrame = new THREE.Mesh(new THREE.BoxGeometry(toM(28), 0.34, toM(38)), timberBorderMat);
+      planterFrame.position.set(px, 0.17, pz);
       grp.add(planterFrame);
       for (const [ox, oz] of [
-        [-1.35, -2.15],
-        [1.35, -2.15],
-        [-1.35, 2.15],
-        [1.35, 2.15],
+        [-0.58, -0.88],
+        [0.58, -0.88],
+        [-0.58, 0.88],
+        [0.58, 0.88],
       ]) {
-        const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.82, 1), shrubMat);
-        bush.position.set(px + ox, 0.72, pz + oz);
+        const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 1), shrubMat);
+        bush.position.set(px + ox, 0.54, pz + oz);
         grp.add(bush);
       }
       this.remodelPopGroups.set('dead-end-pole', grp);
@@ -1684,10 +1682,10 @@ export class FirstPersonSonarWorld {
       grp.add(warmStripLight);
 
       for (const benchX of [1248, 1304]) {
-        const seat = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.16, 1.0), benchWoodMat);
-        seat.position.set(toM(benchX), 0.56, toM(182));
-        const back = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.55, 0.14), benchWoodMat);
-        back.position.set(toM(benchX), 0.92, toM(178));
+        const seat = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.14, 0.65), benchWoodMat);
+        seat.position.set(toM(benchX), 0.5, toM(182));
+        const back = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.46, 0.12), benchWoodMat);
+        back.position.set(toM(benchX), 0.82, toM(178));
         grp.add(seat, back);
       }
       this.remodelPopGroups.set('construction-fence', grp);
@@ -1714,9 +1712,8 @@ export class FirstPersonSonarWorld {
       const d = toM(obs.rect.h);
 
       if (obs.kind === 'bikes') {
-        // Two staggered, non-overlapping rows of shared bikes spanning the exact collision footprint
-        // (guaranteed >= 3.0m spacing between neighbors -> ZERO wheel-through-wheel or ground clipping,
-        // and front row lines up right against the tightened hitbox so there is ZERO invisible air wall!)
+        // Real human-scale non-overlapping shared bikes across the tightened ~2.9m x 8.2m collision footprint
+        // (guaranteed >= 1.95m separation between every neighbor -> ZERO wheel/handlebar/ground clipping!)
         const bikeSpecs: Array<{
           dx: number;
           dz: number;
@@ -1725,27 +1722,22 @@ export class FirstPersonSonarWorld {
           y: number;
           color: number;
         }> = [
-          // Front row (west edge, x ≈ cx - 2.35m, directly facing the approaching walker)
-          { dx: -2.45, dz: -9.2, yaw: 1.32, leanX: 0.08, y: 0, color: 0xfacc15 },
-          { dx: -2.15, dz: -5.1, yaw: 1.78, leanX: -0.07, y: 0, color: 0x38bdf8 },
-          { dx: -2.55, dz: -0.9, yaw: 1.44, leanX: 0.09, y: 0, color: 0x22c55e },
-          { dx: -2.25, dz: 3.3, yaw: 1.88, leanX: -0.08, y: 0, color: 0xfacc15 },
-          { dx: -2.40, dz: 7.5, yaw: 1.26, leanX: 0.07, y: 0, color: 0x38bdf8 },
-          // Back row (east edge, x ≈ cx + 2.25m, offset halfway along Z)
-          { dx: 2.15, dz: -7.2, yaw: 1.66, leanX: -0.08, y: 0, color: 0x22c55e },
-          { dx: 2.45, dz: -3.0, yaw: 1.24, leanX: 0.08, y: 0, color: 0xfacc15 },
-          { dx: 2.20, dz: 1.2, yaw: 1.84, leanX: -0.09, y: 0, color: 0x38bdf8 },
-          { dx: 2.45, dz: 5.4, yaw: 1.42, leanX: 0.07, y: 0, color: 0x22c55e },
-          { dx: 2.10, dz: 9.4, yaw: 1.72, leanX: -0.07, y: 0, color: 0xfacc15 },
-          // One knocked-over shared bike lying flat on its side cleanly in the middle gap right on the yellow line!
-          { dx: -0.15, dz: -0.1, yaw: 0.34, leanX: Math.PI / 2, y: 0.24, color: 0xfacc15 },
+          // Front row (west edge facing the approaching walker)
+          { dx: -0.95, dz: -3.25, yaw: 1.42, leanX: 0.08, y: 0, color: 0xfacc15 },
+          { dx: -1.05, dz: 0.25, yaw: 1.72, leanX: -0.07, y: 0, color: 0x38bdf8 },
+          { dx: -0.90, dz: 3.35, yaw: 1.38, leanX: 0.08, y: 0, color: 0x22c55e },
+          // Back row (east edge offset cleanly between front bikes)
+          { dx: 1.05, dz: -2.05, yaw: 1.66, leanX: -0.08, y: 0, color: 0x22c55e },
+          { dx: 1.00, dz: 1.95, yaw: 1.34, leanX: 0.07, y: 0, color: 0xfacc15 },
+          // One knocked-over shared bike lying flat on its side cleanly across the yellow blind path!
+          { dx: -0.05, dz: -1.45, yaw: 1.46, leanX: Math.PI / 2, y: 0.21, color: 0xfacc15 },
         ];
         for (const spec of bikeSpecs) {
           const bike = buildRealisticBike(spec.color);
           bike.position.set(cx + spec.dx, spec.y, cz + spec.dz);
           bike.rotation.y = spec.yaw;
           bike.rotation.x = spec.leanX;
-          bike.scale.setScalar(1.12);
+          bike.scale.setScalar(0.92);
           bike.userData.baseLeanX = spec.leanX;
           bike.userData.baseYaw = spec.yaw;
           bike.userData.isFallen = spec.leanX > 1.0;
@@ -1754,19 +1746,19 @@ export class FirstPersonSonarWorld {
         }
       } else if (obs.kind === 'pole') {
         // Real concrete street utility pole with square tree-pit curb & metal crossarms
-        const curb = new THREE.Mesh(new THREE.BoxGeometry(w, 0.24, d), concreteMat);
-        curb.position.set(cx, 0.12, cz);
-        const soil = new THREE.Mesh(new THREE.BoxGeometry(w * 0.82, 0.26, d * 0.82), soilMat);
-        soil.position.set(cx, 0.12, cz);
-        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.52, 8.8, 14), concreteMat);
-        shaft.position.set(cx, 4.4, cz);
+        const curb = new THREE.Mesh(new THREE.BoxGeometry(w, 0.2, d), concreteMat);
+        curb.position.set(cx, 0.1, cz);
+        const soil = new THREE.Mesh(new THREE.BoxGeometry(w * 0.82, 0.22, d * 0.82), soilMat);
+        soil.position.set(cx, 0.1, cz);
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 7.2, 14), concreteMat);
+        shaft.position.set(cx, 3.6, cz);
         const yellowWarnBand = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.51, 0.52, 0.65, 14),
+          new THREE.CylinderGeometry(0.275, 0.285, 0.55, 14),
           new THREE.MeshStandardMaterial({ color: 0xf4b83a, roughness: 0.5 }),
         );
-        yellowWarnBand.position.set(cx, 1.35, cz);
-        const crossArm = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 3.6), concreteMat);
-        crossArm.position.set(cx, 7.6, cz);
+        yellowWarnBand.position.set(cx, 1.32, cz);
+        const crossArm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 2.2), concreteMat);
+        crossArm.position.set(cx, 6.2, cz);
         this.dynamicGroup.add(curb, soil, shaft, yellowWarnBand, crossArm);
       } else if (obs.kind === 'fence') {
         // Real 4-sided hollow municipal construction enclosure + excavated pit + steel posts + reflective cones
@@ -2092,14 +2084,14 @@ export class FirstPersonSonarWorld {
       this.rebuildDynamicStreet(state.remodel);
     }
 
-    // 1. Update First-Person Camera + Walking Head-Bob + Trauma Shake
+    // 1. Update First-Person Camera + Calm Human Walking Head-Bob + Trauma Shake
     const px = toM(state.player.x);
     const pz = toM(state.player.y);
     const speed = Math.hypot(state.player.vx, state.player.vy);
-    if (speed > 10) {
-      this.headBobPhase += realDt * 6.2;
+    if (speed > 6) {
+      this.headBobPhase += realDt * 5.0;
     }
-    const bobY = speed > 10 ? Math.sin(this.headBobPhase) * 0.036 : 0;
+    const bobY = speed > 6 ? Math.sin(this.headBobPhase) * 0.032 : 0;
     const shakeLat = state.juice.shakeOffsetX * 0.016;
     const shakeVert = state.juice.shakeOffsetY * 0.016;
 
@@ -2140,10 +2132,10 @@ export class FirstPersonSonarWorld {
       this.canePivot.rotation.set(0, walkSweepYaw, -walkSweepYaw * 0.22);
     }
 
-    // Subtle tactile pavement ring expanding from cane tip on tap
+    // Subtle tactile pavement ring expanding from cane tip on tap (human-scale ~3.5m reach)
     if (this.canePulse > 0.02) {
-      const ringScale = 0.55 + (1 - this.canePulse) * (this.caneStruck > 0.5 ? 7.2 : 10.2);
-      const aheadDist = this.caneStruck > 0.5 ? 2.4 : 1.5;
+      const ringScale = 0.35 + (1 - this.canePulse) * (this.caneStruck > 0.5 ? 2.8 : 4.0);
+      const aheadDist = this.caneStruck > 0.5 ? 1.55 : 1.15;
       this.groundEchoRing.position.set(
         px + Math.cos(state.player.angle) * aheadDist,
         0.06,
@@ -2305,23 +2297,23 @@ export class FirstPersonSonarWorld {
     // Chapter 2 (卷贰): glides deeper along the corridor into the shadowy silent-crosswalk horizon.
     const cycle = (timeSec * 0.045) % 1;
     const drift = Math.sin(cycle * Math.PI);
-    const ch1X = 58.0 + drift * 11.5;
-    const ch1Z = 66.2 - drift * 2.2 + Math.sin(timeSec * 0.28) * 0.65;
-    const ch1Y = 1.72 + Math.sin(timeSec * 0.45) * 0.05;
-    const ch1LookX = 84.5 + drift * 6.0;
-    const ch1LookY = 2.35;
-    const ch1LookZ = 48.0 + Math.cos(timeSec * 0.22) * 0.8;
+    const ch1X = toM(274) + drift * 3.8;
+    const ch1Z = toM(330) - drift * 0.75 + Math.sin(timeSec * 0.28) * 0.28;
+    const ch1Y = 1.62 + Math.sin(timeSec * 0.45) * 0.04;
+    const ch1LookX = toM(392) + drift * 2.2;
+    const ch1LookY = 1.95;
+    const ch1LookZ = toM(216) + Math.cos(timeSec * 0.22) * 0.35;
 
-    const ch2X = 96.0 + drift * 14.0;
-    const ch2Z = 63.0 + Math.sin(timeSec * 0.24) * 0.9;
-    const ch2Y = 1.62 + Math.sin(timeSec * 0.4) * 0.04;
-    const ch2LookX = 148.0 + drift * 8.0;
-    const ch2LookY = 1.95;
-    const ch2LookZ = 56.5 + Math.cos(timeSec * 0.2) * 0.7;
+    const ch2X = toM(445) + drift * 4.8;
+    const ch2Z = toM(310) + Math.sin(timeSec * 0.24) * 0.35;
+    const ch2Y = 1.58 + Math.sin(timeSec * 0.4) * 0.035;
+    const ch2LookX = toM(710) + drift * 3.0;
+    const ch2LookY = 1.75;
+    const ch2LookZ = toM(265) + Math.cos(timeSec * 0.2) * 0.3;
 
     const b = this.chapterBlend;
-    const camX = THREE.MathUtils.lerp(ch1X, ch2X, b) + chapterPush;
-    const camY = THREE.MathUtils.lerp(ch1Y, ch2Y, b) + (chapterPush > 0 ? chapterPush * 0.14 : 0);
+    const camX = THREE.MathUtils.lerp(ch1X, ch2X, b) + chapterPush * 0.45;
+    const camY = THREE.MathUtils.lerp(ch1Y, ch2Y, b) + (chapterPush > 0 ? chapterPush * 0.08 : 0);
     const camZ = THREE.MathUtils.lerp(ch1Z, ch2Z, b);
     const lookX = THREE.MathUtils.lerp(ch1LookX, ch2LookX, b);
     const lookY = THREE.MathUtils.lerp(ch1LookY, ch2LookY, b);
@@ -2549,9 +2541,9 @@ export class FirstPersonSonarWorld {
 
     const camX = toM(wx);
     const camZ = toM(wy);
-    const bob = u < 0.97 ? Math.sin(elapsedSec * 3.6) * 0.032 : 0;
-    this.camera.position.set(camX, EYE_HEIGHT_M + 0.14 + bob, camZ);
-    this.camera.lookAt(camX + ldx, 1.52 + bob * 0.5, camZ + ldz);
+    const bob = u < 0.97 ? Math.sin(elapsedSec * 3.6) * 0.028 : 0;
+    this.camera.position.set(camX, EYE_HEIGHT_M + 0.1 + bob, camZ);
+    this.camera.lookAt(camX + ldx * 0.42, 1.52 + bob * 0.5, camZ + ldz * 0.42);
 
     // Keep distant main-road cars & evening pedestrians gently alive with spinning wheels & stride
     this.animateLivingStreet(elapsedSec, realDt, 0.72);
@@ -2685,8 +2677,8 @@ export class FirstPersonSonarWorld {
     // Portrait: the card sits at the bottom, so aim below their feet to lift them into the upper frame.
     const portrait = this.camera.aspect < 1;
     const wide = this.camera.aspect >= 1.25;
-    const ahead = portrait ? 7.6 : 6.0;
-    const side = portrait ? 5.8 : 4.6;
+    const ahead = portrait ? 5.6 : 4.5;
+    const side = portrait ? 4.4 : 3.5;
     const camTarget = new THREE.Vector3(npcX + ahead, portrait ? 2.6 : 2.0, lineZ - side);
     const lookTarget = new THREE.Vector3(
       npcX - (phase === 'ask' && !solved ? 1.2 : 0.1),

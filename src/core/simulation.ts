@@ -208,7 +208,7 @@ export interface SimulationState {
   timeSec: number;
 }
 
-const PLAYER_SPEED = 82; // px/s (grounded, careful blind-walk stride across 1420px -> ~35-45s thoughtful run)
+const PLAYER_SPEED = 40; // px/s (~3.0 m/s grounded human walking stride on tactile, ~2.2 m/s off-tactile)
 const MANUAL_SONAR_RADIUS = 300;
 const AUTO_STEP_SONAR_RADIUS = 125;
 const SONAR_WAVE_SPEED = 430;
@@ -311,7 +311,7 @@ export function createSimulationState(
       axis: 'horizontal',
       x: 1180,
       y: 500,
-      vx: -240,
+      vx: -165,
       vy: 0,
       w: 28,
       h: 16,
@@ -326,7 +326,7 @@ export function createSimulationState(
       x: WORLD_CONFIG.CROSSWALK_X + 34,
       y: -30,
       vx: 0,
-      vy: 272,
+      vy: 168,
       w: 16,
       h: 28,
       passedPlayer: false,
@@ -733,7 +733,7 @@ export function stepSimulation(
       axis: 'horizontal',
       x: WORLD_CONFIG.WIDTH + 80,
       y: 494,
-      vx: -255,
+      vx: -175,
       vy: 0,
       w: 28,
       h: 16,
@@ -741,11 +741,11 @@ export function stepSimulation(
     });
   }
 
-  // Steady two-lane evening cross-traffic during RED pedestrian light (tightened hitbox matches real 3D sedan!)
+  // Steady two-lane evening cross-traffic during RED pedestrian light (realistic ~42 km/h urban speed!)
   const verticalCars = state.cars.filter((c) => c.axis === 'vertical');
   const canSpawnNextVertical =
     verticalCars.length === 0 ||
-    (verticalCars.length < 3 && verticalCars.every((c) => c.y > 125));
+    (verticalCars.length < 3 && verticalCars.every((c) => c.y > 135));
   if (tl.phase === 'red' && canSpawnNextVertical && tl.timerSec > 0.85) {
     const laneOffset = state.nextCarId % 2 === 0 ? 28 : 80;
     state.cars.push({
@@ -754,7 +754,7 @@ export function stepSimulation(
       x: WORLD_CONFIG.CROSSWALK_X + laneOffset,
       y: -60,
       vx: 0,
-      vy: laneOffset < 50 ? 255 : 276,
+      vy: laneOffset < 50 ? 156 : 172,
       w: 16,
       h: 28,
       passedPlayer: false,
@@ -874,8 +874,8 @@ export function stepSimulation(
           if (wdist < 14) {
             ga.waypoints.shift();
           } else {
-            // Gentle, unhurried elbow-guide pace (~59 px/s) so the kind passerby finishes speaking naturally
-            const gSpeed = PLAYER_SPEED * 0.72;
+            // Gentle, unhurried elbow-guide pace so the kind passerby walks calmly beside you
+            const gSpeed = PLAYER_SPEED * 0.88;
             state.player.vx = (wdx / wdist) * gSpeed;
             state.player.vy = (wdy / wdist) * gSpeed;
             state.player.x += state.player.vx * simDt;
@@ -1170,13 +1170,13 @@ export function stepSimulation(
 
   // ON vs OFF blind-path state transitions (makes finding & losing the 4mm yellow strip deeply tangible!)
   if (surface === 'asphalt') {
-    if (movedDist > 0.2) {
+    if (movedDist > 0.08) {
       state.player.offTactileStreakSec += simDt;
     }
     state.player.lastTurnDotId = '';
 
     // Vulnerable curb-edge & storefront-wall alerts when drifting off the blind path
-    if (!state.guideAssist.active && state.player.curbWarnCooldown <= 0 && movedDist > 0.2) {
+    if (!state.guideAssist.active && state.player.curbWarnCooldown <= 0 && movedDist > 0.08) {
       if (state.player.y >= WORLD_CONFIG.SIDEWALK_BOTTOM - 28) {
         state.player.curbWarnCooldown = 3.8;
         state.juice.impactTintAlpha = Math.max(state.juice.impactTintAlpha, 0.22);
@@ -1231,7 +1231,7 @@ export function stepSimulation(
     }
   }
 
-  if (movedDist > 0.2) {
+  if (movedDist > 0.08) {
     if (surface === 'tactile-line' || surface === 'tactile-dot' || surface === 'crosswalk') {
       state.metrics.onTactileTimeSec += simDt;
     } else {
@@ -1327,7 +1327,7 @@ export function stepSimulation(
           x: WORLD_CONFIG.CROSSWALK_X + 28,
           y: 12,
           vx: 0,
-          vy: 255,
+          vy: 158,
           w: 16,
           h: 28,
           passedPlayer: false,
@@ -1338,7 +1338,7 @@ export function stepSimulation(
           x: WORLD_CONFIG.CROSSWALK_X + 80,
           y: -115,
           vx: 0,
-          vy: 276,
+          vy: 174,
           w: 16,
           h: 28,
           passedPlayer: false,
@@ -1376,8 +1376,8 @@ export function stepSimulation(
     state.whisperTimer = 4.2;
   }
 
-  // 7. Manual or Auto-Step Acoustic Sonar Pulse
-  const autoTrigger = state.player.stepSonarAccumPx >= 52;
+  // 7. Manual or Auto-Step Acoustic Sonar Pulse (matches calm human footstep cadence)
+  const autoTrigger = state.player.stepSonarAccumPx >= 34;
   if (input.triggerSonar || autoTrigger) {
     const manual = input.triggerSonar;
     if (autoTrigger) state.player.stepSonarAccumPx = 0;

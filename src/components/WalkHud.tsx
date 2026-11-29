@@ -7,6 +7,7 @@ import {
   Eye,
   Footprints,
   Glasses,
+  Headphones,
   HeartHandshake,
   Radio,
   RotateCcw,
@@ -14,6 +15,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { AiCompanionDrawer } from './AiCompanionDrawer';
 import { SimulationState } from '../core/simulation';
 import {
   getNearestTactilePoint,
@@ -33,11 +35,13 @@ interface WalkHudProps {
   webglAvailable: boolean;
   muted: boolean;
   shakeEnabled: boolean;
+  aiOpen: boolean;
   onChangeVisionMode: (mode: VisionModeId) => void;
   onSetPeekingClear: (peeking: boolean) => void;
   onToggleView3D: () => void;
   onToggleMute: () => void;
   onToggleShake: () => void;
+  onToggleAi: () => void;
   onTriggerSonar: () => void;
   onRequestHelp: () => void;
   onTriggerReveal: () => void;
@@ -115,8 +119,10 @@ export function WalkHud({
   soundCaption,
   view3D,
   muted,
+  aiOpen,
   onSetPeekingClear,
   onToggleMute,
+  onToggleAi,
   onTriggerSonar,
   onRequestHelp,
   onTriggerReveal,
@@ -313,8 +319,16 @@ export function WalkHud({
         </div>
       </div>
 
-      {/* Bottom Area: Quiet Ambient Sound Caption + Documentary Whisper + Movement Pad + Cane Tap */}
+      {/* Bottom Area: AI Companion Drawer + Quiet Ambient Sound Caption + Documentary Whisper + Controls */}
       <div className="relative z-10 space-y-2.5">
+        <AiCompanionDrawer
+          open={aiOpen}
+          onClose={onToggleAi}
+          simState={simState}
+          visionMode={visionMode}
+          muted={muted}
+        />
+
         {soundCaption && (
           <div className="mx-auto flex justify-center">
             <div
@@ -411,10 +425,31 @@ export function WalkHud({
             <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">A/D</kbd> 转头 ·{' '}
             <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">空格</kbd> 敲杖 ·{' '}
             <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">H</kbd> 求助 ·{' '}
+            <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">V</kbd> 问 AI ·{' '}
             <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">按住 F</kbd> 睁眼
           </p>
 
           <div className="pointer-events-auto flex items-center gap-2">
+            <button
+              type="button"
+              aria-pressed={aiOpen}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                onToggleAi();
+              }}
+              className={`inline-flex min-h-[52px] items-center gap-1.5 whitespace-nowrap rounded-2xl border px-3 py-3 text-xs font-extrabold backdrop-blur-md transition-all active:scale-95 sm:px-3.5 sm:text-sm ${
+                aiOpen
+                  ? 'border-sonar bg-sonar/20 text-cyan-100 shadow-[0_0_20px_rgba(60,211,224,0.28)]'
+                  : 'border-slate-700/80 bg-void/80 text-slate-200 hover:border-sonar hover:text-sonar'
+              }`}
+            >
+              <Headphones className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />
+              <span>听途 AI</span>
+              <kbd className="hidden rounded border border-current/35 px-1.5 py-0.5 font-mono text-[11px] sm:inline">
+                V
+              </kbd>
+            </button>
+
             <button
               type="button"
               disabled={isGuiding}

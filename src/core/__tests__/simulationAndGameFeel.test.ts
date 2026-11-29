@@ -32,17 +32,17 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
 
   it('moves player east smoothly on keyboard input and records real walked distance & trail', () => {
     let state = createSimulationState();
-    for (let i = 0; i < 45; i += 1) {
+    for (let i = 0; i < 65; i += 1) {
       state = stepSimulation(state, { ...IDLE_INPUT, moveX: 1 }, 1 / 60).state;
     }
-    expect(state.player.x).toBeGreaterThan(WORLD_CONFIG.START_POS.x + 45);
-    expect(state.metrics.totalWalkedPx).toBeGreaterThan(45);
+    expect(state.player.x).toBeGreaterThan(WORLD_CONFIG.START_POS.x + 32);
+    expect(state.metrics.totalWalkedPx).toBeGreaterThan(32);
     expect(state.metrics.trail.length).toBeGreaterThan(3);
   });
 
   it('supports click/tap-to-walk target navigation without keyboard input', () => {
     let state = createSimulationState();
-    for (let i = 0; i < 60; i += 1) {
+    for (let i = 0; i < 120; i += 1) {
       state = stepSimulation(
         state,
         { ...IDLE_INPUT, walkTarget: { x: 240, y: 274 } },
@@ -63,7 +63,7 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
   it('collides with bike-cluster-1 when walking straight along unfixed tactile paving', () => {
     let state = createSimulationState(createInitialRemodelState(), false);
     let bumpedBike = false;
-    for (let i = 0; i < 240; i += 1) {
+    for (let i = 0; i < 520; i += 1) {
       const res = stepSimulation(state, { ...IDLE_INPUT, moveX: 1 }, 1 / 60);
       state = res.state;
       if (res.events.some((e) => e.type === 'bump' && e.barrierId === 'bike-cluster-1')) {
@@ -203,7 +203,7 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
     let wpIdx = 0;
     let arrivedEvent = false;
 
-    for (let i = 0; i < 1600; i += 1) {
+    for (let i = 0; i < 3200; i += 1) {
       const wp = waypoints[wpIdx];
       if (Math.hypot(state.player.x - wp.x, state.player.y - wp.y) < 16 && wpIdx < waypoints.length - 1) {
         wpIdx += 1;
@@ -363,7 +363,7 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
   it('emits westbound return-trip kind stranger voice tip and guides player west around fence in Stage 2', () => {
     let state = createSimulationState(createInitialRemodelState(), false, false, undefined, 'blind-return');
     let sawReturnTip = false;
-    for (let i = 0; i < 40; i += 1) {
+    for (let i = 0; i < 80; i += 1) {
       const res = stepSimulation(state, { ...IDLE_INPUT, moveX: -1 }, 1 / 60);
       state = res.state;
       if (res.events.some((e) => e.type === 'kind-tip' && e.voiceId === 'kind-tip-fence-return')) {
@@ -379,7 +379,7 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
     expect(helpStart.events.some((e) => e.type === 'help-started' && e.voiceId === 'help-fence')).toBe(true);
 
     let finished = false;
-    for (let i = 0; i < 600; i += 1) {
+    for (let i = 0; i < 900; i += 1) {
       const res = stepSimulation(state, IDLE_INPUT, 1 / 60);
       state = res.state;
       if (res.events.some((e) => e.type === 'help-finished' && e.voiceId === 'help-done')) {
@@ -451,7 +451,7 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
       ).state;
     }
 
-    expect(onPath.metrics.totalWalkedPx).toBeGreaterThan(offPath.metrics.totalWalkedPx + 18);
+    expect(onPath.metrics.totalWalkedPx).toBeGreaterThan(offPath.metrics.totalWalkedPx + 10);
     expect(Math.abs(offPath.player.angle)).toBeGreaterThan(0.12); // organic blind veer!
     expect(Math.abs(onPath.player.angle)).toBeLessThan(0.02); // steady on 4mm grooves!
 
@@ -468,7 +468,7 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
     turnState.player.x = 1482;
     turnState.player.y = 274;
     let sawTurn = false;
-    for (let i = 0; i < 30; i += 1) {
+    for (let i = 0; i < 45; i += 1) {
       const res = stepSimulation(turnState, { ...IDLE_INPUT, moveX: 1 }, 1 / 60);
       turnState = res.state;
       if (res.events.some((e) => e.type === 'tactile-turn')) {
@@ -485,7 +485,7 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
     refind.player.surface = 'asphalt';
     refind.player.offTactileStreakSec = 1.4;
     let sawRefound = false;
-    for (let i = 0; i < 30; i += 1) {
+    for (let i = 0; i < 80; i += 1) {
       const res = stepSimulation(refind, { ...IDLE_INPUT, moveY: -1 }, 1 / 60);
       refind = res.state;
       if (res.events.some((e) => e.type === 'tactile-refound')) {
