@@ -15,11 +15,13 @@ import {
 } from './canvas/streetRenderer';
 import { ArrivalEndingOverlay } from './components/ArrivalEndingOverlay';
 import {
+  FINALE_CRUISE_START_U,
   FINALE_TOTAL_DURATION_SEC,
   FinaleCinemaOverlay,
 } from './components/FinaleCinemaOverlay';
 import { PrologueTransition } from './components/PrologueTransition';
 import { RevealRemodelPanel } from './components/RevealRemodelPanel';
+import { RoleSwapOverlay } from './components/RoleSwapOverlay';
 import { ShareAndEtiquetteModal } from './components/ShareAndEtiquetteModal';
 import { TitleScreen } from './components/TitleScreen';
 import {
@@ -29,6 +31,14 @@ import {
 import { WalkHud } from './components/WalkHud';
 import { ALL_BARRIER_IDS, BARRIER_CATALOG, BarrierId } from './core/accessibilityFacts';
 import { buildWalkReport, WalkReport } from './core/reportBuilder';
+import {
+  advanceRoleSwap,
+  createRoleSwapState,
+  pickRoleSwapOption,
+  getLastPickedOption,
+  ROLE_SWAP_CROSSING_SEC,
+  RoleSwapState,
+} from './core/roleSwap';
 import {
   ChallengeMode,
   createSimulationState,
@@ -54,6 +64,7 @@ type ScreenMode =
   | 'reveal'
   | 'remodel'
   | 'transform-cg'
+  | 'role-swap'
   | 'finale';
 
 export function App() {
@@ -79,6 +90,14 @@ export function App() {
   const [titleClarityLabel, setTitleClarityLabel] = useState<string>('傍晚 20:30 · 真实街景');
   const [transformCgElapsedSec, setTransformCgElapsedSec] = useState<number>(0);
   const [finaleElapsedSec, setFinaleElapsedSec] = useState<number>(0);
+  const [roleSwap, setRoleSwap] = useState<RoleSwapState>(() => createRoleSwapState());
+  const [roleSwapCrossing, setRoleSwapCrossing] = useState<number>(0);
+  const [roleSwapScore, setRoleSwapScore] = useState<number | null>(null);
+  const roleSwapRef = useRef<RoleSwapState>(roleSwap);
+  const roleSwapTimeRef = useRef<number>(0);
+  const roleSwapCrossingRef = useRef<number>(0);
+  const roleSwapChirpRef = useRef<number>(0);
+  const roleSwapDoneRef = useRef<boolean>(false);
   const soundCaptionRemainingRef = useRef<number>(0);
   const attractTimeRef = useRef<number>(0);
   const transformCgTimeRef = useRef<number>(0);
@@ -153,6 +172,10 @@ export function App() {
   useEffect(() => {
     soundEngine.setMuted(muted);
   }, [muted]);
+
+  useEffect(() => {
+    roleSwapRef.current = roleSwap;
+  }, [roleSwap]);
 
   const startWalkRun = useCallback(
     (
@@ -252,6 +275,81 @@ export function App() {
     setPeekingClear(false);
     setScreen('finale');
   }, [clearAutoCgTimer]);
+
+  const startRoleSwap = useCallback(() => {
+    clearAutoCgTimer();
+    soundEngine.unlock();
+    soundEngine.stopSpeech();
+    soundEngine.resumeUrbanAmbience();
+    const fresh = createRoleSwapState();
+    roleSwapRef.current = fresh;
+    setRoleSwap(fresh);
+    roleSwapTimeRef.current = 0;
+    roleSwapCrossingRef.current = 0;
+    roleSwapChirpRef.current = 0;
+    setRoleSwapCrossing(0);
+    world3dRef.current?.resetRoleSwapCamera();
+    setPeekingClear(false);
+    setScreen('role-swap');
+  }, [clearAutoCgTimer]);
+
+  const finishRoleSwap = useCallback(
+    (score: number | null) => {
+      roleSwapDoneRef.current = true;
+      if (score !== null) setRoleSwapScore(score);
+      startFinaleCinema();
+    },
+    [startFinaleCinema],
+  );
+
+  const handleRoleSwapPick = useCallback((optionId: string) => {
+    soundEngine.unlock();
+    const next = pickRoleSwapOption(roleSwapRef.current, optionId);
+    if (next === roleSwapRef.current) return;
+    roleSwapRef.current = next;
+    setRoleSwap(next);
+    if (getLastPickedOption(next)?.correct) {
+      soundEngine.playTactileRefound();
+    } else {
+      soundEngine.playTactileDotAlert();
+    }
+  }, []);
+
+  const handleRoleSwapAdvance = useCallback(() => {
+    const cur = roleSwapRef.current;
+    if (cur.phase === 'thanks') {
+      finishRoleSwap(cur.firstTryCorrect);
+      return;
+    }
+    const next = advanceRoleSwap(cur);
+    if (next === cur) return;
+    if (next.phase === 'crossing') {
+      roleSwapCrossingRef.current = 0;
+      roleSwapChirpRef.current = 0;
+      soundEngine.playCrosswalkChirp();
+    } else if (next.phase === 'guide') {
+      soundEngine.playCrosswalkChirp();
+    }
+    roleSwapRef.current = next;
+    setRoleSwap(next);
+  }, [finishRoleSwap]);
+
+  const handleTransformCgComplete = useCallback(() => {
+    if (roleSwapDoneRef.current) {
+      startFinaleCinema();
+    } else {
+      startRoleSwap();
+    }
+  }, [startFinaleCinema, startRoleSwap]);
+
+  // Deep link: #roleswap jumps straight into「换你当路人」(handy for demos and judges short on time)
+  useEffect(() => {
+    if (window.location.hash !== '#roleswap') return;
+    const allFixed = createAllFixedRemodelState();
+    setRemodel(allFixed);
+    simRef.current = { ...simRef.current, remodel: allFixed };
+    startRoleSwap();
+  }, []);
 
   const triggerRevealTransition = useCallback(() => {
     soundEngine.unlock();
@@ -356,6 +454,11 @@ export function App() {
         }
         return;
       }
+      if (e.code === 'KeyF') {
+        e.preventDefault();
+        if (!e.repeat) setPeekingClear(true);
+        return;
+      }
       if (
         [
           'KeyW',
@@ -379,6 +482,7 @@ export function App() {
 
     const onKeyUp = (e: KeyboardEvent) => {
       keysRef.current.delete(e.code);
+      if (e.code === 'KeyF') setPeekingClear(false);
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -757,6 +861,42 @@ export function App() {
           hudSyncAccum = 0;
           setTransformCgElapsedSec(transformCgTimeRef.current);
         }
+      } else if (screen === 'role-swap') {
+        // 「换你当路人」: third-person 3D scene at the audible crosswalk
+        roleSwapTimeRef.current += realDt;
+        const rs = roleSwapRef.current;
+        if (rs.phase === 'crossing') {
+          roleSwapCrossingRef.current = Math.min(
+            1,
+            roleSwapCrossingRef.current + realDt / ROLE_SWAP_CROSSING_SEC,
+          );
+          roleSwapChirpRef.current += realDt;
+          if (roleSwapChirpRef.current >= 1.05 && roleSwapCrossingRef.current < 0.95) {
+            roleSwapChirpRef.current = 0;
+            soundEngine.playCrosswalkChirp();
+          }
+          if (roleSwapCrossingRef.current >= 1) {
+            const next = advanceRoleSwap(rs);
+            roleSwapRef.current = next;
+            setRoleSwap(next);
+          }
+        }
+        if (view3D && world3dRef.current) {
+          world3dRef.current.renderRoleSwap(
+            {
+              phase: roleSwapRef.current.phase,
+              solved: roleSwapRef.current.solved,
+              crossingProgress: roleSwapCrossingRef.current,
+              timeSec: roleSwapTimeRef.current,
+            },
+            realDt,
+          );
+        }
+        hudSyncAccum += realDt;
+        if (hudSyncAccum >= 0.1) {
+          hudSyncAccum = 0;
+          setRoleSwapCrossing(roleSwapCrossingRef.current);
+        }
       } else if (screen === 'finale') {
         // Smooth post-remodel 3D "雨停暖夜" Auto-Cinema Cruise synced with neural voice narration
         finaleTimeRef.current = Math.min(
@@ -769,6 +909,7 @@ export function App() {
             finaleTimeRef.current,
             FINALE_TOTAL_DURATION_SEC,
             realDt,
+            FINALE_CRUISE_START_U,
           );
         }
         hudSyncAccum += realDt;
@@ -992,6 +1133,7 @@ export function App() {
     screen === 'walk' ||
     screen === 'arriving' ||
     screen === 'transform-cg' ||
+    screen === 'role-swap' ||
     screen === 'finale'
   ) {
     return (
@@ -1115,7 +1257,17 @@ export function App() {
         {screen === 'transform-cg' && (
           <TransformCgOverlay
             elapsedSec={transformCgElapsedSec}
-            onComplete={startFinaleCinema}
+            onComplete={handleTransformCgComplete}
+          />
+        )}
+
+        {screen === 'role-swap' && (
+          <RoleSwapOverlay
+            state={roleSwap}
+            crossingProgress={roleSwapCrossing}
+            onPick={handleRoleSwapPick}
+            onAdvance={handleRoleSwapAdvance}
+            onSkip={() => finishRoleSwap(null)}
           />
         )}
 
@@ -1123,6 +1275,8 @@ export function App() {
           <FinaleCinemaOverlay
             elapsedSec={finaleElapsedSec}
             muted={muted}
+            baselineReport={baselineReport}
+            roleSwapScore={roleSwapScore}
             onToggleMute={() => setMuted((m) => !m)}
             onSkipToCard={() => {
               finaleTimeRef.current = FINALE_TOTAL_DURATION_SEC;
@@ -1149,6 +1303,8 @@ export function App() {
           onClose={() => setShareModalOpen(false)}
           simState={hudSnapshot}
           report={report}
+          baselineReport={baselineReport}
+          roleSwapScore={roleSwapScore}
         />
       </div>
     );
@@ -1329,7 +1485,7 @@ export function App() {
                             >
                               {fixed ? '✓' : idx + 1}
                             </span>
-                            <span>{meta.shortTag}</span>
+                            <span className="hidden sm:inline">{meta.shortTag}</span>
                           </button>
 
                           {!fixed && (screen === 'remodel' || focused) && (
@@ -1385,7 +1541,7 @@ export function App() {
             )}
 
             {/* Top-left subtle live camera & interaction indicator */}
-            <div className="pointer-events-none absolute left-3 top-3 z-30 flex items-center gap-2 rounded-full border border-[#e9dfc9]/18 bg-[#070c16]/82 px-3 py-1.5 text-[11px] font-semibold text-[#efe6d5] backdrop-blur-md">
+            <div className="pointer-events-none absolute left-3 top-3 z-30 flex max-w-[calc(100%-150px)] items-center gap-2 rounded-full border border-[#e9dfc9]/18 bg-[#070c16]/82 px-3 py-1.5 text-[11px] font-semibold text-[#efe6d5] backdrop-blur-md sm:max-w-[calc(100%-180px)]">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
                   allRemodeled
@@ -1395,11 +1551,11 @@ export function App() {
                       : 'bg-sonar shadow-[0_0_8px_#3cd3e0]'
                 }`}
               />
-              <span>
+              <span className="truncate">
                 {panoramaMode === '3d' && webglAvailable
                   ? dioramaFocusId
-                    ? `3D 特写环视 · ${BARRIER_CATALOG[dioramaFocusId].shortTag}（拖拽 360° 旋转 · 滚轮缩放）`
-                    : '3D 实景航拍沙盘 · 拖拽平移/旋转视角 · 点击悬浮坐标聚焦与实景整改'
+                    ? `3D 特写 · ${BARRIER_CATALOG[dioramaFocusId].shortTag}（拖拽旋转 · 滚轮缩放）`
+                    : '3D 沙盘 · 拖拽转视角 · 点标签聚焦整改'
                   : screen === 'remodel'
                     ? '2D 改造图纸 · 点击地图编号即可整改该处障碍'
                     : '2D 实测全景 · 点击任意编号查看现实痛点与国标法条'}
@@ -1546,6 +1702,8 @@ export function App() {
         onClose={() => setShareModalOpen(false)}
         simState={hudSnapshot}
         report={report}
+        baselineReport={baselineReport}
+        roleSwapScore={roleSwapScore}
       />
     </div>
   );

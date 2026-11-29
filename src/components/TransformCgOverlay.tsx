@@ -116,19 +116,21 @@ export function TransformCgOverlay({ elapsedSec, onComplete }: TransformCgOverla
 
       {/* Top CG Header + Skip */}
       <header className="relative z-10 flex items-center justify-between gap-3">
-        <div className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-tactile/40 bg-[#090f19]/80 px-3.5 py-1.5 text-xs font-bold text-[#f4dfb0] backdrop-blur-md">
-          <Wrench className="h-3.5 w-3.5 text-tactile" />
-          <span className="font-art-serif tracking-wider">街区整治 3D 变身实录</span>
+        <div className="pointer-events-auto inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-tactile/40 bg-[#090f19]/80 px-3.5 py-1.5 text-xs font-bold text-[#f4dfb0] backdrop-blur-md">
+          <Wrench className="h-3.5 w-3.5 text-tactile" aria-hidden="true" />
+          <span className="font-art-serif tracking-wider">
+            街区整治<span className="hidden sm:inline"> 3D 变身实录</span>
+          </span>
           <span className="font-mono text-[11px] text-clear">{shotIdx + 1} / 4</span>
         </div>
 
         <button
           type="button"
           onClick={finishOnce}
-          className="pointer-events-auto inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-slate-700/80 bg-[#090f19]/80 px-3.5 py-1.5 text-xs font-bold text-slate-200 backdrop-blur-md transition-colors hover:border-clear hover:text-clear"
+          className="pointer-events-auto inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-700/80 bg-[#090f19]/80 px-3.5 py-1.5 text-xs font-bold text-slate-200 backdrop-blur-md transition-colors hover:border-clear hover:text-clear"
         >
-          <SkipForward className="h-3.5 w-3.5" />
-          <span>跳过进入暖夜巡游</span>
+          <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>跳过</span>
         </button>
       </header>
 

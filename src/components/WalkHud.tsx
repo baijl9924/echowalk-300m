@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -123,6 +124,13 @@ export function WalkHud({
 }: WalkHudProps) {
   const chapter = getChapterByVisionMode(visionMode);
   const isBlindReturn = simState.challengeMode === 'blind-return';
+  // After the very first bump, nudge the player to "open their eyes" and see what they hit.
+  const [hasPeeked, setHasPeeked] = useState(false);
+  useEffect(() => {
+    if (peekingClear) setHasPeeked(true);
+  }, [peekingClear]);
+  const showPeekNudge =
+    view3D && !hasPeeked && !simState.isRemodeledRun && simState.metrics.bumps.length > 0;
   const targetM = simState.targetMeters || 300;
   const rawProgressPx = isBlindReturn
     ? simState.startPos.x - simState.player.x
@@ -249,21 +257,36 @@ export function WalkHud({
         {/* Top-Right: Only 3 Essential Controls (Peek Reality + Reveal/Remodel + Sound) */}
         <div className="pointer-events-auto flex items-center gap-2">
           {view3D && (
-            <button
-              type="button"
-              onPointerDown={() => onSetPeekingClear(true)}
-              onPointerUp={() => onSetPeekingClear(false)}
-              onPointerLeave={() => onSetPeekingClear(false)}
-              onPointerCancel={() => onSetPeekingClear(false)}
-              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold backdrop-blur-md transition-colors ${
-                peekingClear
-                  ? 'border-clear bg-clear text-void'
-                  : 'border-slate-700/90 bg-void/75 text-slate-200 hover:border-sonar hover:text-white'
-              }`}
-            >
-              <Glasses className="h-4 w-4" />
-              <span>{peekingClear ? '正在睁眼对照' : '按住睁眼对照'}</span>
-            </button>
+            <div className="relative">
+              <button
+                type="button"
+                onPointerDown={() => onSetPeekingClear(true)}
+                onPointerUp={() => onSetPeekingClear(false)}
+                onPointerLeave={() => onSetPeekingClear(false)}
+                onPointerCancel={() => onSetPeekingClear(false)}
+                aria-describedby={showPeekNudge ? 'peek-nudge' : undefined}
+                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold backdrop-blur-md transition-colors ${
+                  peekingClear
+                    ? 'border-clear bg-clear text-void'
+                    : showPeekNudge
+                      ? 'border-sonar bg-sonar/20 text-white shadow-[0_0_22px_rgba(60,211,224,0.45)]'
+                      : 'border-slate-700/90 bg-void/75 text-slate-200 hover:border-sonar hover:text-white'
+                }`}
+              >
+                <Glasses className="h-4 w-4" />
+                <span>{peekingClear ? '正在睁眼对照' : '按住睁眼对照'}</span>
+              </button>
+              {showPeekNudge && (
+                <div
+                  id="peek-nudge"
+                  role="status"
+                  className="ink-fade-in absolute right-0 top-full mt-2 w-max max-w-[230px] rounded-xl border border-sonar/60 bg-[#071a1d]/92 px-3 py-2 text-xs font-bold leading-relaxed text-cyan-100 shadow-[0_0_24px_rgba(60,211,224,0.3)]"
+                >
+                  ↑ 刚才撞到了什么？按住看一眼
+                  <span className="hidden lg:inline">（或按住 F）</span>
+                </div>
+              )}
+            </div>
           )}
 
           <button
@@ -387,7 +410,8 @@ export function WalkHud({
             <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">W/↑</kbd> 前进 ·{' '}
             <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">A/D</kbd> 转头 ·{' '}
             <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">空格</kbd> 敲杖 ·{' '}
-            <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">H</kbd> 求助
+            <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">H</kbd> 求助 ·{' '}
+            <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">按住 F</kbd> 睁眼
           </p>
 
           <div className="pointer-events-auto flex items-center gap-2">

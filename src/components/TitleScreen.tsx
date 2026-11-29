@@ -79,6 +79,17 @@ export function TitleScreen({
             onPointerUp={() => onSetPeekingClear(false)}
             onPointerLeave={() => onSetPeekingClear(false)}
             onPointerCancel={() => onSetPeekingClear(false)}
+            onKeyDown={(e) => {
+              if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+                e.preventDefault();
+                onSetPeekingClear(true);
+              }
+            }}
+            onKeyUp={(e) => {
+              if (e.key === ' ' || e.key === 'Enter') onSetPeekingClear(false);
+            }}
+            onBlur={() => onSetPeekingClear(false)}
+            aria-pressed={peekingClear}
             className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-bold backdrop-blur-md transition-colors ${
               peekingClear
                 ? 'border-clear bg-clear text-void'
@@ -91,7 +102,7 @@ export function TitleScreen({
 
           <div className="hidden items-center gap-1.5 rounded-full border border-slate-800/70 bg-void/55 px-3 py-1.5 text-xs text-slate-300 backdrop-blur-md md:flex">
             <Headphones className="h-3.5 w-3.5 text-tactile" />
-            <span>请戴耳机 · 约 2 分钟</span>
+            <span>请戴耳机 · 约 3 分钟</span>
           </div>
         </div>
       </header>
@@ -107,6 +118,7 @@ export function TitleScreen({
                 <button
                   key={ch.id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => onSelectVisionMode(ch.visionMode)}
                   className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-t-xl border border-b-0 px-3 py-2 text-[11px] font-bold backdrop-blur-md transition-all sm:gap-2 sm:px-4 sm:py-2 sm:text-xs ${
                     active
@@ -203,7 +215,7 @@ export function TitleScreen({
                   onClick={onStartCrosswalkHighlight}
                   className="text-slate-300 underline decoration-slate-600 underline-offset-4 transition-colors hover:text-tactile hover:decoration-tactile"
                 >
-                  直接体验 165m 无声路口过马路 →
+                  直接体验 170m 无声路口过马路 →
                 </button>
                 <span className="font-mono text-slate-500">1731 万人的日常</span>
               </div>

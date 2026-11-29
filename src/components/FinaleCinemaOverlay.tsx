@@ -10,8 +10,11 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { soundEngine, VoiceClipId } from '../audio/soundEngine';
+import { WalkReport } from '../core/reportBuilder';
 
-export const FINALE_TOTAL_DURATION_SEC = 25.0;
+/** Short closing cruise: starts on the far side of the audible crosswalk (where the role-swap ends). */
+export const FINALE_TOTAL_DURATION_SEC = 13.2;
+export const FINALE_CRUISE_START_U = 0.72;
 
 interface FinaleBeat {
   atSec: number;
@@ -22,25 +25,13 @@ interface FinaleBeat {
 
 const FINALE_BEATS: readonly FinaleBeat[] = [
   {
-    atSec: 0.4,
-    clipId: 'finale-1',
-    landmarkTag: '规范单车停放区 · 盲道恢复净宽',
-    caption: '雨停了。近年来，《无障碍环境建设法》落地，越来越多城市的盲道正在被重新整治。',
-  },
-  {
-    atSec: 6.5,
-    clipId: 'finale-2',
-    landmarkTag: 'GB 50763 绕行盲道 · 有声绿灯斑马线',
-    caption: '单车退回白线框，断头路铺上绕行砖，无声路口也有了清脆的绿灯提示音。',
-  },
-  {
-    atSec: 12.8,
+    atSec: 0.5,
     clipId: 'finale-3',
     landmarkTag: '畅通无阻人行道 · 暖灯照亮回程',
     caption: '但三百米能不能真正走通，光靠施工和整治，还不够。',
   },
   {
-    atSec: 17.4,
+    atSec: 5.3,
     clipId: 'finale-4',
     landmarkTag: '温情常在 · 无障碍的最后半米',
     caption: '它还藏在把单车多推半米的善意里。温情常在，最后半米，需要你的力量。',
@@ -50,6 +41,8 @@ const FINALE_BEATS: readonly FinaleBeat[] = [
 interface FinaleCinemaOverlayProps {
   elapsedSec: number;
   muted: boolean;
+  baselineReport: WalkReport | null;
+  roleSwapScore: number | null;
   onToggleMute: () => void;
   onSkipToCard: () => void;
   onReplayCinema: () => void;
@@ -66,6 +59,8 @@ interface FinaleCinemaOverlayProps {
 export function FinaleCinemaOverlay({
   elapsedSec,
   muted,
+  baselineReport,
+  roleSwapScore,
   onToggleMute,
   onSkipToCard,
   onReplayCinema,
@@ -90,6 +85,7 @@ export function FinaleCinemaOverlay({
   useEffect(() => {
     if (epilogueOpen) return;
 
+    // Trigger timed voice beats in sync with the 3D camera
     FINALE_BEATS.forEach((beat, idx) => {
       if (elapsedSec >= beat.atSec && !triggeredBeatsRef.current.has(idx)) {
         triggeredBeatsRef.current.add(idx);
@@ -97,8 +93,7 @@ export function FinaleCinemaOverlay({
       }
     });
 
-    // Soft audible green-light chirp right as camera glides across the repaired crosswalk (~15.5s)!
-    if (elapsedSec >= 15.6 && !chirpFiredRef.current) {
+    if (elapsedSec >= 0.1 && !chirpFiredRef.current) {
       chirpFiredRef.current = true;
       soundEngine.playCrosswalkChirp();
     }
@@ -180,9 +175,28 @@ export function FinaleCinemaOverlay({
             </h2>
 
             <p className="mx-auto mt-4 max-w-xl font-art-serif text-sm leading-relaxed text-[#dfd4be]/90 sm:text-base">
-              近年来，《无障碍环境建设法》落地施行，各地持续推进盲道专项整治与无声路口改造。
-              而真正让这 300 米每天都走得通的，还有每一次停共享单车时多往白线框里推半米、每一次在雨夜里轻声问一句“需要帮忙吗”的日常善意。
+              施工和整治能修好一条街；让它每天都走得通的，是停单车时多推的半米，和路口那一句“需要帮忙吗？”。
             </p>
+
+            {(baselineReport || roleSwapScore !== null) && (
+              <div className="mx-auto mt-4 flex max-w-xl flex-wrap justify-center gap-2 text-xs">
+                {baselineReport && baselineReport.actualMeters > 5 && (
+                  <>
+                    <span className="rounded-full border border-hazard/40 bg-hazard/10 px-3 py-1 text-rose-100">
+                      黑暗里磕绊 <strong className="font-mono">{baselineReport.totalBumps}</strong> 次
+                    </span>
+                    <span className="rounded-full border border-sonar/40 bg-sonar/10 px-3 py-1 text-cyan-100">
+                      向路人求助 <strong className="font-mono">{baselineReport.helpRequests}</strong> 次
+                    </span>
+                  </>
+                )}
+                {roleSwapScore !== null && (
+                  <span className="rounded-full border border-clear/40 bg-clear/10 px-3 py-1 text-emerald-100">
+                    助盲三问一次答对 <strong className="font-mono">{roleSwapScore}</strong> / 3
+                  </span>
+                )}
+              </div>
+            )}
 
             <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
               <button
@@ -190,8 +204,8 @@ export function FinaleCinemaOverlay({
                 onClick={onOpenShareModal}
                 className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-tactile px-5 py-2.5 text-sm font-extrabold text-void shadow-lg hover:bg-amber-300"
               >
-                <Download className="h-4 w-4" />
-                <span>战报海报 &amp; 助盲三件事</span>
+                <Download className="h-4 w-4" aria-hidden="true" />
+                <span>生成我的分享卡</span>
               </button>
 
               <button

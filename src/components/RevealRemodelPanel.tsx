@@ -242,9 +242,9 @@ export function RevealRemodelPanel({
                     ) : (
                       <>
                         在上方 <strong className="text-[#f4ecdd]">3D 实景沙盘</strong>
-                        或下方 4 个站点逐一点选，镜头将俯冲聚焦并实时触发实景改造——4 处修完后自动播放{' '}
-                        <strong className="text-tactile">3D 实景变身 CG</strong>{' '}
-                        与「雨停暖夜」实景巡游。
+                        或下方 4 个站点逐一点选，镜头会聚焦并实时改造——4 处修完后自动播放{' '}
+                        <strong className="text-tactile">3D 整治变身</strong>
+                        ，然后<strong className="text-clear">换你当一次路人</strong>。
                       </>
                     )}
                   </p>

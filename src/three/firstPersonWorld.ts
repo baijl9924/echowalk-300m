@@ -10,6 +10,7 @@ import {
   RemodelState,
   WORLD_CONFIG,
 } from '../core/streetMap';
+import { RoleSwapPhase } from '../core/roleSwap';
 import { VISION_MODES, VisionModeId } from '../core/visionModes';
 import { OpticalVisionPass } from './opticalVisionPass';
 import {
@@ -250,6 +251,65 @@ function buildUmbrellaPedestrian(umbrellaHex: number, coatHex: number, hasPhoneG
 }
 
 /**
+ * Visually impaired pedestrian for the role-swap scene: dark glasses, backpack and a sweeping white cane.
+ * Local front is +Z (same convention as buildUmbrellaPedestrian). The cane pivot is exposed via userData.
+ */
+function buildBlindPedestrian(): THREE.Group {
+  const person = new THREE.Group();
+  const coatMat = new THREE.MeshStandardMaterial({ color: 0x3b4a63, roughness: 0.86 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.9 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xc9a98a, roughness: 0.7 });
+  const glassesMat = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.2, metalness: 0.6 });
+  const packMat = new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.8 });
+
+  const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.8, 8), pantsMat);
+  legL.position.set(-0.09, 0.4, 0);
+  const legR = legL.clone();
+  legR.position.x = 0.09;
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.23, 0.78, 10), coatMat);
+  torso.position.set(0, 1.15, 0);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 12), skinMat);
+  head.position.set(0, 1.66, 0);
+  const glasses = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.06, 0.05), glassesMat);
+  glasses.position.set(0, 1.68, 0.12);
+  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.4, 0.14), packMat);
+  pack.position.set(0, 1.18, -0.25);
+  const armR = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.045, 0.6, 8), coatMat);
+  armR.position.set(0.24, 1.08, 0.12);
+  armR.rotation.x = -0.55;
+
+  // Cane hinged at the right hand; tip rests ~1.1 m ahead on the ground.
+  const canePivot = new THREE.Group();
+  canePivot.position.set(0.26, 0.86, 0.3);
+  const caneMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    roughness: 0.25,
+    emissive: 0x94a3b8,
+    emissiveIntensity: 0.55,
+  });
+  const redMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    emissive: 0xef4444,
+    emissiveIntensity: 0.5,
+  });
+  const caneLen = 1.38;
+  const tilt = Math.atan2(1.05, 0.86); // forward reach vs drop
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.015, caneLen, 8), caneMat);
+  shaft.rotation.x = -tilt;
+  shaft.position.set(0, -Math.cos(tilt) * caneLen * 0.5, Math.sin(tilt) * caneLen * 0.5);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.22, 8), redMat);
+  band.rotation.x = -tilt;
+  band.position.set(0, -Math.cos(tilt) * caneLen * 0.82, Math.sin(tilt) * caneLen * 0.82);
+  canePivot.add(shaft, band);
+
+  person.add(legL, legR, torso, head, glasses, pack, armR, canePivot);
+  person.userData.canePivot = canePivot;
+  person.userData.legL = legL;
+  person.userData.legR = legR;
+  return person;
+}
+
+/**
  * Detailed 3D White Cane held in the bottom-right foreground of the first-person camera.
  */
 function buildRealisticWhiteCane(): THREE.Group {
@@ -373,6 +433,11 @@ export class FirstPersonSonarWorld {
   }> = [];
   private readonly canePivot: THREE.Group;
   private readonly helperStranger: THREE.Group;
+  private readonly blindNpc: THREE.Group;
+  private readonly roleSwapHelperPos = new THREE.Vector3();
+  private readonly roleSwapCamPos = new THREE.Vector3();
+  private readonly roleSwapLook = new THREE.Vector3();
+  private roleSwapInitialized = false;
   private readonly homeboundBeacon: THREE.Group;
   private hemiLight!: THREE.HemisphereLight;
   private dirLight!: THREE.DirectionalLight;
@@ -519,6 +584,14 @@ export class FirstPersonSonarWorld {
     this.helperStranger.visible = false;
     this.scene.add(this.helperStranger);
 
+    // Role-swap scene: a visually impaired pedestrian waiting at the audible crosswalk
+    this.blindNpc = buildBlindPedestrian();
+    const npcFill = new THREE.PointLight(0xfff1d6, 6, 7, 1.6);
+    npcFill.position.set(0, 2.4, 1.2);
+    this.blindNpc.add(npcFill);
+    this.blindNpc.visible = false;
+    this.scene.add(this.blindNpc);
+
     // Subtle glowing emerald homebound arrival beacon at west crosswalk curb (visible ONLY in Stage 2 blind-return!)
     this.homeboundBeacon = new THREE.Group();
     const hbRing = new THREE.Mesh(
@@ -560,6 +633,7 @@ export class FirstPersonSonarWorld {
 
   private setAtmosphereMode(warmClearNight: boolean): void {
     this.dioramaGroup.visible = false;
+    this.blindNpc.visible = false;
     if (this.isWarmNight === warmClearNight && !this.dioramaFogActive) return;
     this.dioramaFogActive = false;
     this.isWarmNight = warmClearNight;
@@ -1577,6 +1651,7 @@ export class FirstPersonSonarWorld {
     elapsedSec: number,
     totalDurationSec: number,
     realDt: number,
+    startU = 0,
   ): void {
     const remodelKey = Object.values(remodel)
       .map((v) => (v ? '1' : '0'))
@@ -1611,7 +1686,8 @@ export class FirstPersonSonarWorld {
     this.helperStranger.rotation.y = Math.PI * 0.15;
 
     // Piecewise smooth cruise path following the clean straight street + pole detour + ONE left turn into 24h Pharmacy!
-    const u = Math.max(0, Math.min(1, elapsedSec / Math.max(1, totalDurationSec)));
+    const rawU = Math.max(0, Math.min(1, elapsedSec / Math.max(1, totalDurationSec)));
+    const u = startU + (1 - startU) * rawU;
     const waypoints: Array<{ t: number; x: number; y: number; lookDx: number; lookDz: number }> = [
       { t: 0.0, x: 112, y: 274, lookDx: 26, lookDz: 0 },
       { t: 0.2, x: 355, y: 274, lookDx: 24, lookDz: -6.5 }, // glance gently left toward tidy blue-sign bike bay
@@ -1672,6 +1748,177 @@ export class FirstPersonSonarWorld {
       canePulse: 0,
       impactAlpha: 0,
     });
+  }
+
+  /**
+   * Role-swap「换你当路人」: third-person scene at the repaired audible crosswalk.
+   * The player (amber-umbrella passerby) offers help to a visually impaired pedestrian,
+   * offers an elbow, crosses on the green chirp, then describes the way to the pharmacy.
+   */
+  public renderRoleSwap(
+    params: {
+      phase: RoleSwapPhase;
+      solved: boolean;
+      crossingProgress: number;
+      timeSec: number;
+    },
+    realDt: number,
+  ): void {
+    const allFixed: RemodelState = {
+      'bike-cluster-1': true,
+      'dead-end-pole': true,
+      'silent-crosswalk': true,
+      'construction-fence': true,
+    };
+    const remodelKey = Object.values(allFixed)
+      .map((v) => (v ? '1' : '0'))
+      .join('');
+    if (remodelKey !== this.currentRemodelKey) {
+      this.currentRemodelKey = remodelKey;
+      this.rebuildDynamicStreet(allFixed);
+    }
+
+    this.setAtmosphereMode(true);
+    this.canePivot.visible = false;
+    this.homeboundBeacon.visible = false;
+    this.groundEchoRing.visible = false;
+    for (const [id, mesh] of this.carMeshes.entries()) {
+      this.scene.remove(mesh);
+      this.carMeshes.delete(id);
+    }
+
+    const { phase, solved, timeSec } = params;
+    const crossing = Math.max(0, Math.min(1, params.crossingProgress));
+    const westX = toM(824);
+    const eastX = toM(976);
+    const lineZ = toM(274);
+
+    // Where the visually impaired pedestrian stands / walks
+    let npcX = westX;
+    if (phase === 'crossing') {
+      const e = crossing * crossing * (3 - 2 * crossing);
+      npcX = westX + (eastX - westX) * e;
+    } else if (phase === 'describe' || phase === 'thanks') {
+      npcX = eastX;
+    }
+    const walking = phase === 'crossing' && crossing > 0.02 && crossing < 0.98;
+    const npc = this.blindNpc;
+    npc.visible = true;
+    npc.position.set(npcX, walking ? Math.abs(Math.sin(timeSec * 6.4)) * 0.035 : 0, lineZ);
+    npc.rotation.y = Math.PI / 2; // face +X (east) across the crosswalk
+    const caneP = npc.userData.canePivot as THREE.Group | undefined;
+    if (caneP) {
+      const sweepRate = walking ? 3.2 : phase === 'ask' && !solved ? 2.4 : 0.6;
+      const sweepAmp = walking ? 0.38 : phase === 'ask' && !solved ? 0.32 : 0.06;
+      caneP.rotation.y = Math.sin(timeSec * sweepRate) * sweepAmp;
+    }
+    const legL = npc.userData.legL as THREE.Mesh | undefined;
+    const legR = npc.userData.legR as THREE.Mesh | undefined;
+    if (legL && legR) {
+      const swing = walking ? Math.sin(timeSec * 6.4) * 0.32 : 0;
+      legL.rotation.x = swing;
+      legR.rotation.x = -swing;
+    }
+
+    // Target position of the player's passerby avatar (amber umbrella).
+    // The cane is in his left hand (north side), so the player stands on his right (south, +Z).
+    const helperTarget = new THREE.Vector3();
+    if (phase === 'ask' && !solved) {
+      helperTarget.set(npcX - 3.4, 0, lineZ + 2.2); // hesitating a few steps behind
+    } else if (phase === 'ask' || (phase === 'guide' && !solved)) {
+      helperTarget.set(npcX + 0.9, 0, lineZ + 0.85); // side-front, speaking first
+    } else {
+      helperTarget.set(npcX + 0.45, 0, lineZ + 0.6); // half a step ahead, elbow offered
+    }
+    if (!this.roleSwapInitialized) {
+      this.roleSwapHelperPos.copy(helperTarget);
+    }
+    const helperEase = phase === 'crossing' ? 1 : Math.min(1, realDt * 2.6);
+    this.roleSwapHelperPos.lerp(helperTarget, helperEase);
+    this.helperStranger.visible = true;
+    this.helperStranger.position.copy(this.roleSwapHelperPos);
+    const helperMoving = this.roleSwapHelperPos.distanceTo(helperTarget) > 0.08 || walking;
+    this.helperStranger.position.y = helperMoving ? Math.abs(Math.sin(timeSec * 6.4 + 1)) * 0.035 : 0;
+    const faceTarget = phase === 'ask' || phase === 'describe' || phase === 'thanks' ? npc.position : null;
+    if (faceTarget && !walking) {
+      const dx = faceTarget.x - this.roleSwapHelperPos.x;
+      const dz = faceTarget.z - this.roleSwapHelperPos.z;
+      this.helperStranger.rotation.y = Math.atan2(dx, dz);
+    } else {
+      this.helperStranger.rotation.y = Math.PI / 2;
+    }
+
+    // Traffic light: red while waiting, green with audible beacon once guiding starts
+    const green = phase !== 'ask';
+    this.trafficRedLamp.color.setHex(green ? 0x2b1214 : 0xff3b30);
+    this.trafficGreenLamp.color.setHex(green ? 0x38c98a : 0x10291e);
+    this.audibleBeaconRing.visible = green;
+    if (green) {
+      this.audibleBeaconRing.scale.setScalar(1 + ((timeSec * 1.9) % 2.2));
+    }
+
+    // Front-quarter camera (north-east of the pair).
+    // Landscape: the question card sits on the right, so frame the pair left of centre.
+    // Portrait: the card sits at the bottom, so aim below their feet to lift them into the upper frame.
+    const portrait = this.camera.aspect < 1;
+    const wide = this.camera.aspect >= 1.25;
+    const ahead = portrait ? 7.6 : 6.0;
+    const side = portrait ? 5.8 : 4.6;
+    const camTarget = new THREE.Vector3(npcX + ahead, portrait ? 2.6 : 2.0, lineZ - side);
+    const lookTarget = new THREE.Vector3(
+      npcX - (phase === 'ask' && !solved ? 1.2 : 0.1),
+      portrait ? -1.6 : wide ? 0.55 : -0.9,
+      lineZ + 0.5,
+    );
+    if (phase === 'thanks') {
+      camTarget.set(npcX + (portrait ? 5.6 : 4.4), portrait ? 2.2 : 1.9, lineZ - (portrait ? 4.4 : 3.4));
+      lookTarget.set(npcX + 0.1, portrait ? -1.0 : wide ? 0.9 : -0.1, lineZ + 0.4);
+    }
+    if (wide) {
+      const fwd = new THREE.Vector3().subVectors(lookTarget, camTarget).setY(0).normalize();
+      const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+      lookTarget.addScaledVector(right, 2.8);
+    }
+    if (!this.roleSwapInitialized) {
+      this.roleSwapCamPos.copy(camTarget);
+      this.roleSwapLook.copy(lookTarget);
+      this.roleSwapInitialized = true;
+    }
+    const camEase = phase === 'crossing' ? Math.min(1, realDt * 6) : Math.min(1, realDt * 1.8);
+    this.roleSwapCamPos.lerp(camTarget, camEase);
+    this.roleSwapLook.lerp(lookTarget, camEase);
+    this.camera.position.copy(this.roleSwapCamPos);
+    this.camera.lookAt(this.roleSwapLook);
+
+    for (const ac of this.ambientCars) {
+      ac.mesh.position.x += ac.speedMps * realDt * 0.75;
+      if (ac.speedMps < 0 && ac.mesh.position.x < ac.minX) ac.mesh.position.x = ac.maxX;
+      if (ac.speedMps > 0 && ac.mesh.position.x > ac.maxX) ac.mesh.position.x = ac.minX;
+    }
+    for (const ped of this.pedestrians) {
+      ped.mesh.position.x += ped.speedMps * realDt * 0.7;
+      if (ped.speedMps < 0 && ped.mesh.position.x < ped.minX) ped.mesh.position.x = ped.maxX;
+      if (ped.speedMps > 0 && ped.mesh.position.x > ped.maxX) ped.mesh.position.x = ped.minX;
+      ped.mesh.position.y = Math.abs(Math.sin(timeSec * 4.2 + ped.phase)) * 0.04;
+    }
+
+    const prevTM = this.renderer.toneMapping;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.setRenderTarget(this.opticalPass.getTarget());
+    this.renderer.render(this.scene, this.camera);
+    this.renderer.toneMapping = prevTM;
+    this.opticalPass.renderToScreen(this.renderer, {
+      time: timeSec,
+      visionModeCode: 0,
+      clarity: 1.0,
+      canePulse: 0,
+      impactAlpha: 0,
+    });
+  }
+
+  /** Reset role-swap camera smoothing so the scene starts framed instantly next time. */
+  public resetRoleSwapCamera(): void {
+    this.roleSwapInitialized = false;
   }
 
   /**
@@ -2276,7 +2523,9 @@ export class FirstPersonSonarWorld {
     if (!opts.focusBarrierId) {
       // Elevated architectural drone panorama viewing the entire glowing 300m street!
       const centerX = Math.max(70, Math.min(270, 174 + opts.panOffsetX));
-      const baseDist = 96 * zoom;
+      // Portrait / narrow canvases see far less street horizontally: pull the drone back so all 4 nodes fit.
+      const narrowBoost = Math.max(1, Math.min(2.2, 1.75 / Math.max(0.3, this.camera.aspect)));
+      const baseDist = 96 * zoom * narrowBoost;
       const yaw = opts.orbitYawOffset + Math.sin(state.timeSec * 0.16) * 0.045;
       const pitch = Math.max(0.42, Math.min(1.12, 0.62 + opts.orbitPitchOffset));
       targetLook.set(centerX, 2.0, 52);

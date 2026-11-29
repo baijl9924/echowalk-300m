@@ -1,3 +1,4 @@
+import qrcode from 'qrcode-generator';
 import { drawDaylightStreetWorld } from '../canvas/streetRenderer';
 import {
   BARRIER_CATALOG,
@@ -287,6 +288,188 @@ export function renderEtiquetteCardPng(): string {
     `全国约 ${OFFICIAL_STATS.CHINA_VISUALLY_IMPAIRED_LABEL} 位视障者 · 随手把单车多推半米，就留出一条安全回家的路`,
     44,
     H - 34,
+  );
+
+  return canvas.toDataURL('image/png');
+}
+
+/** Public URL of the current deployment (no query / hash) for the share QR code. */
+export function getShareUrl(): string {
+  if (typeof window === 'undefined') return '';
+  const { origin, pathname } = window.location;
+  if (!origin || origin === 'null') return window.location.href.split(/[?#]/)[0];
+  return `${origin}${pathname}`;
+}
+
+/** Draw a QR code for `text` into a square at (x, y) of side `size` with a white quiet zone. */
+export function drawQrCode(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  size: number,
+): boolean {
+  if (!text) return false;
+  let qr: ReturnType<typeof qrcode>;
+  try {
+    qr = qrcode(0, 'M');
+    qr.addData(text);
+    qr.make();
+  } catch {
+    return false;
+  }
+  const count = qr.getModuleCount();
+  const quiet = 3;
+  const cell = size / (count + quiet * 2);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(x, y, size, size);
+  ctx.fillStyle = '#05080F';
+  for (let r = 0; r < count; r += 1) {
+    for (let c = 0; c < count; c += 1) {
+      if (qr.isDark(r, c)) {
+        // Slight overlap avoids hairline seams when cell is fractional
+        ctx.fillRect(
+          x + (c + quiet) * cell,
+          y + (r + quiet) * cell,
+          Math.ceil(cell + 0.5),
+          Math.ceil(cell + 0.5),
+        );
+      }
+    }
+  }
+  return true;
+}
+
+export interface ShareCardInput {
+  /** First (un-remodeled) walk, if the player actually walked */
+  baseline: WalkReport | null;
+  /** Role-swap first-try correct answers (0-3), or null if skipped */
+  roleSwapScore: number | null;
+  url: string;
+}
+
+/**
+ * Vertical 1080×1440 share card for WeChat Moments: the player's real numbers,
+ * the role-swap result, one concrete action for tomorrow, and a QR code back to the site.
+ */
+export function renderShareCardPng(input: ShareCardInput): string {
+  const W = 1080;
+  const H = 1440;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+
+  const serif = '"Noto Serif SC", "Songti SC", "STSong", "SimSun", serif';
+  const sans = '"PingFang SC", "Microsoft YaHei", sans-serif';
+
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#0A1220');
+  bg.addColorStop(1, '#04070D');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Tactile paving stripe header
+  ctx.fillStyle = '#F4B83A';
+  for (let i = 0; i < 9; i += 1) {
+    ctx.fillRect(72 + i * 22, 84, 12, 36);
+  }
+  ctx.fillStyle = '#C8A258';
+  ctx.font = `600 26px ${sans}`;
+  ctx.fillText('看不见的 300 米 · EchoWalk', 290, 112);
+
+  const b = input.baseline;
+  const walked = Boolean(b && b.actualMeters > 5);
+
+  ctx.fillStyle = '#F6EFE0';
+  ctx.font = `700 76px ${serif}`;
+  ctx.fillText(walked ? '我在黑暗里' : '我亲手改好了', 72, 260);
+  const line2 = !walked || !b
+    ? '这条街的 4 处盲道'
+    : b.arrived
+      ? '走完了这 300 米'
+      : `摸索了 ${Math.round(b.actualMeters)} 米`;
+  ctx.fillText(line2, 72, 356);
+
+  // Stat tiles
+  const tiles: Array<{ k: string; v: string; c: string }> = walked && b
+    ? [
+        { k: '磕绊', v: `${b.totalBumps} 次`, c: b.totalBumps > 0 ? '#EF5350' : '#38C98A' },
+        { k: '偏离盲道', v: `${b.offTactilePercent}%`, c: '#F4B83A' },
+        { k: '向路人求助', v: `${b.helpRequests} 次`, c: '#3CD3E0' },
+      ]
+    : [
+        { k: '违停单车', v: '已归位', c: '#38C98A' },
+        { k: '断头盲道', v: '已绕行', c: '#38C98A' },
+        { k: '无声路口', v: '有声了', c: '#38C98A' },
+      ];
+  const tileW = (W - 144 - 2 * 24) / 3;
+  tiles.forEach((t, i) => {
+    const tx = 72 + i * (tileW + 24);
+    const ty = 420;
+    ctx.fillStyle = '#0F1828';
+    ctx.fillRect(tx, ty, tileW, 170);
+    ctx.strokeStyle = '#26344D';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(tx, ty, tileW, 170);
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = `500 28px ${sans}`;
+    ctx.fillText(t.k, tx + 28, ty + 56);
+    ctx.fillStyle = t.c;
+    ctx.font = `800 56px ${sans}`;
+    ctx.fillText(t.v, tx + 28, ty + 132);
+  });
+
+  // Role-swap line
+  let y = 680;
+  ctx.fillStyle = '#E8DFC9';
+  ctx.font = `600 34px ${sans}`;
+  const roleLine =
+    input.roleSwapScore === null
+      ? '换我当路人：记住了科学助盲的三件事'
+      : `换我当路人：助盲三问，第一次就答对 ${input.roleSwapScore} / 3`;
+  ctx.fillText(roleLine, 72, y);
+
+  // Divider
+  y += 50;
+  ctx.strokeStyle = '#2A3850';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(72, y);
+  ctx.lineTo(W - 72, y);
+  ctx.stroke();
+
+  // Tomorrow action
+  y += 76;
+  ctx.fillStyle = '#38C98A';
+  ctx.font = `700 30px ${sans}`;
+  ctx.fillText('明天就能做的一件事', 72, y);
+  y += 70;
+  ctx.fillStyle = '#F6EFE0';
+  ctx.font = `700 50px ${serif}`;
+  drawWrappedText(ctx, '停共享单车时，多往白线框里推半米。', 72, y, W - 144, 70, 2);
+
+  // QR block
+  const qrSize = 300;
+  const qrX = 72;
+  const qrY = H - 72 - qrSize - 60;
+  const hasQr = drawQrCode(ctx, input.url, qrX, qrY, qrSize);
+  const textX = hasQr ? qrX + qrSize + 48 : 72;
+  ctx.fillStyle = '#F6EFE0';
+  ctx.font = `700 40px ${sans}`;
+  ctx.fillText('扫码，走一遍', textX, qrY + 90);
+  ctx.fillText('看不见的 300 米', textX, qrY + 146);
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = `500 26px ${sans}`;
+  ctx.fillText('浏览器直接打开 · 约 3 分钟 · 请戴耳机', textX, qrY + 206);
+
+  ctx.fillStyle = '#64748B';
+  ctx.font = `400 22px ${sans}`;
+  ctx.fillText(
+    `全国约 ${OFFICIAL_STATS.CHINA_VISUALLY_IMPAIRED_LABEL} 视障者 · 2026 Qoder 高校创造力大赛 Hack4Good`,
+    72,
+    H - 64,
   );
 
   return canvas.toDataURL('image/png');
