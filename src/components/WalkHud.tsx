@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { SimulationState } from '../core/simulation';
 import { pxToMeters, SurfaceType, WORLD_CONFIG } from '../core/streetMap';
-import { VisionModeId } from '../core/visionModes';
+import { getPersonaByVisionMode, VisionModeId } from '../core/visionModes';
 
 interface WalkHudProps {
   simState: SimulationState;
@@ -97,6 +97,7 @@ function getGoalDirectionLabel(simState: SimulationState): { text: string; degOf
 
 export function WalkHud({
   simState,
+  visionMode,
   peekingClear,
   soundCaption,
   view3D,
@@ -108,6 +109,7 @@ export function WalkHud({
   onTriggerReveal,
   onFpPad,
 }: WalkHudProps) {
+  const persona = getPersonaByVisionMode(visionMode);
   const progressMeters = Math.min(
     300,
     Math.max(0, Math.round(pxToMeters(simState.player.x - WORLD_CONFIG.START_POS.x))),
@@ -167,9 +169,13 @@ export function WalkHud({
                 磕绊 {simState.metrics.bumps.length} 次
               </span>
             </div>
-            {simState.isRemodeledRun && (
+            {simState.isRemodeledRun ? (
               <span className="rounded bg-clear/20 px-1.5 py-0.5 text-[11px] font-bold text-clear">
                 改造后重走
+              </span>
+            ) : (
+              <span className="hidden rounded border border-slate-700/80 bg-slate-900/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-300 sm:inline">
+                {persona.name}视角
               </span>
             )}
           </div>

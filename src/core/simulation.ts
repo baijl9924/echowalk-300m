@@ -241,6 +241,7 @@ export function createSimulationState(
   remodel: RemodelState = createInitialRemodelState(),
   isRemodeledRun = false,
   startAtCrosswalk = false,
+  openingWhisperOverride?: string,
 ): SimulationState {
   const start = startAtCrosswalk ? { x: 766, y: 274 } : WORLD_CONFIG.START_POS;
   const initialSurface = getSurfaceAt(start.x, start.y, remodel);
@@ -335,7 +336,8 @@ export function createSimulationState(
       ? '脚下踩到了路口圆点警示砖——前面是马路，没有过街提示音。听清车流彻底停下再迈步。'
       : isRemodeledRun
         ? '这条街已清理畅通。敲击盲杖，听声音安静走完这 300 米。'
-        : '眼前一片昏暗。按空格或轻点画面敲击盲杖，听车流与脚下盲道前往 300 米外的药店。',
+        : openingWhisperOverride ??
+          '眼前一片昏暗。按空格或轻点画面敲击盲杖，听车流与脚下盲道前往 300 米外的药店。',
     whisperTimer: 5.8,
     arrived: false,
     timeSec: 0,

@@ -22,7 +22,7 @@ import {
   Point,
   RemodelState,
 } from './core/streetMap';
-import { VisionModeId } from './core/visionModes';
+import { getPersonaByVisionMode, VisionModeId } from './core/visionModes';
 import { FirstPersonSonarWorld } from './three/firstPersonWorld';
 
 type ScreenMode = 'title' | 'walk' | 'reveal' | 'remodel';
@@ -97,7 +97,13 @@ export function App() {
     (nextRemodel: RemodelState, isRemodeledRun: boolean, startAtCrosswalk = false) => {
       soundEngine.unlock();
       soundEngine.resumeUrbanAmbience();
-      const fresh = createSimulationState(nextRemodel, isRemodeledRun, startAtCrosswalk);
+      const activePersona = getPersonaByVisionMode(visionModeRef.current);
+      const fresh = createSimulationState(
+        nextRemodel,
+        isRemodeledRun,
+        startAtCrosswalk,
+        activePersona.openingWhisper,
+      );
       simRef.current = fresh;
       walkTarget2DRef.current = null;
       pendingSonarRef.current = false;

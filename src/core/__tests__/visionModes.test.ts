@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   BLIND_ETIQUETTE_TIPS,
+  getPersonaByVisionMode,
+  STORY_PERSONAS,
   VISION_MODE_ORDER,
   VISION_MODES,
 } from '../visionModes';
@@ -26,5 +28,17 @@ describe('visionModes.ts real visual impairment definitions & blind etiquette', 
     }
     expect(BLIND_ETIQUETTE_TIPS.some((t) => t.rightWay.includes('手肘'))).toBe(true);
     expect(BLIND_ETIQUETTE_TIPS.some((t) => t.title.includes('共享单车'))).toBe(true);
+  });
+
+  it('defines 3 distinct human story personas mapped cleanly to valid optical vision modes', () => {
+    expect(STORY_PERSONAS).toHaveLength(3);
+    const modes = new Set(STORY_PERSONAS.map((p) => p.visionMode));
+    expect(modes.size).toBe(3);
+    for (const p of STORY_PERSONAS) {
+      expect(VISION_MODES[p.visionMode]).toBeDefined();
+      expect(p.quote.length).toBeGreaterThan(10);
+      expect(p.openingWhisper.length).toBeGreaterThan(10);
+      expect(getPersonaByVisionMode(p.visionMode).id).toBe(p.id);
+    }
   });
 });
