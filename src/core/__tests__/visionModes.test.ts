@@ -30,10 +30,10 @@ describe('visionModes.ts real visual impairment definitions & blind etiquette', 
     expect(BLIND_ETIQUETTE_TIPS.some((t) => t.title.includes('共享单车'))).toBe(true);
   });
 
-  it('defines 2 anonymous collective chapters mapped to total blindness and severe low vision', () => {
+  it('defines 2 anonymous collective chapters with severe low vision default and total blindness optional', () => {
     expect(COLLECTIVE_CHAPTERS).toHaveLength(2);
     const modes = COLLECTIVE_CHAPTERS.map((c) => c.visionMode);
-    expect(modes).toEqual(['light-perception', 'low-vision']);
+    expect(modes).toEqual(['low-vision', 'light-perception']);
     for (const ch of COLLECTIVE_CHAPTERS) {
       expect(VISION_MODES[ch.visionMode]).toBeDefined();
       expect(ch.crowdLine.length).toBeGreaterThan(15);

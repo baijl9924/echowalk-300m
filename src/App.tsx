@@ -30,7 +30,7 @@ type ScreenMode = 'title' | 'prologue' | 'walk' | 'reveal' | 'remodel';
 
 export function App() {
   const [screen, setScreen] = useState<ScreenMode>('title');
-  const [visionMode, setVisionMode] = useState<VisionModeId>('light-perception');
+  const [visionMode, setVisionMode] = useState<VisionModeId>('low-vision');
   const [peekingClear, setPeekingClear] = useState(false);
 
   const [remodel, setRemodel] = useState<RemodelState>(() => createInitialRemodelState());
@@ -75,7 +75,7 @@ export function App() {
   const pendingSonarRef = useRef<boolean>(false);
   const pendingHelpRef = useRef<boolean>(false);
   const shakeEnabledRef = useRef<boolean>(true);
-  const visionModeRef = useRef<VisionModeId>('light-perception');
+  const visionModeRef = useRef<VisionModeId>('low-vision');
   const peekingClearRef = useRef<boolean>(false);
   const clarityAnimRef = useRef<number>(1);
   const revealProgressRef = useRef<number>(0);

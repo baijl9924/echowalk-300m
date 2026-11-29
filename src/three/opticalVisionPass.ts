@@ -82,32 +82,45 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
     vec3 impaired = sharp;
 
     if (uVisionMode == 0) {
-      // === MODE 0: 极度低视力 + 严重畏光眩光 (Severe Low Vision — genuinely hard to discern obstacles) ===
-      float caneFocusBoost = uCanePulse * (1.0 - smoothstep(0.08, 0.46, vUv.y));
-      float blurRadius = mix(46.0, 28.0, caneFocusBoost * 0.45);
-      vec3 heavyBlur = sampleOpticalBlur(vUv, blurRadius);
-      vec3 wideGlare = sampleOpticalBlur(vUv, 64.0);
+      // === MODE 0 (DEFAULT): 极度低视力 + 重度白内障雾化 + 强畏光眩光 ===
+      // Multi-scale stacked optical defocus (26px + 68px + 108px) completely melts crisp lines,
+      // bike spokes, and shop signs into murky indistinguishable color blobs — genuinely hard to see,
+      // while leaving a dim melted yellow smudge right underfoot so solo navigation remains playable!
+      vec3 midBlur = sampleOpticalBlur(vUv, 30.0);
+      vec3 heavyBlur = sampleOpticalBlur(vUv, 72.0);
+      vec3 wideGlare = sampleOpticalBlur(vUv, 114.0);
+      vec3 melted = midBlur * 0.24 + heavyBlur * 0.44 + wideGlare * 0.32;
 
-      // Heavy photophobia glare washout from oncoming headlights & streetlamps
-      float brightLum = dot(wideGlare, vec3(0.2126, 0.7152, 0.0722));
-      vec3 glareBloom = max(wideGlare - vec3(0.20), vec3(0.0)) * 1.65;
+      // Distance haze: only the nearest ~2-3m near bottom of screen retains dim tactile color;
+      // mid-to-far street ahead sinks heavily into suffocating murky dusk haze!
+      float horizonDim = smoothstep(0.16, 0.56, vUv.y);
+      float visibilityWeight = mix(0.50, 0.24, horizonDim);
 
-      // Very murky, dim low-contrast cataract haze (cannot read obstacles down the block!)
-      vec3 lowContrast = mix(vec3(0.055, 0.062, 0.075), heavyBlur, 0.42);
-      impaired = lowContrast + glareBloom + vec3(brightLum * 0.12);
+      // Subtle central retinal cloud right over the vanishing point (makes peering ahead strenuous)
+      vec2 gazeDelta = (vUv - vec2(0.5, 0.48)) * vec2(aspect, 1.0);
+      float centralCloud = 1.0 - smoothstep(0.06, 0.34, length(gazeDelta));
 
-      // Subtle short-range underfoot cane confirmation ripple (lower screen only)
+      // Photophobia glare washout: intense car headlights & streetlamps bloom into milky fog
+      float wideLum = dot(wideGlare, vec3(0.2126, 0.7152, 0.0722));
+      float glareStrength = smoothstep(0.28, 0.92, wideLum);
+      vec3 milkyGlare = mix(vec3(wideLum), wideGlare, 0.35) * glareStrength * 0.78;
+
+      vec3 murkyBase = mix(vec3(0.028, 0.033, 0.044), melted, visibilityWeight);
+      murkyBase = mix(murkyBase, vec3(0.022, 0.025, 0.033), centralCloud * 0.52);
+      impaired = murkyBase + milkyGlare;
+
+      // Subtle short-range tactile confirmation right around cane tip on manual tap
       if (uCanePulse > 0.02) {
-        float lowerMask = 1.0 - smoothstep(0.18, 0.52, vUv.y);
-        float ringDist = length((vUv - vec2(0.5, 0.10)) * vec2(aspect, 1.0));
-        float targetR = (1.0 - uCanePulse) * 0.65;
-        float ring = (1.0 - smoothstep(0.0, 0.08, abs(ringDist - targetR))) * uCanePulse * lowerMask;
+        float lowerMask = (1.0 - smoothstep(0.06, 0.42, vUv.y)) * (1.0 - smoothstep(0.20, 0.62, abs(vUv.x - 0.5)));
+        float ringDist = length((vUv - vec2(0.5, 0.06)) * vec2(aspect, 1.0));
+        float targetR = (1.0 - uCanePulse) * 0.54;
+        float ring = (1.0 - smoothstep(0.0, 0.09, abs(ringDist - targetR))) * uCanePulse * lowerMask;
         float edge = sampleTactileEdge(vUv);
-        impaired += vec3(0.88, 0.72, 0.34) * ring * (0.16 + edge * 0.48);
+        impaired += vec3(0.84, 0.74, 0.48) * ring * (0.14 + edge * 0.46);
       }
 
-      // Heavy peripheral eye dimming
-      impaired *= 1.0 - smoothstep(0.36, 1.02, distCenter) * 0.72;
+      // Heavy organic peripheral darkening (tunnel-like dusk visual fatigue)
+      impaired *= 1.0 - smoothstep(0.30, 0.96, distCenter) * 0.80;
     } else if (uVisionMode == 1) {
       // === MODE 1: 管状视野 (Tunnel Vision — Glaucoma / Retinitis Pigmentosa) ===
       float angle = atan(centered.y, centered.x);

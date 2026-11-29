@@ -93,15 +93,34 @@ export interface CollectiveChapter {
  */
 export const COLLECTIVE_CHAPTERS: readonly CollectiveChapter[] = [
   {
-    id: 'vol-blind',
+    id: 'vol-low-vision',
     volumeTag: '卷壹',
+    sealChar: '雾',
+    visionMode: 'low-vision',
+    title: '极度低视力 · 雨夜重度眩光',
+    shortLabel: '极度低视力视角',
+    tabLabel: '卷壹 · 极度低视力',
+    crowdLine:
+      '超过八成视障者的世界并非一片纯黑——一到雨夜，车灯与路灯会在眼前晕成浑浊白雾，只能勉强辨出脚下模糊黄线，却分不清阴影与占道单车。',
+    scienceNote:
+      'WHO《世界视力报告》指出，超过八成视障人士并非眼前全黑，而是长期生活在高度失焦、低对比与夜间强畏光之中。',
+    prologueHeadline: '超过八成视障者的世界，并非一片纯黑',
+    prologueSubline: '而是一场被车灯冲散、却少有人停步的模糊雨夜',
+    prologueFootnote: 'WHO《世界视力报告》 · 低视力与强畏光占视障群体绝大多数',
+    openingWhisper:
+      '傍晚微雨落下。视线沉入一片浑浊暗雾，勉强辨着脚下模糊的黄线，敲击盲杖前往 300 米外的药店。',
+    ctaLabel: '翻过这一页，走入雨夜 300 米',
+  },
+  {
+    id: 'vol-blind',
+    volumeTag: '卷贰',
     sealChar: '盲',
     visionMode: 'light-perception',
     title: '真实全盲 · 仅存微弱光感',
     shortLabel: '真实全盲视角',
-    tabLabel: '卷壹 · 真实全盲',
+    tabLabel: '卷贰 · 真实全盲',
     crowdLine:
-      '傍晚收工后独自归家的人群里，眼前的街巷沉入昏暗，只剩路口扫过的微弱车灯光晕，与盲杖探在脚前两米的触感。',
+      '傍晚收工后独自归家的人群里，眼前的街巷近乎沉入黑暗，只剩路口扫过的微弱车灯光晕，与盲杖探在脚前两米的触感。',
     scienceNote:
       '全国约有 1731 万视力残疾人。对重度失明者而言，脚下 4 毫米凸起的盲道，是连接家门与外部世界最细的一条线。',
     prologueHeadline: '拦住他们的，往往不是黑暗',
@@ -109,26 +128,7 @@ export const COLLECTIVE_CHAPTERS: readonly CollectiveChapter[] = [
     prologueFootnote: '全国约 1731 万视障者 · 每一回停步，都发生在我们习以为常的街头',
     openingWhisper:
       '傍晚微雨落下。眼前一片昏暗，按空格或轻点画面敲击盲杖，听车流与脚下盲道，走完这 300 米去药店的路。',
-    ctaLabel: '翻过这一页，走入雨夜 300 米',
-  },
-  {
-    id: 'vol-low-vision',
-    volumeTag: '卷贰',
-    sealChar: '雾',
-    visionMode: 'low-vision',
-    title: '极度低视力 · 雨夜重度眩光',
-    shortLabel: '极度低视力视角',
-    tabLabel: '卷贰 · 极度低视力',
-    crowdLine:
-      '更多人的世界并非一片纯黑——一到雨夜，车灯与路灯会在眼前晕成刺眼白雾，隐约可见脚下黄线，却分不清阴影与占道单车。',
-    scienceNote:
-      'WHO《世界视力报告》指出，超过八成视障人士并非眼前全黑，而是长期生活在高度失焦、低对比与夜间强畏光之中。',
-    prologueHeadline: '超过八成视障者的世界，并非一片纯黑',
-    prologueSubline: '而是一场被车灯冲散、却少有人停步的模糊雨夜',
-    prologueFootnote: 'WHO《世界视力报告》 · 低视力与强畏光占视障群体绝大多数',
-    openingWhisper:
-      '傍晚微雨落下。雨夜车灯在眼前晕成一片白雾，顺着脚下模糊的黄线，走完这 300 米去药店的路。',
-    ctaLabel: '翻过这一页，走进雨雾 300 米',
+    ctaLabel: '翻过这一页，步入全盲 300 米',
   },
 ] as const;
 
