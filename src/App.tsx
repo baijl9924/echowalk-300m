@@ -46,7 +46,9 @@ export function App() {
     text: string;
     tone: 'ambient' | 'traffic' | 'clear';
   } | null>(null);
+  const [titleClarityLabel, setTitleClarityLabel] = useState<string>('傍晚 20:30 · 真实街景');
   const soundCaptionRemainingRef = useRef<number>(0);
+  const attractTimeRef = useRef<number>(0);
 
   const simRef = useRef<SimulationState>(createSimulationState(createInitialRemodelState(), false));
   const [hudSnapshot, setHudSnapshot] = useState<SimulationState>(() => simRef.current);
@@ -75,7 +77,7 @@ export function App() {
   const shakeEnabledRef = useRef<boolean>(true);
   const visionModeRef = useRef<VisionModeId>('light-perception');
   const peekingClearRef = useRef<boolean>(false);
-  const clarityAnimRef = useRef<number>(0);
+  const clarityAnimRef = useRef<number>(1);
   const revealProgressRef = useRef<number>(0);
 
   useEffect(() => {
@@ -227,9 +229,11 @@ export function App() {
     };
   }, [screen]);
 
-  // Mount & dispose Three.js PBR 3D World cleanly
+  const is3DStage = (screen === 'title' || screen === 'prologue' || screen === 'walk') && view3D;
+
+  // Mount & dispose Three.js PBR 3D World cleanly across Title -> Prologue -> Walk with ZERO reload blink!
   useEffect(() => {
-    if (screen !== 'walk' || !view3D) {
+    if (!is3DStage) {
       if (world3dRef.current) {
         world3dRef.current.dispose();
         world3dRef.current = null;
@@ -259,18 +263,16 @@ export function App() {
         world3dRef.current = null;
       }
     };
-  }, [screen, view3D]);
+  }, [is3DStage]);
 
-  // Master 60fps Loop
+  // Master 60fps Loop (drives full-bleed 3D cinema on Title & Prologue, Act I Walk, and Act II/III Panorama!)
   useEffect(() => {
-    if (screen === 'title' || screen === 'prologue') return;
-
     let rafId = 0;
     let lastTime = performance.now();
     let hudSyncAccum = 0;
 
     const handleResize = () => {
-      if (screen === 'walk' && view3D && glCanvasRef.current && world3dRef.current) {
+      if (is3DStage && glCanvasRef.current && world3dRef.current) {
         world3dRef.current.resize(
           glCanvasRef.current.clientWidth || window.innerWidth,
           glCanvasRef.current.clientHeight || window.innerHeight,
@@ -291,7 +293,54 @@ export function App() {
       const realDt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
-      if (screen === 'walk') {
+      if (screen === 'title' || screen === 'prologue') {
+        attractTimeRef.current += realDt;
+        const t = attractTimeRef.current;
+
+        // Opening visceral breathing rhythm:
+        // 0..2.8s crystal-clear wet bustling evening city & 11 shared bikes -> 2.8..5.0s fades into real blindness -> holds -> repeats!
+        let targetClarity = 0;
+        if (screen === 'prologue') {
+          targetClarity = 0;
+        } else if (peekingClearRef.current) {
+          targetClarity = 1;
+        } else {
+          const phase = t % 9.6;
+          if (phase < 2.8) {
+            targetClarity = 1;
+          } else if (phase < 4.9) {
+            targetClarity = 1 - (phase - 2.8) / 2.1;
+          } else if (phase < 8.3) {
+            targetClarity = 0;
+          } else {
+            targetClarity = (phase - 8.3) / 1.3;
+          }
+        }
+        clarityAnimRef.current += (targetClarity - clarityAnimRef.current) * Math.min(1, realDt * 5.0);
+
+        if (view3D && world3dRef.current) {
+          world3dRef.current.renderAttractCinema(
+            simRef.current.remodel,
+            t,
+            realDt,
+            visionModeRef.current,
+            clarityAnimRef.current,
+          );
+        }
+
+        hudSyncAccum += realDt;
+        if (screen === 'title' && hudSyncAccum >= 0.35) {
+          hudSyncAccum = 0;
+          const ch = getChapterByVisionMode(visionModeRef.current);
+          setTitleClarityLabel(
+            clarityAnimRef.current > 0.6
+              ? '傍晚 20:30 · 真实街景'
+              : clarityAnimRef.current < 0.25
+                ? `正在渐入 · ${ch.shortLabel}`
+                : '视界正在沉入暗夜…',
+          );
+        }
+      } else if (screen === 'walk') {
         const keys = keysRef.current;
         const triggerSonar = pendingSonarRef.current;
         pendingSonarRef.current = false;
@@ -588,99 +637,111 @@ export function App() {
 
   const report = useMemo(() => buildWalkReport(hudSnapshot), [hudSnapshot]);
 
-  if (screen === 'title') {
-    return (
-      <TitleScreen
-        selectedVisionMode={visionMode}
-        onSelectVisionMode={setVisionMode}
-        onStartWalk={() => {
-          soundEngine.unlock();
-          soundEngine.resumeUrbanAmbience();
-          const initial = createInitialRemodelState();
-          setRemodel(initial);
-          setScreen('prologue');
-        }}
-        onStartCrosswalkHighlight={() => {
-          const initial = createInitialRemodelState();
-          setRemodel(initial);
-          startWalkRun(initial, false, true);
-        }}
-        onSkipToReveal={() => {
-          const initial = createInitialRemodelState();
-          setRemodel(initial);
-          simRef.current = createSimulationState(initial, false);
-          revealProgressRef.current = 0;
-          setHudSnapshot(simRef.current);
-          soundEngine.unlock();
-          soundEngine.playRevealDawn();
-          setScreen('reveal');
-        }}
-      />
-    );
-  }
-
-  if (screen === 'prologue') {
-    return (
-      <PrologueTransition
-        chapter={getChapterByVisionMode(visionMode)}
-        onComplete={() => {
-          startWalkRun(remodel, false, false);
-        }}
-      />
-    );
-  }
-
-  if (screen === 'walk') {
+  if (screen === 'title' || screen === 'prologue' || screen === 'walk') {
     return (
       <div className="relative h-screen w-screen overflow-hidden bg-void select-none">
         {view3D ? (
           <canvas
             ref={glCanvasRef}
-            onPointerDown={handle3DPointerDown}
-            onPointerMove={handle3DPointerMove}
-            onPointerUp={handle3DPointerUp}
-            onPointerCancel={handle3DPointerUp}
-            className="block h-full w-full cursor-grab touch-none active:cursor-grabbing"
-            aria-label="第一人称 3D 真实视障模拟画布"
+            onPointerDown={screen === 'walk' ? handle3DPointerDown : undefined}
+            onPointerMove={screen === 'walk' ? handle3DPointerMove : undefined}
+            onPointerUp={screen === 'walk' ? handle3DPointerUp : undefined}
+            onPointerCancel={screen === 'walk' ? handle3DPointerUp : undefined}
+            className={`block h-full w-full ${
+              screen === 'walk' ? 'cursor-grab touch-none active:cursor-grabbing' : ''
+            }`}
+            aria-label="第一人称 3D 雨夜实景与视障模拟画布"
           />
-        ) : (
+        ) : screen === 'walk' ? (
           <canvas
             ref={canvas2dRef}
             onPointerDown={handle2DCanvasPointerDown}
             className="block h-full w-full cursor-crosshair touch-none"
             aria-label="2D 俯视声呐探索画布"
           />
+        ) : (
+          <div className="h-full w-full bg-[#04070d]" />
         )}
 
-        <WalkHud
-          simState={hudSnapshot}
-          visionMode={visionMode}
-          peekingClear={peekingClear}
-          soundCaption={soundCaption}
-          view3D={view3D}
-          webglAvailable={webglAvailable}
-          muted={muted}
-          shakeEnabled={shakeEnabled}
-          onChangeVisionMode={setVisionMode}
-          onSetPeekingClear={setPeekingClear}
-          onToggleView3D={() => setView3D((v) => !v)}
-          onToggleMute={() => setMuted((m) => !m)}
-          onToggleShake={() => setShakeEnabled((s) => !s)}
-          onTriggerSonar={() => {
-            soundEngine.unlock();
-            pendingSonarRef.current = true;
-            world3dRef.current?.triggerCaneTapAnimation();
-          }}
-          onRequestHelp={() => {
-            soundEngine.unlock();
-            pendingHelpRef.current = true;
-          }}
-          onTriggerReveal={triggerRevealTransition}
-          onFpPad={(forward, turn) => {
-            soundEngine.unlock();
-            fpPadRef.current = { forward, turn };
-          }}
-        />
+        {screen === 'title' && (
+          <TitleScreen
+            selectedVisionMode={visionMode}
+            peekingClear={peekingClear}
+            liveClarityLabel={titleClarityLabel}
+            onSelectVisionMode={(mode) => {
+              setVisionMode(mode);
+              // Snap into the newly selected blind optical filter briefly so user feels the immediate shift!
+              attractTimeRef.current = 5.2;
+            }}
+            onSetPeekingClear={setPeekingClear}
+            onStartWalk={() => {
+              soundEngine.unlock();
+              soundEngine.resumeUrbanAmbience();
+              setPeekingClear(false);
+              const initial = createInitialRemodelState();
+              setRemodel(initial);
+              setScreen('prologue');
+            }}
+            onStartCrosswalkHighlight={() => {
+              setPeekingClear(false);
+              const initial = createInitialRemodelState();
+              setRemodel(initial);
+              startWalkRun(initial, false, true);
+            }}
+            onSkipToReveal={() => {
+              setPeekingClear(false);
+              const initial = createInitialRemodelState();
+              setRemodel(initial);
+              simRef.current = createSimulationState(initial, false);
+              revealProgressRef.current = 0;
+              setHudSnapshot(simRef.current);
+              soundEngine.unlock();
+              soundEngine.playRevealDawn();
+              setScreen('reveal');
+            }}
+          />
+        )}
+
+        {screen === 'prologue' && (
+          <PrologueTransition
+            chapter={getChapterByVisionMode(visionMode)}
+            onComplete={() => {
+              startWalkRun(remodel, false, false);
+            }}
+          />
+        )}
+
+        {screen === 'walk' && (
+          <WalkHud
+            simState={hudSnapshot}
+            visionMode={visionMode}
+            peekingClear={peekingClear}
+            soundCaption={soundCaption}
+            view3D={view3D}
+            webglAvailable={webglAvailable}
+            muted={muted}
+            shakeEnabled={shakeEnabled}
+            onChangeVisionMode={setVisionMode}
+            onSetPeekingClear={setPeekingClear}
+            onToggleView3D={() => setView3D((v) => !v)}
+            onToggleMute={() => setMuted((m) => !m)}
+            onToggleShake={() => setShakeEnabled((s) => !s)}
+            onTriggerSonar={() => {
+              soundEngine.unlock();
+              pendingSonarRef.current = true;
+              world3dRef.current?.triggerCaneTapAnimation();
+            }}
+            onRequestHelp={() => {
+              soundEngine.unlock();
+              pendingHelpRef.current = true;
+            }}
+            onTriggerReveal={triggerRevealTransition}
+            onFpPad={(forward, turn) => {
+              soundEngine.unlock();
+              fpPadRef.current = { forward, turn };
+            }}
+          />
+        )}
       </div>
     );
   }

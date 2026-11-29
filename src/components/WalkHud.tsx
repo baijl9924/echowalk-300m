@@ -285,8 +285,8 @@ export function WalkHud({
         )}
 
         <div className="flex items-end justify-between gap-3">
-          {/* Tactile First-Person Movement & Turn Pad */}
-          <div className="pointer-events-auto grid grid-cols-3 gap-1 sm:gap-1.5">
+          {/* Touch D-pad shown ONLY on touch/mobile/tablet screens (< lg) so desktop has ZERO duplicate direction controls! */}
+          <div className="pointer-events-auto grid grid-cols-3 gap-1 sm:gap-1.5 lg:hidden">
             <div />
             <button
               type="button"
@@ -335,11 +335,16 @@ export function WalkHud({
             </button>
           </div>
 
-          <p className="hidden rounded-lg border border-slate-800/70 bg-void/70 px-3.5 py-2 text-xs text-slate-400 backdrop-blur lg:block">
+          {/* Single understated desktop keyboard cue that gently fades away once you've walked 8 meters */}
+          <p
+            className={`hidden rounded-lg border border-slate-800/70 bg-void/65 px-3.5 py-2 text-xs text-slate-400 backdrop-blur transition-opacity duration-700 lg:block ${
+              progressMeters >= 8 ? 'opacity-0' : 'opacity-100'
+            }`}
+          >
             <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">W/↑</kbd> 前进 ·{' '}
             <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">A/D</kbd> 转头 ·{' '}
             <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">空格</kbd> 敲杖 ·{' '}
-            <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">H</kbd> 求助路人
+            <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">H</kbd> 求助
           </p>
 
           <div className="pointer-events-auto flex items-center gap-2">

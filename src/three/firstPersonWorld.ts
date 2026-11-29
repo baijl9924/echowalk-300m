@@ -986,6 +986,7 @@ export class FirstPersonSonarWorld {
     visionMode: VisionModeId,
     clarityFactor = 0,
   ): void {
+    this.canePivot.visible = true;
     const remodelKey = Object.values(state.remodel)
       .map((v) => (v ? '1' : '0'))
       .join('');
@@ -1138,6 +1139,92 @@ export class FirstPersonSonarWorld {
       clarity: clarityFactor,
       canePulse: this.canePulse,
       impactAlpha: state.juice.impactTintAlpha,
+    });
+  }
+
+  /**
+   * Full-bleed 100vw x 100vh opening cinema camera for the Title Screen & Prologue:
+   * glides down the living rainy Chinese evening street past lit high-rises, walking umbrellas,
+   * sweeping headlights, and the chaotic wall of 11 shared bikes choking the yellow tactile path!
+   */
+  public renderAttractCinema(
+    remodel: RemodelState,
+    timeSec: number,
+    realDt: number,
+    visionMode: VisionModeId,
+    clarityFactor: number,
+  ): void {
+    const remodelKey = Object.values(remodel)
+      .map((v) => (v ? '1' : '0'))
+      .join('');
+    if (remodelKey !== this.currentRemodelKey) {
+      this.currentRemodelKey = remodelKey;
+      this.rebuildDynamicStreet(remodel);
+    }
+
+    this.canePivot.visible = false;
+    this.helperStranger.visible = false;
+    this.groundEchoRing.visible = false;
+
+    // Gentle cinematic dolly gliding slowly along the yellow tactile path toward the 11 tangled bikes!
+    const cycle = (timeSec * 0.055) % 1;
+    const camX = 25 + Math.sin(cycle * Math.PI) * 26; // cruises 25m -> 51m -> 25m smoothly
+    const camZ = toM(274) + Math.sin(timeSec * 0.32) * 1.1;
+    const camY = 1.95 + Math.sin(timeSec * 0.5) * 0.08;
+
+    this.camera.position.set(camX, camY, camZ);
+    this.camera.lookAt(camX + 26, 1.55, toM(274) + Math.cos(timeSec * 0.25) * 1.4);
+
+    // Keep construction beacons, rain streaks, streaming cars & umbrella pedestrians alive at 60fps!
+    const blinkOn = Math.sin(timeSec * 4.0) > 0;
+    for (const m of this.blinkingCones) {
+      m.color.setHex(blinkOn ? 0xffbb22 : 0x5c3700);
+    }
+
+    const posAttr = this.drizzleGeo.getAttribute('position') as THREE.BufferAttribute;
+    const arr = posAttr.array as Float32Array;
+    const dropCount = this.drizzleOffsets.length / 3;
+    for (let i = 0; i < dropCount; i += 1) {
+      let y = this.drizzleOffsets[i * 3 + 1] - realDt * 11.5;
+      if (y < 0.1) y += 14.0;
+      this.drizzleOffsets[i * 3 + 1] = y;
+      const x = camX + this.drizzleOffsets[i * 3];
+      const z = camZ + this.drizzleOffsets[i * 3 + 2];
+      arr[i * 6] = x;
+      arr[i * 6 + 1] = y;
+      arr[i * 6 + 2] = z;
+      arr[i * 6 + 3] = x - 0.06;
+      arr[i * 6 + 4] = y - 0.44;
+      arr[i * 6 + 5] = z;
+    }
+    posAttr.needsUpdate = true;
+
+    for (const ac of this.ambientCars) {
+      ac.mesh.position.x += ac.speedMps * realDt;
+      if (ac.speedMps < 0 && ac.mesh.position.x < ac.minX) ac.mesh.position.x = ac.maxX;
+      if (ac.speedMps > 0 && ac.mesh.position.x > ac.maxX) ac.mesh.position.x = ac.minX;
+    }
+    for (const ped of this.pedestrians) {
+      ped.mesh.position.x += ped.speedMps * realDt;
+      if (ped.speedMps < 0 && ped.mesh.position.x < ped.minX) ped.mesh.position.x = ped.maxX;
+      if (ped.speedMps > 0 && ped.mesh.position.x > ped.maxX) ped.mesh.position.x = ped.minX;
+      ped.mesh.position.y = Math.abs(Math.sin(timeSec * 5.2 + ped.phase)) * 0.05;
+    }
+
+    const softPulse = Math.max(0, 1 - ((timeSec * 0.35) % 1) * 1.4);
+
+    const prevTM = this.renderer.toneMapping;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.setRenderTarget(this.opticalPass.getTarget());
+    this.renderer.render(this.scene, this.camera);
+
+    this.renderer.toneMapping = prevTM;
+    this.opticalPass.renderToScreen(this.renderer, {
+      time: timeSec,
+      visionModeCode: VISION_MODES[visionMode].shaderCode,
+      clarity: clarityFactor,
+      canePulse: softPulse * 0.7,
+      impactAlpha: 0,
     });
   }
 
