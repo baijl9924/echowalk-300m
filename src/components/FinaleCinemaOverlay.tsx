@@ -324,7 +324,7 @@ export function EpilogueOverlay({
               className="inline-flex items-center gap-1.5 transition-colors hover:text-white"
             >
               <MapIcon className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>返回 3D 沙盘</span>
+              <span>返回 3D 街头改造</span>
             </button>
           </div>
         </section>
