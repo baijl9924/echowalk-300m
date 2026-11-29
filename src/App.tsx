@@ -189,13 +189,12 @@ export function App() {
     titleIntroBeatRef.current = 3;
     setTitleIntroActive(false);
     setTitleIntroBeat(3);
-    const target = visionModeRef.current === 'light-perception' ? 0.0 : 0.08;
     chapterMorphRef.current = {
       active: true,
       elapsed: 0,
       duration: 0.9,
       fromClarity: clarityAnimRef.current,
-      toClarity: target,
+      toClarity: 0.0,
     };
   }, []);
 
@@ -703,15 +702,15 @@ export function App() {
             setTitleIntroBeat(nextBeat);
           }
 
-          // 0.0-3.5s: crystal-clear rainy street; 3.5-5.5s: 2.0s smooth optical dissolve into low-vision bokeh
+          // 0.0-3.5s: crystal-clear rainy street; 3.5-5.5s: 2.0s smooth optical dissolve to full severe low-vision blur (0.0!)
           if (it < 3.5) {
             clarityAnimRef.current = 1;
           } else if (it < 5.5) {
             const u = (it - 3.5) / 2.0;
             const cubic = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
-            clarityAnimRef.current = 1 - cubic * 0.92;
+            clarityAnimRef.current = 1 - cubic;
           } else {
-            clarityAnimRef.current = 0.08;
+            clarityAnimRef.current = 0.0;
           }
 
           if (it >= 9.5) {
@@ -731,14 +730,8 @@ export function App() {
             setChapterMorphing(false);
           }
         } else {
-          // Stay immersed in the selected scroll's authentic visual mood with a very soft organic breath
-          const baseClarity = visionModeRef.current === 'light-perception' ? 0.0 : 0.08;
-          const gentleBreath =
-            visionModeRef.current === 'light-perception'
-              ? 0
-              : (Math.sin(t * 0.55) * 0.5 + 0.5) * 0.04;
-          const targetClarity = baseClarity + gentleBreath;
-          clarityAnimRef.current += (targetClarity - clarityAnimRef.current) * Math.min(1, wallDt * 2.4);
+          // Pure 100% optical impairment (zero sharp-image leak!) unless holding '按住看清晰街景'
+          clarityAnimRef.current += (0 - clarityAnimRef.current) * Math.min(1, wallDt * 2.4);
         }
 
         if (is3DStage && world3dRef.current) {
@@ -1222,7 +1215,7 @@ export function App() {
             setPeekingClear(false);
             setVisionMode(mode);
             visionModeRef.current = mode;
-            const targetClarity = mode === 'light-perception' ? 0.0 : 0.08;
+            const targetClarity = 0.0;
             const duration = shakeEnabledRef.current ? 2.0 : 0.65;
             chapterMorphRef.current = {
               active: true,

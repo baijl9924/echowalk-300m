@@ -50,23 +50,27 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
     return c / (1.0 + peak * 0.42);
   }
 
-  // Precomputed 12-tap Vogel golden-angle disc bokeh kernel (zero runtime trig -> blazing fast & creamy continuous bokeh!)
-  vec3 sampleOpticalBlur(vec2 uv, float radiusPx) {
+  // True uniform flat-disc 12-tap Vogel aperture (NO center-pixel Dirac spike -> zero sharp ghost edges!)
+  vec3 sampleOpticalBlurRot(vec2 uv, float radiusPx, mat2 rot) {
     vec2 px = radiusPx / max(uResolution, vec2(1.0));
-    vec3 sum = sampleSoftScene(uv) * 0.11;
-    sum += sampleSoftScene(uv + vec2( 0.204,  0.000) * px) * 0.095;
-    sum += sampleSoftScene(uv + vec2(-0.261,  0.239) * px) * 0.090;
-    sum += sampleSoftScene(uv + vec2( 0.040, -0.455) * px) * 0.086;
-    sum += sampleSoftScene(uv + vec2( 0.351,  0.410) * px) * 0.082;
-    sum += sampleSoftScene(uv + vec2(-0.594, -0.149) * px) * 0.079;
-    sum += sampleSoftScene(uv + vec2( 0.562, -0.376) * px) * 0.076;
-    sum += sampleSoftScene(uv + vec2(-0.246,  0.694) * px) * 0.073;
-    sum += sampleSoftScene(uv + vec2(-0.300, -0.731) * px) * 0.070;
-    sum += sampleSoftScene(uv + vec2( 0.768,  0.343) * px) * 0.067;
-    sum += sampleSoftScene(uv + vec2(-0.840,  0.296) * px) * 0.064;
-    sum += sampleSoftScene(uv + vec2( 0.440, -0.825) * px) * 0.056;
-    sum += sampleSoftScene(uv + vec2( 0.258,  0.943) * px) * 0.052;
-    return sum;
+    vec3 sum = vec3(0.0);
+    sum += sampleSoftScene(uv + (rot * vec2( 0.220,  0.045)) * px);
+    sum += sampleSoftScene(uv + (rot * vec2(-0.275,  0.255)) * px);
+    sum += sampleSoftScene(uv + (rot * vec2( 0.055, -0.440)) * px);
+    sum += sampleSoftScene(uv + (rot * vec2( 0.365,  0.410)) * px);
+    sum += sampleSoftScene(uv + (rot * vec2(-0.585, -0.155)) * px);
+    sum += sampleSoftScene(uv + (rot * vec2( 0.560, -0.380)) * px);
+    sum += sampleSoftScene(uv + (rot * vec2(-0.250,  0.690)) * px);
+    sum += sampleSoftScene(uv + (rot * vec2(-0.305, -0.735)) * px);
+    sum += sampleSoftScene(uv + (rot * vec2( 0.770,  0.340)) * px);
+    sum += sampleSoftScene(uv + (rot * vec2(-0.845,  0.295)) * px);
+    sum += sampleSoftScene(uv + (rot * vec2( 0.445, -0.830)) * px);
+    sum += sampleSoftScene(uv + (rot * vec2( 0.260,  0.945)) * px);
+    return sum * 0.0833333;
+  }
+
+  vec3 sampleOpticalBlur(vec2 uv, float radiusPx) {
+    return sampleOpticalBlurRot(uv, radiusPx, mat2(1.0, 0.0, 0.0, 1.0));
   }
 
   // Sobel-like edge contrast detector on scene luminance (used for tactile cane echo contour in Mode 3)
@@ -81,52 +85,68 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
   }
 
   vec3 computeLowVision(vec3 sharp, float aspect, float distCenter) {
-    // 2-scale continuous Vogel bokeh defocus (11px + 26px) dissolves sharp lines & bike frames
-    // into smooth creamy out-of-focus halos with zero discrete dot artifacts!
-    vec3 midBlur = sampleOpticalBlur(vUv, 11.0);
-    vec3 wideBokeh = sampleOpticalBlur(vUv, 26.0);
-    vec3 melted = midBlur * 0.45 + wideBokeh * 0.55;
+    // True severe low vision (~0.02-0.04 acuity): uniform 3-scale rotated Circle-of-Confusion disc
+    // with ZERO sharp center pixel! Signs, poles & bikes melt completely into unreadable blurred masses;
+    // only a fuzzy muted yellow smear right underfoot & broad milky glare clouds remain.
+    float resScale = max(uResolution.y, 360.0) / 720.0;
+    mat2 rot120 = mat2(-0.5, 0.866025, -0.866025, -0.5);
+    mat2 rot240 = mat2(-0.5, -0.866025, 0.866025, -0.5);
 
-    float horizonDim = smoothstep(0.16, 0.60, vUv.y);
-    float visibilityWeight = mix(0.68, 0.36, horizonDim);
+    vec3 nearBlur = sampleOpticalBlur(vUv, 30.0 * resScale);
+    vec3 wideBokeh = sampleOpticalBlurRot(vUv, 62.0 * resScale, rot120);
+    vec3 milkScatter = sampleOpticalBlurRot(vUv, 102.0 * resScale, rot240);
+    vec3 melted = nearBlur * 0.16 + wideBokeh * 0.46 + milkScatter * 0.38;
 
+    // Desaturated, milky cataract-like contrast compression
+    float meltedLum = dot(melted, vec3(0.2126, 0.7152, 0.0722));
+    melted = mix(vec3(meltedLum), melted, 0.72);
+
+    // Steep distance veil: underfoot retains a dim fuzzy yellow hint; mid-to-far sinks into heavy dark mist
+    float horizonDim = smoothstep(0.08, 0.44, vUv.y);
+    float visibilityWeight = mix(0.56, 0.22, horizonDim);
+
+    // Strong central haze/scotoma cloud across the forward gaze axis
     vec2 gazeDelta = (vUv - vec2(0.5, 0.48)) * vec2(aspect, 1.0);
-    float centralCloud = 1.0 - smoothstep(0.06, 0.36, length(gazeDelta));
+    float centralCloud = 1.0 - smoothstep(0.04, 0.46, length(gazeDelta));
 
-    float bokehLum = dot(wideBokeh, vec3(0.2126, 0.7152, 0.0722));
-    float glareStrength = smoothstep(0.22, 0.85, bokehLum);
-    vec3 warmHaloBloom = mix(vec3(bokehLum), wideBokeh, 0.55) * glareStrength * 0.85;
+    // Heavy rainy-night photophobia & milky veil glare from headlights, streetlamps & neon
+    float scatterLum = dot(milkScatter, vec3(0.2126, 0.7152, 0.0722));
+    float glareStrength = smoothstep(0.14, 0.68, scatterLum);
+    vec3 warmHaloBloom = mix(vec3(scatterLum), milkScatter, 0.36) * glareStrength * 1.18;
+    vec3 milkyVeil = vec3(0.058, 0.065, 0.082) * (0.34 + glareStrength * 0.72);
 
-    vec3 murkyBase = mix(vec3(0.024, 0.032, 0.048), melted, visibilityWeight);
-    murkyBase = mix(murkyBase, vec3(0.020, 0.026, 0.038), centralCloud * 0.40);
-    vec3 outCol = murkyBase + warmHaloBloom;
+    vec3 murkyBase = mix(vec3(0.015, 0.020, 0.032), melted, visibilityWeight);
+    murkyBase = mix(murkyBase, vec3(0.026, 0.030, 0.040), centralCloud * 0.62);
+    vec3 outCol = murkyBase + warmHaloBloom + milkyVeil * (0.35 + horizonDim * 0.65);
 
-    if (uCanePulse > 0.015) {
-      float reachY = 1.0 - smoothstep(0.18, 0.66, vUv.y);
-      float reachX = 1.0 - smoothstep(0.24, 0.56, abs(vUv.x - 0.5));
+    // Subtle close-range mental tactile ripple ONLY on active cane sweep (softened, never sharp X-ray wireframe!)
+    if (uCanePulse > 0.02) {
+      float reachY = 1.0 - smoothstep(0.12, 0.54, vUv.y);
+      float reachX = 1.0 - smoothstep(0.18, 0.48, abs(vUv.x - 0.5));
       float nearFieldMask = reachY * reachX;
 
       float sweepDist = length((vUv - vec2(0.5, 0.06)) * vec2(aspect, 1.0));
-      float waveR = (1.0 - uCanePulse) * 0.72 + 0.08;
+      float waveR = (1.0 - uCanePulse) * 0.60 + 0.06;
       float crest = 1.0 - smoothstep(0.0, 0.14, abs(sweepDist - waveR));
-      float wake = (1.0 - smoothstep(waveR - 0.04, waveR + 0.06, sweepDist)) * pow(uCanePulse, 0.85);
+      float wake = (1.0 - smoothstep(waveR - 0.04, waveR + 0.06, sweepDist)) * pow(uCanePulse, 0.9);
 
       float edge = sampleTactileEdge(vUv);
-      float sharpEdge = smoothstep(0.14, 0.62, edge);
+      float softEdge = smoothstep(0.20, 0.68, edge);
       vec3 contourTint = mix(vec3(0.95, 0.85, 0.56), vec3(0.98, 0.56, 0.40), uCaneStrike);
       float pulseAlpha = uCanePulse * nearFieldMask;
 
-      outCol = mix(outCol, sharp * 0.74, wake * nearFieldMask * 0.24);
-      outCol += contourTint * sharpEdge * (crest * 1.15 + wake * 0.68) * pulseAlpha;
-      outCol += contourTint * crest * 0.10 * pulseAlpha;
+      outCol += contourTint * softEdge * (crest * 0.72 + wake * 0.36) * pulseAlpha;
+      outCol += contourTint * crest * 0.14 * pulseAlpha;
     }
 
-    outCol *= 1.0 - smoothstep(0.34, 0.98, distCenter) * 0.72;
+    // Heavy peripheral visual-field constriction vignette
+    outCol *= 1.0 - smoothstep(0.24, 0.86, distCenter) * 0.85;
     return outCol;
   }
 
   vec3 computeTotalBlind(vec3 sharp, float aspect) {
-    vec3 superBlur = sampleOpticalBlur(vUv, 34.0);
+    float resScale = max(uResolution.y, 360.0) / 720.0;
+    vec3 superBlur = sampleOpticalBlur(vUv, 42.0 * resScale);
     float lum = dot(superBlur, vec3(0.2126, 0.7152, 0.0722));
     float lightStrength = smoothstep(0.46, 1.15, lum);
     vec3 lightPerception = mix(vec3(lum), superBlur, 0.28) * lightStrength * 0.72;
@@ -215,22 +235,31 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
     // Smooth clarity blend (0 = impaired blind vision, 1 = clear sighted street on Reveal!)
     vec3 finalCol = mix(impaired, sharp, clarity);
 
-    // Cinematic radial "穿越" fly-through optical warp (smooth zoom-streaks + subtle peripheral lens focus pull)
+    // Cinematic radial "穿越" fly-through optical warp:
+    // In clear/inspection views, uses radial speed-streaks + subtle refraction;
+    // in impaired blind/low-vision modes, NEVER leaks raw sharp tScene — applies only subtle tunnel zoom-vignette & warm light smear!
     if (uWarp > 0.005) {
       vec2 toCenter = vec2(0.5) - vUv;
       float edgeMask = smoothstep(0.08, 0.72, distCenter);
-      float streakScale = uWarp * edgeMask * 0.095;
-      vec3 streak = finalCol * 0.34;
-      streak += texture(tScene, clamp(vUv + toCenter * streakScale * 0.35, vec2(0.002), vec2(0.998))).rgb * 0.24;
-      streak += texture(tScene, clamp(vUv + toCenter * streakScale * 0.72, vec2(0.002), vec2(0.998))).rgb * 0.22;
-      streak += texture(tScene, clamp(vUv + toCenter * streakScale * 1.15, vec2(0.002), vec2(0.998))).rgb * 0.20;
-      // Subtle peripheral warm/cool optical refraction tint + gentle tunnel focus framing
-      vec2 chromaOff = toCenter * uWarp * edgeMask * 0.014;
-      float rCh = texture(tScene, clamp(vUv + chromaOff, vec2(0.002), vec2(0.998))).r;
-      float bCh = texture(tScene, clamp(vUv - chromaOff, vec2(0.002), vec2(0.998))).b;
-      vec3 warpedCol = mix(streak, vec3(rCh, streak.g, bCh), 0.38);
-      finalCol = mix(finalCol, warpedCol, clamp(uWarp * 0.92, 0.0, 0.92));
-      finalCol *= 1.0 - edgeMask * uWarp * 0.32;
+      if (clarity > 0.35) {
+        float streakScale = uWarp * edgeMask * 0.095;
+        vec3 streak = finalCol * 0.34;
+        streak += texture(tScene, clamp(vUv + toCenter * streakScale * 0.35, vec2(0.002), vec2(0.998))).rgb * 0.24;
+        streak += texture(tScene, clamp(vUv + toCenter * streakScale * 0.72, vec2(0.002), vec2(0.998))).rgb * 0.22;
+        streak += texture(tScene, clamp(vUv + toCenter * streakScale * 1.15, vec2(0.002), vec2(0.998))).rgb * 0.20;
+        vec2 chromaOff = toCenter * uWarp * edgeMask * 0.014;
+        float rCh = texture(tScene, clamp(vUv + chromaOff, vec2(0.002), vec2(0.998))).r;
+        float bCh = texture(tScene, clamp(vUv - chromaOff, vec2(0.002), vec2(0.998))).b;
+        vec3 warpedCol = mix(streak, vec3(rCh, streak.g, bCh), 0.38);
+        float clearBlend = smoothstep(0.35, 0.85, clarity);
+        finalCol = mix(finalCol, warpedCol, clamp(uWarp * 0.88 * clearBlend, 0.0, 0.88));
+      } else {
+        // Keep blind/low-vision blur 100% intact while still giving subtle radial speed-tunnel breath!
+        float resScale = max(uResolution.y, 360.0) / 720.0;
+        vec3 softStreak = sampleOpticalBlur(clamp(vUv + toCenter * uWarp * edgeMask * 0.08, vec2(0.002), vec2(0.998)), 34.0 * resScale);
+        finalCol = mix(finalCol, finalCol * 0.65 + softStreak * 0.38, clamp(uWarp * edgeMask * 0.65, 0.0, 0.55));
+      }
+      finalCol *= 1.0 - edgeMask * uWarp * 0.36;
     }
 
     // Restrained breath-tightening muted slate-crimson vignette on stumble (melancholic, not arcade flash!)

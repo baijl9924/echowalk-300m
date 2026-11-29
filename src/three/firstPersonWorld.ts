@@ -2028,8 +2028,16 @@ export class FirstPersonSonarWorld {
    * and blend any active 3D scene-switch Steadicam warp bridge cleanly onto `this.camera`.
    * Returns radial optical warp intensity [0..1] for `OpticalVisionPass`.
    */
+  private lastBridgeWallMs = 0;
+
   private applySceneBridgeAndStepFx(realDt: number, baseFov = 66, extraWarp = 0): number {
     const dt = Math.min(0.05, Math.max(0.001, realDt));
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
+    const bridgeWallDt =
+      this.lastBridgeWallMs > 0 && nowMs > this.lastBridgeWallMs
+        ? Math.min(0.4, (nowMs - this.lastBridgeWallMs) / 1000)
+        : dt;
+    this.lastBridgeWallMs = nowMs;
 
     // 1. Live Remodel easeOutBack pop-in (game-feel squash/stretch overshoot, snaps cleanly to (1,1,1)!)
     for (let i = this.activeRemodelPops.length - 1; i >= 0; i -= 1) {
@@ -2081,7 +2089,7 @@ export class FirstPersonSonarWorld {
 
     // 4. Unified 3D Scene-Switch Steadicam Fly-Through Bridge ("穿越感")
     if (this.sceneBridge.active) {
-      this.sceneBridge.elapsed += dt;
+      this.sceneBridge.elapsed += bridgeWallDt;
       const raw = Math.min(1, this.sceneBridge.elapsed / Math.max(0.1, this.sceneBridge.duration));
       // Smooth easeInOutCubic spline for cinematic acceleration + soft landing
       const t = raw < 0.5 ? 4 * raw * raw * raw : 1 - Math.pow(-2 * raw + 2, 3) / 2;
@@ -2439,7 +2447,8 @@ export class FirstPersonSonarWorld {
       time: timeSec,
       visionModeCode: VISION_MODES[visionMode].shaderCode,
       clarity: clarityFactor,
-      canePulse: softPulse * 0.7,
+      // Only emit gentle nocturnal cane-echo ring in total-blind chapter (keep low-vision purely blurred without sharp edge overlay!)
+      canePulse: this.chapterBlend * softPulse * 0.55,
       impactAlpha: 0,
       warp,
       chapterBlindMix: this.chapterBlend,
