@@ -26,47 +26,161 @@ function makeCanvasTexture(
 }
 
 /**
- * Realistic urban gray stone sidewalk paving tiles with mortar joints & subtle speckle grain.
+ * Realistic urban damp granite sidewalk paving tiles (512x512 staggered slabs,
+ * subtle mineral variation, rain-darkened damp patches & crisp mortar joints).
  */
 export function createSidewalkTexture(repeatX: number, repeatY: number): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    512,
+    512,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#333b47';
+      ctx.fillRect(0, 0, w, h);
+
+      // Staggered urban granite slabs (4 cols x 8 rows)
+      const cols = 4;
+      const rows = 8;
+      const cellW = w / cols;
+      const cellH = h / rows;
+      for (let r = 0; r < rows; r += 1) {
+        const offsetX = r % 2 === 0 ? 0 : cellW * 0.5;
+        for (let c = -1; c <= cols; c += 1) {
+          const x = c * cellW + offsetX;
+          const y = r * cellH;
+          const hash = Math.sin((r * 17.3 + c * 31.7) * 12.9898) * 43758.5453;
+          const v = hash - Math.floor(hash);
+          const shade = 52 + Math.floor(v * 20);
+          ctx.fillStyle = `rgb(${shade}, ${shade + 6}, ${shade + 14})`;
+          ctx.fillRect(x + 2, y + 2, cellW - 4, cellH - 4);
+
+          // Subtle bevel highlight on top-left edge of each stone slab
+          ctx.fillStyle = 'rgba(205, 222, 245, 0.06)';
+          ctx.fillRect(x + 2, y + 2, cellW - 4, 2);
+        }
+      }
+
+      // Organic damp rain darkening patches across the slabs
+      for (let i = 0; i < 8; i += 1) {
+        const cx = ((i * 157 + 43) % w);
+        const cy = ((i * 211 + 89) % h);
+        const rad = 55 + (i % 3) * 34;
+        const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, rad);
+        g.addColorStop(0, 'rgba(12, 18, 28, 0.34)');
+        g.addColorStop(1, 'rgba(12, 18, 28, 0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
+      }
+
+      // Fine granite mineral grain
+      for (let i = 0; i < 1800; i += 1) {
+        const px = (i * 131 + 17) % w;
+        const py = (i * 79 + 31) % h;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(8,12,20,0.11)';
+        ctx.fillRect(px, py, 2, 2);
+      }
+
+      // Deep dark damp mortar seams
+      ctx.strokeStyle = 'rgba(10, 14, 22, 0.72)';
+      ctx.lineWidth = 2.5;
+      for (let r = 0; r <= rows; r += 1) {
+        ctx.beginPath();
+        ctx.moveTo(0, r * cellH);
+        ctx.lineTo(w, r * cellH);
+        ctx.stroke();
+      }
+      for (let r = 0; r < rows; r += 1) {
+        const offsetX = r % 2 === 0 ? 0 : cellW * 0.5;
+        for (let c = 0; c <= cols; c += 1) {
+          const x = (c * cellW + offsetX) % w;
+          ctx.beginPath();
+          ctx.moveTo(x, r * cellH);
+          ctx.lineTo(x, (r + 1) * cellH);
+          ctx.stroke();
+        }
+      }
+    },
+    { repeatX, repeatY },
+  );
+}
+
+/**
+ * Wet-rain roughness map for sidewalk & road: dark patches represent glossy rain films
+ * (roughness ~0.12) that catch realistic warm streetlamp & neon reflections!
+ */
+export function createWetRoughnessTexture(repeatX: number, repeatY: number): THREE.CanvasTexture {
   return makeCanvasTexture(
     256,
     256,
     (ctx, w, h) => {
-      ctx.fillStyle = '#535B66';
+      // Damp baseline (~0.48 roughness)
+      ctx.fillStyle = '#7c7c7c';
       ctx.fillRect(0, 0, w, h);
 
-      // Subtle deterministic paver blocks (4x4 grid)
-      const cell = 64;
-      for (let gx = 0; gx < 4; gx += 1) {
-        for (let gy = 0; gy < 4; gy += 1) {
-          const shade = 78 + ((gx * 7 + gy * 13) % 14);
-          ctx.fillStyle = `rgb(${shade}, ${shade + 5}, ${shade + 12})`;
-          ctx.fillRect(gx * cell + 2, gy * cell + 2, cell - 4, cell - 4);
-        }
+      // Glossy rain film patches (darker = lower roughness = mirror-like wet sheen)
+      for (let i = 0; i < 14; i += 1) {
+        const cx = (i * 73 + 29) % w;
+        const cy = (i * 113 + 51) % h;
+        const rx = 28 + (i % 4) * 18;
+        const g = ctx.createRadialGradient(cx, cy, 3, cx, cy, rx);
+        g.addColorStop(0, 'rgba(22, 22, 22, 0.92)');
+        g.addColorStop(0.6, 'rgba(54, 54, 54, 0.55)');
+        g.addColorStop(1, 'rgba(124, 124, 124, 0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
       }
 
-      // Fine concrete grain
-      for (let i = 0; i < 650; i += 1) {
-        const px = (i * 97) % w;
-        const py = (i * 53) % h;
-        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(15,23,42,0.09)';
-        ctx.fillRect(px, py, 2, 2);
-      }
-
-      // Crisp dark mortar seams
-      ctx.strokeStyle = 'rgba(18, 24, 34, 0.55)';
+      // Mortar lines remain rougher
+      ctx.strokeStyle = 'rgba(215, 215, 215, 0.65)';
       ctx.lineWidth = 2;
-      for (let k = 0; k <= 4; k += 1) {
+      for (let y = 0; y <= h; y += 32) {
         ctx.beginPath();
-        ctx.moveTo(k * cell, 0);
-        ctx.lineTo(k * cell, h);
-        ctx.moveTo(0, k * cell);
-        ctx.lineTo(w, k * cell);
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
         ctx.stroke();
       }
     },
-    { repeatX, repeatY },
+    { repeatX, repeatY, srgb: false },
+  );
+}
+
+/**
+ * Matching stone bevel bump map for tactile depth under grazing streetlights.
+ */
+export function createSidewalkBumpTexture(repeatX: number, repeatY: number): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#c8c8c8';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 900; i += 1) {
+        const px = (i * 97) % w;
+        const py = (i * 59) % h;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.14)' : 'rgba(90,90,90,0.16)';
+        ctx.fillRect(px, py, 2, 2);
+      }
+      ctx.strokeStyle = '#181818';
+      ctx.lineWidth = 3;
+      const cellW = w / 4;
+      const cellH = h / 8;
+      for (let r = 0; r <= 8; r += 1) {
+        ctx.beginPath();
+        ctx.moveTo(0, r * cellH);
+        ctx.lineTo(w, r * cellH);
+        ctx.stroke();
+      }
+      for (let r = 0; r < 8; r += 1) {
+        const ox = r % 2 === 0 ? 0 : cellW * 0.5;
+        for (let c = 0; c <= 4; c += 1) {
+          const x = (c * cellW + ox) % w;
+          ctx.beginPath();
+          ctx.moveTo(x, r * cellH);
+          ctx.lineTo(x, (r + 1) * cellH);
+          ctx.stroke();
+        }
+      }
+    },
+    { repeatX, repeatY, srgb: false },
   );
 }
 
@@ -163,39 +277,66 @@ export function createTactileTileTextures(
     h: number,
     isBump: boolean,
   ) => {
-    ctx.fillStyle = isBump ? '#303030' : '#D99B16';
+    ctx.fillStyle = isBump ? '#222222' : '#AE7E18';
     ctx.fillRect(0, 0, w, h);
 
-    // Tile seam outline
-    ctx.strokeStyle = isBump ? '#141414' : '#9E6E0B';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(2, 2, w - 4, h - 4);
+    if (!isBump) {
+      // Subtle real-world weathered stone/rubber micro-grain
+      for (let i = 0; i < 420; i += 1) {
+        const px = (i * 83 + 11) % w;
+        const py = (i * 59 + 19) % h;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,244,200,0.08)' : 'rgba(42,26,4,0.16)';
+        ctx.fillRect(px, py, 2, 2);
+      }
+    }
+
+    // Crisp recessed tile joint border
+    ctx.strokeStyle = isBump ? '#0a0a0a' : '#5E4208';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, w - 6, h - 6);
 
     if (kind === 'line-h') {
-      // 4 raised longitudinal directional bars running along X (east-west)
+      // 4 raised longitudinal directional bars running along X (east-west) with crisp 3D shading
       const bars = 4;
       const gap = h / bars;
       for (let i = 0; i < bars; i += 1) {
-        const y = i * gap + gap * 0.24;
-        const bh = gap * 0.48;
-        ctx.fillStyle = isBump ? '#F0F0F0' : '#FFD147';
-        ctx.fillRect(10, y, w - 20, bh);
-        if (!isBump) {
-          ctx.fillStyle = '#B57F0C';
-          ctx.fillRect(10, y + bh - 4, w - 20, 4);
+        const y = i * gap + gap * 0.25;
+        const bh = gap * 0.46;
+        if (isBump) {
+          ctx.fillStyle = '#F5F5F5';
+          ctx.fillRect(14, y, w - 28, bh);
+        } else {
+          const grad = ctx.createLinearGradient(0, y, 0, y + bh);
+          grad.addColorStop(0, '#F6CA54');
+          grad.addColorStop(0.28, '#E0A828');
+          grad.addColorStop(0.82, '#C28A14');
+          grad.addColorStop(1, '#755209');
+          ctx.fillStyle = grad;
+          ctx.fillRect(14, y, w - 28, bh);
+          // Cast dark groove shadow just below each rib
+          ctx.fillStyle = 'rgba(28, 18, 4, 0.42)';
+          ctx.fillRect(14, y + bh, w - 28, 5);
         }
       }
     } else if (kind === 'line-v') {
       const bars = 4;
       const gap = w / bars;
       for (let i = 0; i < bars; i += 1) {
-        const x = i * gap + gap * 0.24;
-        const bw = gap * 0.48;
-        ctx.fillStyle = isBump ? '#F0F0F0' : '#FFD147';
-        ctx.fillRect(x, 10, bw, h - 20);
-        if (!isBump) {
-          ctx.fillStyle = '#B57F0C';
-          ctx.fillRect(x + bw - 4, 10, 4, h - 20);
+        const x = i * gap + gap * 0.25;
+        const bw = gap * 0.46;
+        if (isBump) {
+          ctx.fillStyle = '#F5F5F5';
+          ctx.fillRect(x, 14, bw, h - 28);
+        } else {
+          const grad = ctx.createLinearGradient(x, 0, x + bw, 0);
+          grad.addColorStop(0, '#F6CA54');
+          grad.addColorStop(0.28, '#E0A828');
+          grad.addColorStop(0.82, '#C28A14');
+          grad.addColorStop(1, '#755209');
+          ctx.fillStyle = grad;
+          ctx.fillRect(x, 14, bw, h - 28);
+          ctx.fillStyle = 'rgba(28, 18, 4, 0.42)';
+          ctx.fillRect(x + bw, 14, 5, h - 28);
         }
       }
     } else {
@@ -205,18 +346,24 @@ export function createTactileTileTextures(
         for (let gy = 0; gy < 4; gy += 1) {
           const cx = gx * step + step / 2;
           const cy = gy * step + step / 2;
-          const grad = ctx.createRadialGradient(cx - 3, cy - 3, 2, cx, cy, step * 0.3);
+          if (!isBump) {
+            ctx.fillStyle = 'rgba(30, 20, 5, 0.35)';
+            ctx.beginPath();
+            ctx.arc(cx + 3, cy + 4, step * 0.29, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          const grad = ctx.createRadialGradient(cx - 4, cy - 4, 2, cx, cy, step * 0.3);
           if (isBump) {
             grad.addColorStop(0, '#FFFFFF');
-            grad.addColorStop(1, '#505050');
+            grad.addColorStop(1, '#383838');
           } else {
-            grad.addColorStop(0, '#FFE480');
-            grad.addColorStop(0.7, '#F4B83A');
-            grad.addColorStop(1, '#9E6E0B');
+            grad.addColorStop(0, '#FBE082');
+            grad.addColorStop(0.65, '#DC9F1E');
+            grad.addColorStop(1, '#7D580B');
           }
           ctx.fillStyle = grad;
           ctx.beginPath();
-          ctx.arc(cx, cy, step * 0.28, 0, Math.PI * 2);
+          ctx.arc(cx, cy, step * 0.27, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -347,22 +494,95 @@ export function createShopfrontTexture(params: {
     ctx.fillText(params.signSub, w / 2, 206);
     ctx.textAlign = 'left';
 
-    // Ground floor warm glowing glass storefront windows & door
-    ctx.fillStyle = '#0F172A';
-    ctx.fillRect(16, 228, w - 32, 146);
+    // Ground floor warm glowing glass storefront windows & door with interior depth
+    ctx.fillStyle = '#090f19';
+    ctx.fillRect(14, 224, w - 28, 152);
 
-    const winGrad = ctx.createLinearGradient(0, 236, 0, 368);
+    const winGrad = ctx.createLinearGradient(0, 232, 0, 370);
     winGrad.addColorStop(0, params.windowGlow);
-    winGrad.addColorStop(1, 'rgba(30, 41, 59, 0.92)');
+    winGrad.addColorStop(0.55, params.windowGlow);
+    winGrad.addColorStop(1, 'rgba(18, 26, 38, 0.94)');
     ctx.fillStyle = winGrad;
-    ctx.fillRect(28, 240, 210, 126);
-    ctx.fillRect(264, 240, 218, 126);
+    ctx.fillRect(24, 236, 204, 132);
+    ctx.fillRect(244, 236, 134, 132);
+    ctx.fillRect(394, 236, 94, 132);
 
-    // Subtle interior silhouettes/shelves
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
-    ctx.fillRect(48, 305, 170, 12);
-    ctx.fillRect(48, 332, 170, 12);
-    ctx.fillRect(284, 305, 178, 12);
+    // Interior ceiling pendant light blooms inside glass
+    for (const lx of [76, 174, 310]) {
+      const lg = ctx.createRadialGradient(lx, 252, 4, lx, 268, 56);
+      lg.addColorStop(0, 'rgba(255, 252, 235, 0.95)');
+      lg.addColorStop(1, 'rgba(255, 240, 200, 0)');
+      ctx.fillStyle = lg;
+      ctx.fillRect(24, 236, 464, 132);
+    }
+
+    // Subtle interior silhouettes/shelves & diagonal rainy window glass reflection
+    ctx.fillStyle = 'rgba(12, 18, 30, 0.42)';
+    ctx.fillRect(36, 304, 180, 10);
+    ctx.fillRect(36, 330, 180, 10);
+    ctx.fillRect(256, 312, 110, 12);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.09)';
+    ctx.beginPath();
+    ctx.moveTo(40, 236);
+    ctx.lineTo(105, 236);
+    ctx.lineTo(62, 368);
+    ctx.lineTo(24, 368);
+    ctx.closePath();
+    ctx.fill();
+  });
+}
+
+/**
+ * Projecting vertical Chinese illuminated street signboard blade (hangs perpendicular to shopfront
+ * so walking down the rainy street reveals layered glowing depth!).
+ */
+export function createVerticalSignTexture(
+  chars: string,
+  bgHex: string,
+  accentHex: string,
+): THREE.CanvasTexture {
+  return makeCanvasTexture(160, 448, (ctx, w, h) => {
+    ctx.fillStyle = bgHex;
+    ctx.fillRect(0, 0, w, h);
+
+    // Bright recessed neon frame
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 8;
+    ctx.strokeRect(10, 10, w - 20, h - 20);
+
+    // Top accent bar
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(22, 22, w - 44, 10);
+
+    const list = Array.from(chars);
+    const step = (h - 76) / Math.max(1, list.length);
+    ctx.fillStyle = '#FFFDF7';
+    ctx.font = '800 54px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    list.forEach((ch, idx) => {
+      ctx.fillText(ch, w / 2, 58 + step * (idx + 0.5));
+    });
+  });
+}
+
+/**
+ * Silky soft radial glow sprite texture for evening streetlamps, shop halos & wet ground pools
+ * (replaces flat hard-edged yellow circles!).
+ */
+export function createGlowSpriteTexture(
+  coreRgba: string,
+  midRgba: string,
+  edgeRgba: string,
+): THREE.CanvasTexture {
+  return makeCanvasTexture(128, 128, (ctx, w, h) => {
+    const g = ctx.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w / 2);
+    g.addColorStop(0, coreRgba);
+    g.addColorStop(0.28, midRgba);
+    g.addColorStop(0.65, edgeRgba);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
   });
 }
 

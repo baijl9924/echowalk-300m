@@ -16,12 +16,16 @@ import { OpticalVisionPass } from './opticalVisionPass';
 import {
   createApartmentTowerTexture,
   createAsphaltTexture,
+  createGlowSpriteTexture,
   createHazardFenceTexture,
   createMunicipalSignTexture,
   createRenovatedSidewalkTexture,
   createShopfrontTexture,
+  createSidewalkBumpTexture,
   createSidewalkTexture,
   createTactileTileTextures,
+  createVerticalSignTexture,
+  createWetRoughnessTexture,
   createZebraTexture,
 } from './proceduralTextures';
 
@@ -143,12 +147,40 @@ function buildRealisticCar(axis: 'horizontal' | 'vertical', bodyColorHex: number
   const tireMat = new THREE.MeshStandardMaterial({ color: 0x111318, roughness: 0.9 });
   const headMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const tailMat = new THREE.MeshBasicMaterial({ color: 0xff2b2b });
-  const beamMat = new THREE.MeshBasicMaterial({
-    color: 0xfff3cc,
+  const beamMat = new THREE.ShaderMaterial({
     transparent: true,
-    opacity: axis === 'vertical' ? 0.36 : 0.24,
     depthWrite: false,
     side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uColor: { value: new THREE.Color(0xfff1cc) },
+      uOpacity: { value: axis === 'vertical' ? 0.26 : 0.16 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      void main() {
+        vUv = uv;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewPos = -mvPos.xyz;
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewPos;
+      void main() {
+        float ndotv = abs(dot(normalize(vNormalView), normalize(vViewPos)));
+        float edgeSoft = pow(clamp(ndotv, 0.0, 1.0), 2.2);
+        float lenFade = pow(smoothstep(0.0, 0.94, vUv.y), 1.8) * smoothstep(1.0, 0.90, vUv.y);
+        gl_FragColor = vec4(uColor, edgeSoft * lenFade * uOpacity);
+      }
+    `,
   });
 
   const lower = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.78, 1.92), paintMat);
@@ -452,6 +484,12 @@ export class FirstPersonSonarWorld {
   private sidewalkMat!: THREE.MeshStandardMaterial;
   private oldSidewalkTex!: THREE.CanvasTexture;
   private newSidewalkTex!: THREE.CanvasTexture;
+  private wetRoughnessTex!: THREE.CanvasTexture;
+  private sidewalkBumpTex!: THREE.CanvasTexture;
+  private skyDomeMat!: THREE.ShaderMaterial;
+  private readonly lampGlowMat: THREE.SpriteMaterial;
+  private readonly lampConeMat: THREE.ShaderMaterial;
+  private readonly groundPoolMat: THREE.MeshBasicMaterial;
   private readonly bikeBaySignTex: THREE.CanvasTexture;
   private readonly audibleSignTex: THREE.CanvasTexture;
   private isWarmNight = false;
@@ -506,6 +544,64 @@ export class FirstPersonSonarWorld {
     this.tactileV = createTactileTileTextures('line-v', 1, 1);
     this.tactileDot = createTactileTileTextures('dot', 1, 1);
     this.fenceTex = createHazardFenceTexture(4);
+    this.lampGlowMat = new THREE.SpriteMaterial({
+      map: createGlowSpriteTexture(
+        'rgba(255, 248, 224, 0.95)',
+        'rgba(255, 206, 118, 0.45)',
+        'rgba(255, 168, 72, 0.08)',
+      ),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.lampConeMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uColor: { value: new THREE.Color(0xffd48a) },
+        uOpacity: { value: 0.28 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        varying vec3 vNormalView;
+        varying vec3 vViewPos;
+        void main() {
+          vUv = uv;
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          vViewPos = -mvPos.xyz;
+          vNormalView = normalize(normalMatrix * normal);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        varying vec2 vUv;
+        varying vec3 vNormalView;
+        varying vec3 vViewPos;
+        void main() {
+          // Soft Fresnel silhouette fade so rain-mist cones never show sharp triangular edges!
+          float ndotv = abs(dot(normalize(vNormalView), normalize(vViewPos)));
+          float edgeSoft = pow(clamp(ndotv, 0.0, 1.0), 2.35);
+          // Smooth vertical falloff from lantern top (vUv.y = 1) down to misty street floor (vUv.y = 0)
+          float vertFade = pow(smoothstep(0.0, 0.96, vUv.y), 1.75) * smoothstep(1.0, 0.90, vUv.y);
+          float alpha = edgeSoft * vertFade * uOpacity;
+          gl_FragColor = vec4(uColor, alpha);
+        }
+      `,
+    });
+    this.groundPoolMat = new THREE.MeshBasicMaterial({
+      map: createGlowSpriteTexture(
+        'rgba(255, 214, 134, 0.24)',
+        'rgba(255, 190, 96, 0.11)',
+        'rgba(255, 170, 72, 0.02)',
+      ),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
     this.bikeBaySignTex = createMunicipalSignTexture(
       '非机动车规范停放区',
       '请勿占用黄色盲道 · 多推半米',
@@ -631,13 +727,48 @@ export class FirstPersonSonarWorld {
   }
 
   private setupLighting(): void {
-    // Twilight ambient sky/ground fill
-    this.hemiLight = new THREE.HemisphereLight(0x88b4e8, 0x262e3d, 0.92);
+    // Atmospheric twilight metropolitan sky dome (deep stormy indigo zenith -> misty urban horizon glow!)
+    this.skyDomeMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        uZenith: { value: new THREE.Color(0x050912) },
+        uMid: { value: new THREE.Color(0x111c2e) },
+        uHorizon: { value: new THREE.Color(0x282732) },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uZenith;
+        uniform vec3 uMid;
+        uniform vec3 uHorizon;
+        varying vec3 vWorldPos;
+        void main() {
+          float h = clamp(normalize(vWorldPos - vec3(170.0, 0.0, 60.0)).y, 0.0, 1.0);
+          vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.22, h));
+          col = mix(col, uZenith, smoothstep(0.18, 0.72, h));
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(460, 24, 16), this.skyDomeMat);
+    skyDome.position.set(170, 0, 60);
+    this.scene.add(skyDome);
+
+    // Restrained twilight ambient fill so warm streetlamp & storefront pools sculpt real 3D light/shadow contrast
+    this.hemiLight = new THREE.HemisphereLight(0x6e98cc, 0x1a2230, 0.58);
     this.scene.add(this.hemiLight);
 
-    // Soft dusk moon / city-sky directional key light
-    this.dirLight = new THREE.DirectionalLight(0xcfe4ff, 0.85);
-    this.dirLight.position.set(80, 90, 40);
+    // Cool rainy moon/sky key light grazing across wet pavement & bump maps
+    this.dirLight = new THREE.DirectionalLight(0xa8c8f0, 0.52);
+    this.dirLight.position.set(80, 65, 110);
     this.scene.add(this.dirLight);
   }
 
@@ -660,32 +791,48 @@ export class FirstPersonSonarWorld {
     this.isWarmNight = warmClearNight;
     if (warmClearNight) {
       this.scene.background = new THREE.Color(0x131d2d);
-      this.scene.fog = new THREE.FogExp2(0x162132, 0.0088);
+      this.scene.fog = new THREE.FogExp2(0x162132, 0.0078);
+      if (this.skyDomeMat) {
+        this.skyDomeMat.uniforms.uZenith.value.setHex(0x0a1324);
+        this.skyDomeMat.uniforms.uMid.value.setHex(0x1a2940);
+        this.skyDomeMat.uniforms.uHorizon.value.setHex(0x3a322d);
+      }
       this.hemiLight.color.setHex(0xffe5bc);
       this.hemiLight.groundColor.setHex(0x3c3227);
-      this.hemiLight.intensity = 1.28;
+      this.hemiLight.intensity = 1.12;
       this.dirLight.color.setHex(0xffdfa3);
-      this.dirLight.intensity = 1.18;
+      this.dirLight.intensity = 1.05;
       this.drizzleLines.visible = false;
+      this.lampConeMat.uniforms.uOpacity.value = 0.12;
       if (this.puddleMesh) this.puddleMesh.visible = false;
       if (this.sidewalkMat && this.newSidewalkTex) {
         this.sidewalkMat.map = this.newSidewalkTex;
+        this.sidewalkMat.roughnessMap = null;
         this.sidewalkMat.roughness = 0.72;
+        this.sidewalkMat.metalness = 0.05;
         this.sidewalkMat.needsUpdate = true;
       }
     } else {
-      this.scene.background = new THREE.Color(0x0c131d);
-      this.scene.fog = new THREE.FogExp2(0x0d1520, 0.0155);
-      this.hemiLight.color.setHex(0x88b4e8);
-      this.hemiLight.groundColor.setHex(0x262e3d);
-      this.hemiLight.intensity = 0.92;
-      this.dirLight.color.setHex(0xcfe4ff);
-      this.dirLight.intensity = 0.85;
+      this.scene.background = new THREE.Color(0x0b121c);
+      this.scene.fog = new THREE.FogExp2(0x0d1522, 0.0118);
+      if (this.skyDomeMat) {
+        this.skyDomeMat.uniforms.uZenith.value.setHex(0x050912);
+        this.skyDomeMat.uniforms.uMid.value.setHex(0x111c2e);
+        this.skyDomeMat.uniforms.uHorizon.value.setHex(0x282732);
+      }
+      this.hemiLight.color.setHex(0x6e98cc);
+      this.hemiLight.groundColor.setHex(0x1a2230);
+      this.hemiLight.intensity = 0.58;
+      this.dirLight.color.setHex(0xa8c8f0);
+      this.dirLight.intensity = 0.52;
       this.drizzleLines.visible = true;
+      this.lampConeMat.uniforms.uOpacity.value = 0.28;
       if (this.puddleMesh) this.puddleMesh.visible = true;
       if (this.sidewalkMat && this.oldSidewalkTex) {
         this.sidewalkMat.map = this.oldSidewalkTex;
-        this.sidewalkMat.roughness = 0.86;
+        this.sidewalkMat.roughnessMap = this.wetRoughnessTex;
+        this.sidewalkMat.roughness = 0.68;
+        this.sidewalkMat.metalness = 0.16;
         this.sidewalkMat.needsUpdate = true;
       }
     }
@@ -699,13 +846,18 @@ export class FirstPersonSonarWorld {
     const cwX = toM(WORLD_CONFIG.CROSSWALK_X);
     const cwW = toM(WORLD_CONFIG.CROSSWALK_W);
 
-    // 1. Textured Urban Stone Sidewalk (swaps to clean freshly-repaved sandstone granite after remodel!)
-    this.oldSidewalkTex = createSidewalkTexture(52, 12);
-    this.newSidewalkTex = createRenovatedSidewalkTexture(52, 12);
+    // 1. Textured Wet Urban Granite Sidewalk (with specular puddle roughnessMap & bevel bumpMap!)
+    this.oldSidewalkTex = createSidewalkTexture(56, 14);
+    this.newSidewalkTex = createRenovatedSidewalkTexture(56, 14);
+    this.wetRoughnessTex = createWetRoughnessTexture(26, 7);
+    this.sidewalkBumpTex = createSidewalkBumpTexture(56, 14);
     this.sidewalkMat = new THREE.MeshStandardMaterial({
       map: this.oldSidewalkTex,
-      roughness: 0.86,
-      metalness: 0.05,
+      roughnessMap: this.wetRoughnessTex,
+      bumpMap: this.sidewalkBumpTex,
+      bumpScale: 0.045,
+      roughness: 0.68,
+      metalness: 0.16,
     });
     const swMesh = new THREE.Mesh(new THREE.PlaneGeometry(worldW, swBot - swTop), this.sidewalkMat);
     swMesh.rotation.x = -Math.PI / 2;
@@ -771,16 +923,19 @@ export class FirstPersonSonarWorld {
     this.scene.add(curbWest, curbEast);
 
     // 3. Authentic Lit Chinese Street Shopfront Buildings along North Side
+    //    with 3D protruding rain awnings, fascia cornice trim, projecting vertical neon sign blades & warm wet-stone light spill!
     const shopConfigs = [
-      { x: 18, w: 30, h: 10.5, title: '阳光社区大门', sub: '起点 · 距药店 300m', bg: '#1E3A5F', glow: '#FDE68A' },
-      { x: 54, w: 36, h: 11.5, title: '24H 便利超市', sub: '生鲜 · 日用 · 热饮', bg: '#0F4C81', glow: '#BAE6FD' },
-      { x: 96, w: 36, h: 10.0, title: '老街早点铺', sub: '豆浆 · 包子 · 面点', bg: '#7C2D12', glow: '#FED7AA' },
-      { x: 140, w: 34, h: 11.0, title: '文具打印店', sub: '复印 · 论文装订', bg: '#1E293B', glow: '#E2E8F0' },
-      { x: 222, w: 36, h: 10.5, title: '巷口面馆', sub: '特色拌面 · 营业至23:00', bg: '#881337', glow: '#FDE68A' },
-      { x: 264, w: 36, h: 9.8, title: '街角手冲咖啡', sub: 'CORNER COFFEE · 外摆区', bg: '#451A03', glow: '#FDBA74' },
-      { x: 308, w: 36, h: 11.5, title: '24H 社区大药房', sub: '医保定点 · 夜间窗口', bg: '#065F46', glow: '#A7F3D0' },
+      { x: 18, w: 30, h: 10.5, title: '阳光社区大门', sub: '起点 · 距药店 300m', blade: '阳光社区', bg: '#1E3A5F', accent: '#60A5FA', glow: '#FDE68A', glowHex: 0xfde68a },
+      { x: 54, w: 36, h: 11.5, title: '24H 便利超市', sub: '生鲜 · 日用 · 热饮', blade: '便利超市', bg: '#0F4C81', accent: '#38BDF8', glow: '#BAE6FD', glowHex: 0xbae6fd },
+      { x: 96, w: 36, h: 10.0, title: '老街早点铺', sub: '豆浆 · 包子 · 面点', blade: '老街早点', bg: '#7C2D12', accent: '#FB923C', glow: '#FED7AA', glowHex: 0xfed7aa },
+      { x: 140, w: 34, h: 11.0, title: '文具打印店', sub: '复印 · 论文装订', blade: '文具打印', bg: '#1E293B', accent: '#94A3B8', glow: '#E2E8F0', glowHex: 0xdbeafe },
+      { x: 222, w: 36, h: 10.5, title: '巷口面馆', sub: '特色拌面 · 营业至23:00', blade: '巷口面馆', bg: '#881337', accent: '#FB7185', glow: '#FDE68A', glowHex: 0xfdba74 },
+      { x: 264, w: 36, h: 9.8, title: '街角手冲咖啡', sub: 'CORNER COFFEE · 外摆区', blade: '手冲咖啡', bg: '#451A03', accent: '#F59E0B', glow: '#FDBA74', glowHex: 0xfdba74 },
+      { x: 308, w: 36, h: 11.5, title: '24H 社区大药房', sub: '医保定点 · 夜间窗口', blade: '24H药房', bg: '#065F46', accent: '#34D399', glow: '#A7F3D0', glowHex: 0x6ee7b7 },
     ];
-    const sideWallMat = new THREE.MeshStandardMaterial({ color: 0x252f3f, roughness: 0.9 });
+    const sideWallMat = new THREE.MeshStandardMaterial({ color: 0x222c3c, roughness: 0.9 });
+    const awningMat = new THREE.MeshStandardMaterial({ color: 0x1b2534, roughness: 0.48, metalness: 0.55 });
+    const strutMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.35, metalness: 0.78 });
 
     for (const s of shopConfigs) {
       const facadeTex = createShopfrontTexture({
@@ -788,21 +943,76 @@ export class FirstPersonSonarWorld {
         signSub: s.sub,
         signBg: s.bg,
         signText: '#FFFFFF',
-        wallColor: '#313D50',
+        wallColor: '#2B3648',
         windowGlow: s.glow,
       });
       const frontMat = new THREE.MeshStandardMaterial({
         map: facadeTex,
         emissiveMap: facadeTex,
         emissive: new THREE.Color(0xffffff),
-        emissiveIntensity: 0.42,
-        roughness: 0.78,
+        emissiveIntensity: 0.56,
+        roughness: 0.72,
       });
       // Box material order: +x, -x, +y, -y, +z (facing south onto sidewalk!), -z
       const mats = [sideWallMat, sideWallMat, sideWallMat, sideWallMat, frontMat, sideWallMat];
       const bldg = new THREE.Mesh(new THREE.BoxGeometry(s.w, s.h, 12), mats);
       bldg.position.set(s.x, s.h / 2, swTop - 6.1);
       this.scene.add(bldg);
+
+      // 3D protruding rain awning / storefront canopy with angled steel overhang & vertical pillars
+      const awning = new THREE.Mesh(new THREE.BoxGeometry(s.w - 1.2, 0.22, 3.4), awningMat);
+      awning.position.set(s.x, 4.35, swTop + 1.55);
+      awning.rotation.x = 0.14;
+      const cornice = new THREE.Mesh(new THREE.BoxGeometry(s.w + 0.4, 0.42, 0.7), sideWallMat);
+      cornice.position.set(s.x, s.h - 0.15, swTop + 0.15);
+      this.scene.add(awning, cornice);
+
+      for (const sx of [-s.w * 0.44, s.w * 0.44]) {
+        const col = new THREE.Mesh(new THREE.BoxGeometry(0.32, 4.3, 0.32), strutMat);
+        col.position.set(s.x + sx, 2.15, swTop + 2.95);
+        this.scene.add(col);
+      }
+
+      // Projecting 3D illuminated vertical Chinese neon sign blade (visible in layered depth down the street!)
+      const bladeTex = createVerticalSignTexture(s.blade, s.bg, s.accent);
+      const bladeFaceMat = new THREE.MeshStandardMaterial({
+        map: bladeTex,
+        emissiveMap: bladeTex,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: 0.85,
+        roughness: 0.3,
+      });
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.36, 4.2, 1.55), [
+        bladeFaceMat,
+        bladeFaceMat,
+        strutMat,
+        strutMat,
+        strutMat,
+        strutMat,
+      ]);
+      blade.position.set(s.x + s.w * 0.32, 6.7, swTop + 1.25);
+      const bracketTop = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 1.3), strutMat);
+      bracketTop.position.set(s.x + s.w * 0.32, 8.2, swTop + 0.55);
+      const bracketBot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 1.3), strutMat);
+      bracketBot.position.set(s.x + s.w * 0.32, 5.2, swTop + 0.55);
+      this.scene.add(blade, bracketTop, bracketBot);
+
+      // Warm wet-pavement storefront reflection pool spilling out from the glowing glass windows
+      const spillMat = new THREE.MeshBasicMaterial({
+        map: createGlowSpriteTexture(
+          'rgba(255, 240, 200, 0.24)',
+          'rgba(255, 215, 145, 0.10)',
+          'rgba(255, 195, 110, 0.01)',
+        ),
+        color: s.glowHex,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const spill = new THREE.Mesh(new THREE.PlaneGeometry(s.w * 0.88, 12.5), spillMat);
+      spill.rotation.x = -Math.PI / 2;
+      spill.position.set(s.x, 0.016, swTop + 5.8);
+      this.scene.add(spill);
     }
 
     // 3B. Complete 360° Chinese Evening City Skyline (so no side ever looks like empty void!):
@@ -890,51 +1100,146 @@ export class FirstPersonSonarWorld {
       this.scene.add(tb);
     });
 
-    // 4. Warm Evening Streetlamps lining BOTH sides of the avenue (casts authentic warm pools & glare halos!)
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.4, metalness: 0.7 });
-    const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffdf99 });
-    const haloMat = new THREE.MeshBasicMaterial({
-      color: 0xffc864,
-      transparent: true,
-      opacity: 0.24,
-      depthWrite: false,
-    });
+    // 4. Warm Evening Streetlamps with Soft Additive Halo Sprites, Volumetric Rain Cones & Wet Ground Pools!
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.36, metalness: 0.78 });
+    const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfff0c8 });
+    const coneGeo = new THREE.ConeGeometry(3.4, 5.8, 16, 1, true);
+    const pedConeGeo = new THREE.ConeGeometry(2.6, 4.7, 14, 1, true);
+    const poolGeo = new THREE.PlaneGeometry(13.5, 13.5);
+    const pedPoolGeo = new THREE.PlaneGeometry(11.5, 11.5);
+
+    const addStreetLamp = (
+      lx: number,
+      lz: number,
+      armDz: number,
+      height: number,
+      withPointLight: boolean,
+      lightIntensity = 42,
+      lightDist = 36,
+    ) => {
+      const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08, 0.125, height, 8),
+        poleMat,
+      );
+      post.position.set(lx, height / 2, lz);
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.45, 8), poleMat);
+      base.position.set(lx, 0.225, lz);
+      const armLen = Math.abs(armDz);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.1, armLen), poleMat);
+      arm.position.set(lx, height - 0.16, lz + armDz * 0.5);
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.68), poleMat);
+      const headZ = lz + armDz;
+      hood.position.set(lx, height - 0.18, headZ);
+
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), bulbMat);
+      bulb.position.set(lx, height - 0.28, headZ);
+
+      // Silky soft radial glow sprite (ZERO flat hard-edged yellow circles!)
+      const glow = new THREE.Sprite(this.lampGlowMat);
+      glow.position.set(lx, height - 0.28, headZ);
+      glow.scale.set(2.8, 2.8, 1);
+
+      // Subtle atmospheric rain-mist volumetric light cone descending from the fixture
+      const cone = new THREE.Mesh(height > 5.5 ? coneGeo : pedConeGeo, this.lampConeMat);
+      const coneH = height > 5.5 ? 5.8 : 4.7;
+      cone.position.set(lx, height - 0.3 - coneH / 2, headZ);
+
+      // Warm golden wet-pavement specular pool directly beneath the lamp
+      const pool = new THREE.Mesh(height > 5.5 ? poolGeo : pedPoolGeo, this.groundPoolMat);
+      pool.rotation.x = -Math.PI / 2;
+      pool.position.set(lx, 0.018, headZ);
+
+      this.scene.add(post, base, arm, hood, bulb, glow, cone, pool);
+
+      if (withPointLight) {
+        const ptLight = new THREE.PointLight(0xffcb78, lightIntensity, lightDist, 1.38);
+        ptLight.position.set(lx, height - 0.55, headZ);
+        this.scene.add(ptLight);
+      }
+    };
+
+    // Outer avenue curb lamps (soft glow sprites + rain cones + ground pools; keep PointLights focused on inner walking corridor for 60fps!)
     const lampPositionsX = [26, 72, 120, 165, 214, 260, 304];
     for (const lx of lampPositionsX) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 6.4, 8), poleMat);
-      post.position.set(lx, 3.2, swBot - 0.5);
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 1.8), poleMat);
-      arm.position.set(lx, 6.2, swBot - 1.3);
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), bulbMat);
-      bulb.position.set(lx, 6.08, swBot - 2.05);
-      const halo = new THREE.Mesh(new THREE.SphereGeometry(0.75, 10, 10), haloMat);
-      halo.position.set(lx, 6.08, swBot - 2.05);
-      this.scene.add(post, arm, bulb, halo);
+      addStreetLamp(lx, swBot - 0.5, -1.65, 6.4, false);
 
-      // Warm sodium point light pools every lamp to illuminate bikes, pedestrians & wet stone
-      const ptLight = new THREE.PointLight(0xffcb78, 28, 36, 1.45);
-      ptLight.position.set(lx, 5.7, swBot - 2.2);
-      this.scene.add(ptLight);
-
-      // Opposite-side avenue streetlamp pole + warm glow globe (completes urban depth across the road!)
       const oppPost = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 6.4, 8), poleMat);
       oppPost.position.set(lx + 12, 3.2, swBot + 23.8);
-      const oppBulb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), bulbMat);
+      const oppBulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), bulbMat);
       oppBulb.position.set(lx + 12, 6.1, swBot + 22.4);
-      const oppHalo = new THREE.Mesh(new THREE.SphereGeometry(0.85, 8, 8), haloMat);
-      oppHalo.position.set(lx + 12, 6.1, swBot + 22.4);
-      this.scene.add(oppPost, oppBulb, oppHalo);
+      const oppGlow = new THREE.Sprite(this.lampGlowMat);
+      oppGlow.position.set(lx + 12, 6.1, swBot + 22.4);
+      oppGlow.scale.set(3.2, 3.2, 1);
+      this.scene.add(oppPost, oppBulb, oppGlow);
     }
 
-    // 5. Realistic Street Trees + Steel Anti-Parking Bollards + Municipal Trash Bins + Bus Stop Shelter
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b382a, roughness: 0.92 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x1f4733, roughness: 0.85 });
+    // Inner pedestrian promenade lamps lining BOTH sides of the walking corridor (safely clear of all obstacles & detours!)
+    // Uses 5 strategic high-reach PointLights + additive wet pools & rain cones for lush chiaroscuro at silky 60fps!
+    const northPromenadeLamps: Array<[number, number, boolean]> = [
+      [28, 42.0, true],
+      [71.5, 43.2, true], // hero golden pool illuminating the #1 tangled shared bikes & opening cinema shot!
+      [110, 42.0, false],
+      [152, 42.0, true],
+      [226, 42.0, true],
+      [294, 42.0, false],
+    ];
+    for (const [lx, lz, hasLight] of northPromenadeLamps) {
+      addStreetLamp(lx, lz, 1.35, 5.1, hasLight, lx === 71.5 ? 64 : 52, lx === 71.5 ? 52 : 46);
+    }
+
+    const southPromenadeLamps: Array<[number, number, boolean]> = [
+      [42, 74.8, false],
+      [88, 74.8, true],
+      [118, 74.8, false],
+      [168, 74.8, false],
+      [224, 74.8, false],
+      [266, 74.8, true],
+      [302, 74.8, false],
+    ];
+    for (const [lx, lz, hasLight] of southPromenadeLamps) {
+      addStreetLamp(lx, lz, -1.35, 5.1, hasLight, 50, 46);
+    }
+
+    // 5. Multi-Tiered Urban Street Trees with Stone Tree-Pit Curbs + Promenade Planters + Bollards + Bus Stop
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3b2c22, roughness: 0.94 });
+    const leafDarkMat = new THREE.MeshStandardMaterial({ color: 0x163326, roughness: 0.86 });
+    const leafMidMat = new THREE.MeshStandardMaterial({ color: 0x204735, roughness: 0.82 });
+    const treeCurbMat = new THREE.MeshStandardMaterial({ color: 0x525e6e, roughness: 0.84 });
+    const treeSoilMat = new THREE.MeshStandardMaterial({ color: 0x28211b, roughness: 0.98 });
+
+    const addLayeredTree = (tx: number, tz: number, scale = 1.0) => {
+      const pit = new THREE.Mesh(new THREE.BoxGeometry(2.1 * scale, 0.16, 2.1 * scale), treeCurbMat);
+      pit.position.set(tx, 0.08, tz);
+      const soil = new THREE.Mesh(new THREE.BoxGeometry(1.7 * scale, 0.18, 1.7 * scale), treeSoilMat);
+      soil.position.set(tx, 0.08, tz);
+      const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.14 * scale, 0.22 * scale, 3.0 * scale, 8),
+        trunkMat,
+      );
+      trunk.position.set(tx, 1.5 * scale, tz);
+      const c1 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.55 * scale, 1), leafDarkMat);
+      c1.position.set(tx, 3.85 * scale, tz);
+      c1.scale.set(1.15, 0.85, 1.1);
+      const c2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.22 * scale, 1), leafMidMat);
+      c2.position.set(tx + 0.72 * scale, 3.35 * scale, tz - 0.45 * scale);
+      const c3 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.15 * scale, 1), leafDarkMat);
+      c3.position.set(tx - 0.65 * scale, 3.45 * scale, tz + 0.52 * scale);
+      this.scene.add(pit, soil, trunk, c1, c2, c3);
+    };
+
     for (const tx of [38, 66, 96, 128, 158, 224, 256, 288]) {
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 2.8, 8), trunkMat);
-      trunk.position.set(tx, 1.4, swBot - 1.1);
-      const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(1.75, 1), leafMat);
-      crown.position.set(tx, 3.8, swBot - 1.1);
-      this.scene.add(trunk, crown);
+      addLayeredTree(tx, swBot - 1.3, 1.05);
+    }
+    // Inner boulevard framing trees safely outside obstacle & detour lanes (adds immediate 3D parallax!)
+    for (const [tx, tz] of [
+      [48, 37.5],
+      [126, 37.5],
+      [240, 37.5],
+      [56, 78.5],
+      [104, 78.5],
+      [244, 78.5],
+    ]) {
+      addLayeredTree(tx, tz, 0.92);
     }
 
     // Steel roadside bollards & dark-green trash bins along the sidewalk edge
@@ -1102,15 +1407,38 @@ export class FirstPersonSonarWorld {
       remodel['silent-crosswalk'] &&
       remodel['construction-fence'];
     if (this.sidewalkMat && this.newSidewalkTex && this.oldSidewalkTex) {
-      this.sidewalkMat.map = allRenovated || this.isWarmNight ? this.newSidewalkTex : this.oldSidewalkTex;
-      this.sidewalkMat.roughness = allRenovated || this.isWarmNight ? 0.72 : 0.86;
+      const warmDry = allRenovated || this.isWarmNight;
+      this.sidewalkMat.map = warmDry ? this.newSidewalkTex : this.oldSidewalkTex;
+      this.sidewalkMat.roughnessMap = warmDry ? null : this.wetRoughnessTex;
+      this.sidewalkMat.roughness = warmDry ? 0.72 : 0.68;
+      this.sidewalkMat.metalness = warmDry ? 0.05 : 0.16;
       this.sidewalkMat.needsUpdate = true;
     }
 
-    // 1. Realistic 4mm-exaggerated Yellow GB 50763 Tactile Paving Tiles with Bump Maps!
+    // 1. Sleek, Proportionate GB 50763 Yellow Tactile Paving Tiles embedded in dark wet granite kerb trim!
+    //    (Narrowed visually from the 2D 5.07m collision band to realistic ~1.85m tactile ribbon so it never looks like a flat yellow highway!)
+    const tactileTrimMat = new THREE.MeshStandardMaterial({
+      color: 0x1f2733,
+      roughness: 0.45,
+      metalness: 0.14,
+    });
     for (const seg of getActiveTactileSegments(remodel)) {
-      const w = toM(seg.rect.w);
-      const d = toM(seg.rect.h);
+      const fullW = toM(seg.rect.w);
+      const fullD = toM(seg.rect.h);
+      const cx = toM(seg.rect.x) + fullW / 2;
+      const cz = toM(seg.rect.y) + fullD / 2;
+      const visW =
+        seg.kind === 'dot'
+          ? Math.min(fullW, 2.45)
+          : seg.orientation === 'vertical'
+            ? Math.min(fullW, 1.85)
+            : fullW;
+      const visD =
+        seg.kind === 'dot'
+          ? Math.min(fullD, 2.45)
+          : seg.orientation === 'horizontal'
+            ? Math.min(fullD, 1.85)
+            : fullD;
       const src =
         seg.kind === 'dot'
           ? this.tactileDot
@@ -1122,7 +1450,7 @@ export class FirstPersonSonarWorld {
       mapClone.needsUpdate = true;
       mapClone.wrapS = THREE.RepeatWrapping;
       mapClone.wrapT = THREE.RepeatWrapping;
-      mapClone.repeat.set(Math.max(1, Math.round(w / 1.2)), Math.max(1, Math.round(d / 1.2)));
+      mapClone.repeat.set(Math.max(1, Math.round(visW / 0.62)), Math.max(1, Math.round(visD / 0.62)));
 
       const bumpClone = src.bumpMap.clone();
       bumpClone.needsUpdate = true;
@@ -1133,15 +1461,22 @@ export class FirstPersonSonarWorld {
       const tileMat = new THREE.MeshStandardMaterial({
         map: mapClone,
         bumpMap: bumpClone,
-        bumpScale: 0.08,
-        roughness: 0.55,
-        emissive: 0xf4b83a,
-        emissiveIntensity: 0.22,
+        bumpScale: 0.14,
+        roughness: 0.36,
+        metalness: 0.14,
+        emissive: 0xd99b16,
+        emissiveIntensity: 0.13,
       });
 
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, 0.045, d), tileMat);
-      mesh.position.set(toM(seg.rect.x) + w / 2, 0.022, toM(seg.rect.y) + d / 2);
-      this.dynamicGroup.add(mesh);
+      const trim = new THREE.Mesh(
+        new THREE.BoxGeometry(visW + 0.28, 0.024, visD + 0.28),
+        tactileTrimMat,
+      );
+      trim.position.set(cx, 0.012, cz);
+
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(visW, 0.044, visD), tileMat);
+      mesh.position.set(cx, 0.024, cz);
+      this.dynamicGroup.add(trim, mesh);
     }
 
     // 1b. Visible Municipal Renovations for each fixed barrier (so post-remodel looks unmistakably upgraded!)
@@ -1638,14 +1973,19 @@ export class FirstPersonSonarWorld {
     this.homeboundBeacon.visible = false;
     this.groundEchoRing.visible = false;
 
-    // Gentle cinematic dolly gliding slowly along the yellow tactile path toward the 11 tangled bikes (~75m -> x=356px)!
-    const cycle = (timeSec * 0.055) % 1;
-    const camX = 42 + Math.sin(cycle * Math.PI) * 24; // cruises 42m -> 66m -> 42m smoothly facing the 11 bikes!
-    const camZ = toM(274) + Math.sin(timeSec * 0.32) * 1.1;
-    const camY = 1.95 + Math.sin(timeSec * 0.5) * 0.08;
+    // Cinematic 3/4 street-level establishing dolly:
+    // Positioned slightly south-right of the wet blind path looking diagonally northeast across
+    // the glistening yellow tactile tiles, the 11 tangled shared bikes bathed in golden rain-cone light,
+    // glowing 3D shop awnings + vertical Chinese neon sign blades, umbrella commuters & night skyline —
+    // keeping the entire visual hero cleanly framed in the right 65% of the viewport beside the Title Card!
+    const cycle = (timeSec * 0.045) % 1;
+    const drift = Math.sin(cycle * Math.PI);
+    const camX = 58.0 + drift * 11.5;
+    const camZ = 66.2 - drift * 2.2 + Math.sin(timeSec * 0.28) * 0.65;
+    const camY = 1.72 + Math.sin(timeSec * 0.45) * 0.05;
 
     this.camera.position.set(camX, camY, camZ);
-    this.camera.lookAt(camX + 26, 1.55, toM(274) + Math.cos(timeSec * 0.25) * 1.4);
+    this.camera.lookAt(84.5 + drift * 6.0, 2.35, 48.0 + Math.cos(timeSec * 0.22) * 0.8);
 
     // Keep construction beacons, rain streaks, streaming cars & umbrella pedestrians alive at 60fps!
     const blinkOn = Math.sin(timeSec * 4.0) > 0;
@@ -2913,6 +3253,14 @@ export class FirstPersonSonarWorld {
     this.fenceTex.dispose();
     this.oldSidewalkTex?.dispose();
     this.newSidewalkTex?.dispose();
+    this.wetRoughnessTex?.dispose();
+    this.sidewalkBumpTex?.dispose();
+    this.lampGlowMat.map?.dispose();
+    this.lampGlowMat.dispose();
+    this.lampConeMat.dispose();
+    this.groundPoolMat.map?.dispose();
+    this.groundPoolMat.dispose();
+    this.skyDomeMat?.dispose();
     this.bikeBaySignTex.dispose();
     this.audibleSignTex.dispose();
     this.drizzleGeo.dispose();

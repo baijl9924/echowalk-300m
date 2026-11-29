@@ -57,7 +57,7 @@ export function TitleScreen({
     <div className="pointer-events-none fixed inset-0 z-10 flex min-h-screen w-full flex-col justify-between overflow-x-hidden">
       {/* Soft edge gradient so typography reads crisply while 70% of the live 3D city breathes unobstructed */}
       <div
-        className="pointer-events-none fixed inset-0 bg-gradient-to-tr from-[#03060c]/92 via-[#04070e]/42 to-transparent"
+        className="pointer-events-none fixed inset-0 bg-gradient-to-tr from-[#03060c]/85 via-[#04070e]/35 to-transparent"
         aria-hidden="true"
       />
 

@@ -115,7 +115,7 @@ export function App() {
   }>({ active: false, pointerId: -1, startX: 0, startY: 0, lastX: 0, lastY: 0, movedPx: 0 });
 
   const pendingYawDeltaRef = useRef<number>(0);
-  const pitchRadRef = useRef<number>(-0.14);
+  const pitchRadRef = useRef<number>(-0.055);
   const walkTarget2DRef = useRef<Point | null>(null);
   const pendingSonarRef = useRef<boolean>(false);
   const pendingHelpRef = useRef<boolean>(false);
@@ -193,7 +193,7 @@ export function App() {
       pendingHelpRef.current = false;
       soundEngine.stopSpeech();
       pendingYawDeltaRef.current = 0;
-      pitchRadRef.current = -0.14;
+      pitchRadRef.current = -0.055;
       clarityAnimRef.current = 0;
       soundCaptionRemainingRef.current = 0;
       setSoundCaption(
@@ -555,15 +555,20 @@ export function App() {
         } else if (peekingClearRef.current) {
           targetClarity = 1;
         } else {
-          const phase = t % 9.6;
-          if (phase < 2.8) {
+          // Showcase the crisp rainy 3D Chinese street for most of the Title Screen,
+          // then briefly breathe into a soft bokeh preview of the selected visual perspective
+          const phase = t % 11.2;
+          const previewFloor = visionModeRef.current === 'light-perception' ? 0.14 : 0.24;
+          if (phase < 5.6) {
             targetClarity = 1;
-          } else if (phase < 4.9) {
-            targetClarity = 1 - (phase - 2.8) / 2.1;
-          } else if (phase < 8.3) {
-            targetClarity = 0;
+          } else if (phase < 7.2) {
+            const p = (phase - 5.6) / 1.6;
+            targetClarity = 1 - p * (1 - previewFloor);
+          } else if (phase < 9.6) {
+            targetClarity = previewFloor;
           } else {
-            targetClarity = (phase - 8.3) / 1.3;
+            const p = (phase - 9.6) / 1.6;
+            targetClarity = previewFloor + p * (1 - previewFloor);
           }
         }
         clarityAnimRef.current += (targetClarity - clarityAnimRef.current) * Math.min(1, realDt * 5.0);

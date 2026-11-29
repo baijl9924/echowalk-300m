@@ -39,26 +39,29 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
 
   varying vec2 vUv;
 
-  // 13-tap disc bokeh optical blur kernel (authentic defocus + glare scatter)
+  // Soft Karis-style HDR firefly clamp so pinpoint wet-pavement specular glints bloom softly instead of stamping discrete tap dots!
+  vec3 sampleSoftScene(vec2 uv) {
+    vec3 c = texture(tScene, clamp(uv, vec2(0.002), vec2(0.998))).rgb;
+    float peak = max(c.r, max(c.g, c.b));
+    return c / (1.0 + peak * 0.42);
+  }
+
+  // Precomputed 12-tap Vogel golden-angle disc bokeh kernel (zero runtime trig -> blazing fast & creamy continuous bokeh!)
   vec3 sampleOpticalBlur(vec2 uv, float radiusPx) {
     vec2 px = radiusPx / max(uResolution, vec2(1.0));
-    vec3 sum = texture(tScene, uv).rgb * 0.16;
-
-    // Inner ring (6 taps)
-    sum += texture(tScene, uv + vec2( 0.50,  0.00) * px).rgb * 0.08;
-    sum += texture(tScene, uv + vec2(-0.50,  0.00) * px).rgb * 0.08;
-    sum += texture(tScene, uv + vec2( 0.25,  0.43) * px).rgb * 0.08;
-    sum += texture(tScene, uv + vec2(-0.25,  0.43) * px).rgb * 0.08;
-    sum += texture(tScene, uv + vec2( 0.25, -0.43) * px).rgb * 0.08;
-    sum += texture(tScene, uv + vec2(-0.25, -0.43) * px).rgb * 0.08;
-
-    // Outer wide bokeh ring (6 taps)
-    sum += texture(tScene, uv + vec2( 1.00,  0.00) * px).rgb * 0.06;
-    sum += texture(tScene, uv + vec2(-1.00,  0.00) * px).rgb * 0.06;
-    sum += texture(tScene, uv + vec2( 0.50,  0.86) * px).rgb * 0.06;
-    sum += texture(tScene, uv + vec2(-0.50,  0.86) * px).rgb * 0.06;
-    sum += texture(tScene, uv + vec2( 0.50, -0.86) * px).rgb * 0.06;
-    sum += texture(tScene, uv + vec2(-0.50, -0.86) * px).rgb * 0.06;
+    vec3 sum = sampleSoftScene(uv) * 0.11;
+    sum += sampleSoftScene(uv + vec2( 0.204,  0.000) * px) * 0.095;
+    sum += sampleSoftScene(uv + vec2(-0.261,  0.239) * px) * 0.090;
+    sum += sampleSoftScene(uv + vec2( 0.040, -0.455) * px) * 0.086;
+    sum += sampleSoftScene(uv + vec2( 0.351,  0.410) * px) * 0.082;
+    sum += sampleSoftScene(uv + vec2(-0.594, -0.149) * px) * 0.079;
+    sum += sampleSoftScene(uv + vec2( 0.562, -0.376) * px) * 0.076;
+    sum += sampleSoftScene(uv + vec2(-0.246,  0.694) * px) * 0.073;
+    sum += sampleSoftScene(uv + vec2(-0.300, -0.731) * px) * 0.070;
+    sum += sampleSoftScene(uv + vec2( 0.768,  0.343) * px) * 0.067;
+    sum += sampleSoftScene(uv + vec2(-0.840,  0.296) * px) * 0.064;
+    sum += sampleSoftScene(uv + vec2( 0.440, -0.825) * px) * 0.056;
+    sum += sampleSoftScene(uv + vec2( 0.258,  0.943) * px) * 0.052;
     return sum;
   }
 
@@ -75,6 +78,16 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
 
   void main() {
     vec3 sharp = texture(tScene, vUv).rgb;
+    float clarity = clamp(uClarity, 0.0, 1.0);
+
+    // Fast path: skip multi-tap optical blur entirely when in clear sighted / inspection / finale / role-swap view!
+    if (clarity >= 0.995 && uImpactAlpha <= 0.005) {
+      gl_FragColor = vec4(sharp, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      return;
+    }
+
     float aspect = uResolution.x / max(uResolution.y, 1.0);
     vec2 centered = (vUv - 0.5) * vec2(aspect, 1.0);
     float distCenter = length(centered);
@@ -84,36 +97,31 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
     vec3 impaired = sharp;
 
     if (uVisionMode == 0) {
-      // === MODE 0 (DEFAULT): 极度低视力 + 重度白内障雾化 + 强畏光眩光 ===
-      // Multi-scale stacked optical defocus (26px + 68px + 108px) completely melts crisp lines,
-      // bike spokes, and shop signs into murky indistinguishable color blobs — genuinely hard to see,
-      // while leaving a dim melted yellow smudge right underfoot so solo navigation remains playable!
-      vec3 midBlur = sampleOpticalBlur(vUv, 30.0);
-      vec3 heavyBlur = sampleOpticalBlur(vUv, 72.0);
-      vec3 wideGlare = sampleOpticalBlur(vUv, 114.0);
-      vec3 melted = midBlur * 0.24 + heavyBlur * 0.44 + wideGlare * 0.32;
+      // === MODE 0 (DEFAULT): 极度低视力 + 重度失焦雾化 + 雨夜畏光散射 ===
+      // 2-scale continuous Vogel bokeh defocus (11px + 26px) dissolves sharp lines & bike frames
+      // into smooth creamy out-of-focus halos with zero discrete dot artifacts!
+      vec3 midBlur = sampleOpticalBlur(vUv, 11.0);
+      vec3 wideBokeh = sampleOpticalBlur(vUv, 26.0);
+      vec3 melted = midBlur * 0.45 + wideBokeh * 0.55;
 
-      // Distance haze: only the nearest ~2-3m near bottom of screen retains dim tactile color;
-      // mid-to-far street ahead sinks heavily into suffocating murky dusk haze!
-      float horizonDim = smoothstep(0.16, 0.56, vUv.y);
-      float visibilityWeight = mix(0.50, 0.24, horizonDim);
+      // Distance veil: underfoot retains muted tactile color; mid-to-far sinks into rainy haze
+      float horizonDim = smoothstep(0.16, 0.60, vUv.y);
+      float visibilityWeight = mix(0.68, 0.36, horizonDim);
 
-      // Subtle central retinal cloud right over the vanishing point (makes peering ahead strenuous)
+      // Gentle central contrast loss right over the gaze axis
       vec2 gazeDelta = (vUv - vec2(0.5, 0.48)) * vec2(aspect, 1.0);
-      float centralCloud = 1.0 - smoothstep(0.06, 0.34, length(gazeDelta));
+      float centralCloud = 1.0 - smoothstep(0.06, 0.36, length(gazeDelta));
 
-      // Photophobia glare washout: intense car headlights & streetlamps bloom into milky fog
-      float wideLum = dot(wideGlare, vec3(0.2126, 0.7152, 0.0722));
-      float glareStrength = smoothstep(0.28, 0.92, wideLum);
-      vec3 milkyGlare = mix(vec3(wideLum), wideGlare, 0.35) * glareStrength * 0.78;
+      // Authentic rainy-night photophobia & bokeh bloom from streetlamps, neon blades & headlights
+      float bokehLum = dot(wideBokeh, vec3(0.2126, 0.7152, 0.0722));
+      float glareStrength = smoothstep(0.22, 0.85, bokehLum);
+      vec3 warmHaloBloom = mix(vec3(bokehLum), wideBokeh, 0.55) * glareStrength * 0.85;
 
-      vec3 murkyBase = mix(vec3(0.028, 0.033, 0.044), melted, visibilityWeight);
-      murkyBase = mix(murkyBase, vec3(0.022, 0.025, 0.033), centralCloud * 0.52);
-      impaired = murkyBase + milkyGlare;
+      vec3 murkyBase = mix(vec3(0.024, 0.032, 0.048), melted, visibilityWeight);
+      murkyBase = mix(murkyBase, vec3(0.020, 0.026, 0.038), centralCloud * 0.40);
+      impaired = murkyBase + warmHaloBloom;
 
       // Short-range mental tactile contour piercing through the low-vision blur ONLY on cane sweep!
-      // Simulates touching an obstacle / yellow ridge with your white cane so its near-field silhouette
-      // briefly crystallizes in your mind (~1.8s), then dissolves quietly back into murky fog.
       if (uCanePulse > 0.015) {
         float reachY = 1.0 - smoothstep(0.18, 0.66, vUv.y);
         float reachX = 1.0 - smoothstep(0.24, 0.56, abs(vUv.x - 0.5));
@@ -129,14 +137,13 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
         vec3 contourTint = mix(vec3(0.95, 0.85, 0.56), vec3(0.98, 0.56, 0.40), uCaneStrike);
         float pulseAlpha = uCanePulse * nearFieldMask;
 
-        // Crisp restrained tactile outline + tiny hint of local contrast inside touched foreground
-        impaired = mix(impaired, sharp * 0.72, wake * nearFieldMask * 0.22);
+        impaired = mix(impaired, sharp * 0.74, wake * nearFieldMask * 0.24);
         impaired += contourTint * sharpEdge * (crest * 1.15 + wake * 0.68) * pulseAlpha;
         impaired += contourTint * crest * 0.10 * pulseAlpha;
       }
 
-      // Heavy organic peripheral darkening (tunnel-like dusk visual fatigue)
-      impaired *= 1.0 - smoothstep(0.30, 0.96, distCenter) * 0.80;
+      // Organic peripheral fatigue vignette
+      impaired *= 1.0 - smoothstep(0.34, 0.98, distCenter) * 0.72;
     } else if (uVisionMode == 1) {
       // === MODE 1: 管状视野 (Tunnel Vision — Glaucoma / Retinitis Pigmentosa) ===
       float angle = atan(centered.y, centered.x);
@@ -165,7 +172,7 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
       // Threshold by scalar LUMINANCE (not per-channel RGB!) so yellow pavement never turns red,
       // and ONLY intense light sources (sweeping crosswalk headlights, streetlamps, pharmacy neon)
       // bleed through as ghostly pale desaturated light-perception halos!
-      vec3 superBlur = sampleOpticalBlur(vUv, 64.0);
+      vec3 superBlur = sampleOpticalBlur(vUv, 34.0);
       float lum = dot(superBlur, vec3(0.2126, 0.7152, 0.0722));
       float lightStrength = smoothstep(0.46, 1.15, lum);
       vec3 lightPerception = mix(vec3(lum), superBlur, 0.28) * lightStrength * 0.72;
