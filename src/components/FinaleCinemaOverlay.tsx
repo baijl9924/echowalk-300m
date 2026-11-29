@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import {
+  ArrowRight,
   Download,
   Footprints,
   HandHeart,
@@ -290,16 +291,32 @@ export function EpilogueOverlay({
             </button>
           </div>
 
-          <div className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-[#e9dfc9]/10 pt-3.5 text-xs text-slate-400">
-            <button
-              type="button"
-              onClick={onStartBlindReturn}
-              className="inline-flex items-center gap-1.5 text-amber-200/90 transition-colors hover:text-tactile"
-            >
-              <Footprints className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>进阶挑战：回程真实全盲 120m</span>
-            </button>
-            <span className="hidden text-slate-700 sm:inline">|</span>
+          {/* Prominent Bonus Challenge Banner: 120m True-Blind Return */}
+          <button
+            type="button"
+            onClick={onStartBlindReturn}
+            className="group mx-auto mt-4 flex w-full max-w-lg items-center justify-between gap-3 rounded-xl border border-tactile/45 bg-gradient-to-r from-tactile/15 via-[#18130a]/90 to-[#0e1522]/90 px-4 py-3 text-left transition-all hover:border-tactile hover:from-tactile/25"
+          >
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-tactile/40 bg-tactile/15 text-tactile">
+                <Footprints className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-sm font-extrabold text-[#f7e7be]">
+                  进阶玩法 · 回程真实全盲挑战（120m）
+                </p>
+                <p className="mt-0.5 text-xs text-slate-300/90">
+                  关掉微弱余光，仅凭盲杖触觉与车流声逆行穿越围挡与无声路口
+                </p>
+              </div>
+            </div>
+            <ArrowRight
+              className="h-4 w-4 shrink-0 text-tactile transition-transform group-hover:translate-x-1"
+              aria-hidden="true"
+            />
+          </button>
+
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 border-t border-[#e9dfc9]/10 pt-3.5 text-xs text-slate-300 sm:text-[13px]">
             <button
               type="button"
               onClick={onReplayRoleSwap}
@@ -308,7 +325,6 @@ export function EpilogueOverlay({
               <HandHeart className="h-3.5 w-3.5" aria-hidden="true" />
               <span>再玩一次「换你当路人」</span>
             </button>
-            <span className="hidden text-slate-700 sm:inline">|</span>
             <button
               type="button"
               onClick={onReplayCinema}
@@ -317,7 +333,6 @@ export function EpilogueOverlay({
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>重播雨停暖夜实景</span>
             </button>
-            <span className="hidden text-slate-700 sm:inline">|</span>
             <button
               type="button"
               onClick={onBackToPanorama}

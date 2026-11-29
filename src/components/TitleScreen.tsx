@@ -110,29 +110,42 @@ export function TitleScreen({
       {/* Bottom-Left Floating Translucent Dark-Ink Handmade Book Leaf */}
       <main className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 items-end px-4 pb-6 pt-10 sm:px-8 sm:pb-10">
         <div className="pointer-events-auto w-full max-w-[520px]">
-          {/* Linen Ribbon Bookmarks for the 2 Anonymous Collective Views */}
-          <div className="flex items-end gap-1.5 px-1">
+          {/* Prominent 2-Column Perspective Tabs for the 2 Anonymous Collective Views */}
+          <div className="grid grid-cols-2 gap-2 px-0.5" role="group" aria-label="选择体验视角">
             {COLLECTIVE_CHAPTERS.map((ch) => {
               const active = activeChapter.id === ch.id;
+              const isLowVision = ch.visionMode === 'low-vision';
               return (
                 <button
                   key={ch.id}
                   type="button"
                   aria-pressed={active}
                   onClick={() => onSelectVisionMode(ch.visionMode)}
-                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-t-xl border border-b-0 px-3 py-2 text-[11px] font-bold backdrop-blur-md transition-all sm:gap-2 sm:px-4 sm:py-2 sm:text-xs ${
+                  className={`flex min-h-[54px] flex-col items-start justify-center rounded-t-xl border border-b-0 px-3.5 py-2.5 text-left backdrop-blur-md transition-all sm:px-4 ${
                     active
-                      ? 'border-[#c8a258]/45 bg-[#0a0f18]/88 text-[#f4dfb0]'
-                      : 'border-slate-800/70 bg-[#050810]/65 text-slate-400 hover:bg-[#0a0f18]/80 hover:text-slate-200'
+                      ? 'border-[#d6bb80]/70 bg-[#0b1220]/95 text-[#f7e7be] shadow-[0_-4px_20px_rgba(244,184,58,0.12)]'
+                      : 'border-slate-700/80 bg-[#080e1a]/85 text-slate-200 hover:border-[#c8a258]/55 hover:bg-[#0d1626]/90 hover:text-white'
                   }`}
                 >
-                  <BookOpen
-                    className={`h-3.5 w-3.5 ${active ? 'text-[#d9bc7a]' : 'text-slate-600'}`}
-                  />
-                  <span className="font-art-serif tracking-wide">{ch.tabLabel}</span>
-                  {active && (
-                    <span className="h-1.5 w-1.5 rounded-full bg-tactile shadow-[0_0_8px_#f4b83a]" />
-                  )}
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-2 font-art-serif text-sm font-bold tracking-wide sm:text-[15px]">
+                      <BookOpen
+                        className={`h-4 w-4 shrink-0 ${active ? 'text-tactile' : 'text-slate-400'}`}
+                        aria-hidden="true"
+                      />
+                      <span>{ch.tabLabel}</span>
+                    </span>
+                    {active && (
+                      <span className="h-2 w-2 shrink-0 rounded-full bg-tactile shadow-[0_0_8px_#f4b83a]" />
+                    )}
+                  </div>
+                  <span
+                    className={`mt-0.5 pl-6 text-[11px] sm:text-xs ${
+                      active ? 'text-[#d9bc7a]/90' : 'text-slate-400'
+                    }`}
+                  >
+                    {isLowVision ? '推荐 · 重度失焦与暗雾' : '进阶 · 仅微弱光感与盲杖'}
+                  </span>
                 </button>
               );
             })}
@@ -141,7 +154,7 @@ export function TitleScreen({
           {/* Floating Dark-Ink Book Leaf (compact, zero prose bloat!) */}
           <section
             key={activeChapter.id}
-            className="ink-paper-surface page-turn-enter relative overflow-hidden rounded-2xl rounded-tl-none border border-[#c8a258]/30 bg-[#080d16]/82 p-5 shadow-[0_24px_80px_rgba(0,0,0,0.78)] backdrop-blur-md sm:p-7"
+            className="ink-paper-surface page-turn-enter relative overflow-hidden rounded-2xl rounded-t-none border border-[#c8a258]/35 bg-[#080d16]/85 p-5 shadow-[0_24px_80px_rgba(0,0,0,0.78)] backdrop-blur-md sm:p-7"
           >
             {/* Inner delicate ink margin + left book binding stitches */}
             <div
@@ -209,15 +222,15 @@ export function TitleScreen({
               </div>
 
               {/* Single quiet utility link */}
-              <div className="flex items-center justify-between gap-3 border-t border-[#e9dfc9]/[0.08] pt-2.5 text-[11px]">
+              <div className="flex items-center justify-between gap-3 border-t border-[#e9dfc9]/[0.08] pt-3 text-xs sm:text-[13px]">
                 <button
                   type="button"
                   onClick={onStartCrosswalkHighlight}
-                  className="text-slate-300 underline decoration-slate-600 underline-offset-4 transition-colors hover:text-tactile hover:decoration-tactile"
+                  className="font-semibold text-slate-200 underline decoration-slate-500 underline-offset-4 transition-colors hover:text-tactile hover:decoration-tactile"
                 >
                   直接体验 170m 无声路口过马路 →
                 </button>
-                <span className="font-mono text-slate-500">1731 万人的日常</span>
+                <span className="font-mono text-xs text-slate-400">1731 万人的日常</span>
               </div>
             </div>
           </section>

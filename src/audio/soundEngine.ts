@@ -28,9 +28,9 @@ export type VoiceClipId =
   | 'finale-3'
   | 'finale-4';
 
-const AMBIENT_NORMAL_GAIN = 0.16;
-const AMBIENT_DUCKED_GAIN = 0.045;
-const FINALE_PAD_GAIN = 0.025;
+const AMBIENT_NORMAL_GAIN = 0.4;
+const AMBIENT_DUCKED_GAIN = 0.13;
+const FINALE_PAD_GAIN = 0.058;
 
 class EchoSoundEngine {
   private ctx: AudioContext | null = null;
@@ -182,26 +182,26 @@ class EchoSoundEngine {
     master.connect(ctx.destination);
     this.ambientMasterGain = master;
 
-    // Layer 1: Soft low-frequency distant wet-road hum (rises gently as you near the crosswalk)
+    // Layer 1: Rich low-frequency distant wet-road hum (rises smoothly as you near the crosswalk)
     const trafficSrc = ctx.createBufferSource();
     trafficSrc.buffer = this.noiseBuffer;
     trafficSrc.loop = true;
 
     const trafficFilter = ctx.createBiquadFilter();
     trafficFilter.type = 'lowpass';
-    trafficFilter.frequency.setValueAtTime(210, ctx.currentTime);
-    trafficFilter.Q.setValueAtTime(0.6, ctx.currentTime);
+    trafficFilter.frequency.setValueAtTime(290, ctx.currentTime);
+    trafficFilter.Q.setValueAtTime(0.65, ctx.currentTime);
     this.trafficFilter = trafficFilter;
 
     const trafficGain = ctx.createGain();
-    trafficGain.gain.setValueAtTime(0.42, ctx.currentTime);
+    trafficGain.gain.setValueAtTime(0.62, ctx.currentTime);
 
     trafficSrc.connect(trafficFilter);
     trafficFilter.connect(trafficGain);
     trafficGain.connect(master);
     trafficSrc.start(ctx.currentTime, 0);
 
-    // Layer 2: Delicate, silky evening drizzle (offset 2.3s so it never phase-combs with Layer 1)
+    // Layer 2: Audible silky evening drizzle (offset 2.3s so it never phase-combs with Layer 1)
     const rainSrc = ctx.createBufferSource();
     rainSrc.buffer = this.noiseBuffer;
     rainSrc.loop = true;
@@ -209,11 +209,11 @@ class EchoSoundEngine {
 
     const rainFilter = ctx.createBiquadFilter();
     rainFilter.type = 'bandpass';
-    rainFilter.frequency.setValueAtTime(3200, ctx.currentTime);
-    rainFilter.Q.setValueAtTime(0.35, ctx.currentTime);
+    rainFilter.frequency.setValueAtTime(2600, ctx.currentTime);
+    rainFilter.Q.setValueAtTime(0.45, ctx.currentTime);
 
     const rainGain = ctx.createGain();
-    rainGain.gain.setValueAtTime(0.14, ctx.currentTime);
+    rainGain.gain.setValueAtTime(0.26, ctx.currentTime);
 
     rainSrc.connect(rainFilter);
     rainFilter.connect(rainGain);
@@ -259,8 +259,8 @@ class EchoSoundEngine {
     // Modulate distant wet-road hum smoothly as player nears the crosswalk intersection (x=895)
     if (ctx && this.trafficFilter) {
       const distCross = Math.abs(playerX - 895);
-      const crossProximity = Math.max(0, 1 - distCross / 340);
-      const targetFreq = 195 + crossProximity * 290 + Math.sin(clockSec * 0.55) * 24;
+      const crossProximity = Math.max(0, 1 - distCross / 360);
+      const targetFreq = 265 + crossProximity * 380 + Math.sin(clockSec * 0.55) * 32;
       this.trafficFilter.frequency.setTargetAtTime(targetFreq, ctx.currentTime, 0.25);
     }
 
@@ -325,7 +325,7 @@ class EchoSoundEngine {
       filter.type = 'lowpass';
       filter.frequency.setValueAtTime(1250, now);
       env.gain.setValueAtTime(0.001, now + i * 0.22);
-      env.gain.linearRampToValueAtTime(0.055, now + i * 0.22 + 0.02);
+      env.gain.linearRampToValueAtTime(0.095, now + i * 0.22 + 0.02);
       env.gain.exponentialRampToValueAtTime(0.001, now + i * 0.22 + 0.56);
       osc.connect(filter);
       filter.connect(env);
@@ -346,8 +346,8 @@ class EchoSoundEngine {
     osc.frequency.setValueAtTime(210, now);
     osc.frequency.exponentialRampToValueAtTime(88, now + 0.2);
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(480, now);
-    env.gain.setValueAtTime(0.055, now);
+    filter.frequency.setValueAtTime(520, now);
+    env.gain.setValueAtTime(0.095, now);
     env.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
     osc.connect(filter);
     filter.connect(env);
@@ -369,9 +369,9 @@ class EchoSoundEngine {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(f, now);
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(560, now);
+      filter.frequency.setValueAtTime(640, now);
       env.gain.setValueAtTime(0.001, now);
-      env.gain.linearRampToValueAtTime(0.024, now + 0.45);
+      env.gain.linearRampToValueAtTime(0.044, now + 0.45);
       env.gain.exponentialRampToValueAtTime(0.001, now + 2.4);
       osc.connect(filter);
       filter.connect(env);
@@ -401,7 +401,7 @@ class EchoSoundEngine {
 
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.001, now);
-    env.gain.linearRampToValueAtTime(0.052, now + 0.012);
+    env.gain.linearRampToValueAtTime(0.082, now + 0.012);
     env.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
 
     src.connect(filter);
@@ -423,7 +423,7 @@ class EchoSoundEngine {
 
     const now = ctx.currentTime;
     const gainMaster = ctx.createGain();
-    gainMaster.gain.setValueAtTime(manual ? 0.21 : 0.082, now);
+    gainMaster.gain.setValueAtTime(manual ? 0.25 : 0.115, now);
     gainMaster.connect(ctx.destination);
 
     // Physical cane ferrule click
@@ -695,7 +695,7 @@ class EchoSoundEngine {
 
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.001, now);
-    env.gain.linearRampToValueAtTime(0.18, now + dur * 0.28);
+    env.gain.linearRampToValueAtTime(0.25, now + dur * 0.28);
     env.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
     noise.connect(filter);
@@ -710,7 +710,7 @@ class EchoSoundEngine {
     engine.frequency.setValueAtTime(104, now);
     engine.frequency.exponentialRampToValueAtTime(56, now + dur * 0.85);
     engEnv.gain.setValueAtTime(0.001, now);
-    engEnv.gain.linearRampToValueAtTime(0.055, now + dur * 0.25);
+    engEnv.gain.linearRampToValueAtTime(0.082, now + dur * 0.25);
     engEnv.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.9);
     engine.connect(engEnv);
     this.connectWithPan(engEnv, pan);
@@ -871,7 +871,7 @@ class EchoSoundEngine {
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(500, now);
+    filter.frequency.setValueAtTime(680, now);
 
     master.connect(filter);
     filter.connect(ctx.destination);
