@@ -17,6 +17,9 @@ export interface TactileSegment {
   kind: 'line' | 'dot';
   orientation: 'horizontal' | 'vertical';
   rect: Rect;
+  /** Optional directional guidance whispered when stepping onto a GB 50763 turn warning dot pad */
+  turnHintEast?: string;
+  turnHintWest?: string;
 }
 
 export interface BlockingObstacle {
@@ -198,7 +201,10 @@ export function getActiveBlockingObstacles(remodel: RemodelState): BlockingObsta
 }
 
 /**
- * Active GB 50763 tactile paving segments along the 300m street (well-paced 3 obstacles + 1 silent crosswalk).
+ * Active GB 50763 tactile paving segments along the 300m street:
+ * includes two real-world left/right bends guided by circular warning dots (Bend #1 north + Bend #2 south)
+ * plus the 3 obstacles + 1 silent crosswalk, so players genuinely experience both intact turning guidance
+ * and the vulnerability of being forced off the 4mm tactile lifeline!
  */
 export function getActiveTactileSegments(remodel: RemodelState): TactileSegment[] {
   const y = 262;
@@ -211,12 +217,70 @@ export function getActiveTactileSegments(remodel: RemodelState): TactileSegment[
       orientation: 'horizontal',
       rect: { x: 76, y: y - 4, w: 32, h: h + 8 },
     },
-    // Home -> Shared Bikes -> Rain Puddle -> Pole approach (x = 108..604)
+    // Home gate -> Bend #1 approach (x = 108..180, y = 274)
     {
-      id: 'tactile-seg-1',
+      id: 'tactile-seg-1a',
       kind: 'line',
       orientation: 'horizontal',
-      rect: { x: 108, y, w: 496, h },
+      rect: { x: 108, y, w: 72, h },
+    },
+    // === BEND #1 (~22m): Real GB 50763 Left (North) Turn -> East along storefronts -> Right (South) back ===
+    {
+      id: 'tactile-bend1-dot-1',
+      kind: 'dot',
+      orientation: 'horizontal',
+      rect: { x: 180, y, w: 28, h },
+      turnHintEast: '脚下圆点提示砖——完好盲道在此向左转弯，左转顺着黄线走。',
+      turnHintWest: '脚下圆点提示砖——盲道直通前方小区大门。',
+    },
+    {
+      id: 'tactile-bend1-v-up',
+      kind: 'line',
+      orientation: 'vertical',
+      rect: { x: 182, y: 204, w: 24, h: 58 },
+    },
+    {
+      id: 'tactile-bend1-dot-2',
+      kind: 'dot',
+      orientation: 'horizontal',
+      rect: { x: 180, y: 180, w: 28, h },
+      turnHintEast: '脚下圆点提示砖——向右转，顺着商铺门前的盲道直行。',
+      turnHintWest: '脚下圆点提示砖——向左转回到主街盲道。',
+    },
+    {
+      id: 'tactile-bend1-top',
+      kind: 'line',
+      orientation: 'horizontal',
+      rect: { x: 208, y: 180, w: 72, h },
+    },
+    {
+      id: 'tactile-bend1-dot-3',
+      kind: 'dot',
+      orientation: 'horizontal',
+      rect: { x: 280, y: 180, w: 28, h },
+      turnHintEast: '脚下圆点提示砖——盲道在此向右转弯，准备并回主路。',
+      turnHintWest: '脚下圆点提示砖——向左转沿商铺门前直行。',
+    },
+    {
+      id: 'tactile-bend1-v-down',
+      kind: 'line',
+      orientation: 'vertical',
+      rect: { x: 282, y: 204, w: 24, h: 58 },
+    },
+    {
+      id: 'tactile-bend1-dot-4',
+      kind: 'dot',
+      orientation: 'horizontal',
+      rect: { x: 280, y, w: 28, h },
+      turnHintEast: '脚下圆点提示砖——向左转回正前方，顺着主路盲道直行。',
+      turnHintWest: '脚下圆点提示砖——向右转进入北侧弯道盲道。',
+    },
+    // Main stretch -> Shared Bikes -> Rain Puddle -> Pole approach (x = 308..604)
+    {
+      id: 'tactile-seg-1b',
+      kind: 'line',
+      orientation: 'horizontal',
+      rect: { x: 308, y, w: 296, h },
     },
   ];
 
@@ -228,6 +292,8 @@ export function getActiveTactileSegments(remodel: RemodelState): TactileSegment[
         kind: 'dot',
         orientation: 'horizontal',
         rect: { x: 604, y, w: 28, h },
+        turnHintEast: '脚下圆点提示砖——整改后的合规盲道向右绕开电线杆。',
+        turnHintWest: '脚下圆点提示砖——已绕过电线杆，继续直行。',
       },
       {
         id: 'tactile-pole-v-down',
@@ -240,6 +306,7 @@ export function getActiveTactileSegments(remodel: RemodelState): TactileSegment[
         kind: 'dot',
         orientation: 'horizontal',
         rect: { x: 604, y: y + h + 66, w: 28, h },
+        turnHintEast: '脚下圆点提示砖——向左转，沿绕行盲道直行。',
       },
       {
         id: 'tactile-pole-bypass',
@@ -252,6 +319,7 @@ export function getActiveTactileSegments(remodel: RemodelState): TactileSegment[
         kind: 'dot',
         orientation: 'horizontal',
         rect: { x: 726, y: y + h + 66, w: 28, h },
+        turnHintEast: '脚下圆点提示砖——向左转回到主盲道。',
       },
       {
         id: 'tactile-pole-v-up',
@@ -264,6 +332,7 @@ export function getActiveTactileSegments(remodel: RemodelState): TactileSegment[
         kind: 'dot',
         orientation: 'horizontal',
         rect: { x: 726, y, w: 28, h },
+        turnHintEast: '脚下圆点提示砖——向右转直行，前方临近斑马线路口。',
       },
     );
   } else {
@@ -276,7 +345,7 @@ export function getActiveTactileSegments(remodel: RemodelState): TactileSegment[
     });
   }
 
-  // Post-pole -> Crosswalk west edge -> Crosswalk east -> Final straight stretch to 24h Pharmacy
+  // Post-pole -> Crosswalk -> Bend #2 (South turn & back) -> Construction fence -> 24h Pharmacy
   segs.push(
     {
       id: 'tactile-seg-2',
@@ -298,12 +367,70 @@ export function getActiveTactileSegments(remodel: RemodelState): TactileSegment[
       orientation: 'vertical',
       rect: { x: 964, y: y - 10, w: 26, h: h + 20 },
     },
-    // Crosswalk east -> Warm shop -> Construction fence -> 24h Pharmacy approach (continuous yellow path)
+    // Crosswalk east -> Bend #2 approach (x = 990..1044)
     {
-      id: 'tactile-seg-3',
+      id: 'tactile-seg-3a',
       kind: 'line',
       orientation: 'horizontal',
-      rect: { x: 990, y, w: 492, h },
+      rect: { x: 990, y, w: 54, h },
+    },
+    // === BEND #2 (~202m): Real GB 50763 Right (South) Turn around street corner -> East -> Left (North) back ===
+    {
+      id: 'tactile-bend2-dot-1',
+      kind: 'dot',
+      orientation: 'horizontal',
+      rect: { x: 1044, y, w: 28, h },
+      turnHintEast: '脚下圆点提示砖——盲道向右转弯绕开街角，顺着右侧黄线走。',
+      turnHintWest: '脚下圆点提示砖——向右转回正前方，前面就是回程斑马线。',
+    },
+    {
+      id: 'tactile-bend2-v-down',
+      kind: 'line',
+      orientation: 'vertical',
+      rect: { x: 1046, y: y + h, w: 24, h: 56 },
+    },
+    {
+      id: 'tactile-bend2-dot-2',
+      kind: 'dot',
+      orientation: 'horizontal',
+      rect: { x: 1044, y: y + h + 56, w: 28, h },
+      turnHintEast: '脚下圆点提示砖——向左转继续向东直行。',
+      turnHintWest: '脚下圆点提示砖——向右转，准备回到斑马线直道。',
+    },
+    {
+      id: 'tactile-bend2-bot',
+      kind: 'line',
+      orientation: 'horizontal',
+      rect: { x: 1072, y: y + h + 56, w: 68, h },
+    },
+    {
+      id: 'tactile-bend2-dot-3',
+      kind: 'dot',
+      orientation: 'horizontal',
+      rect: { x: 1140, y: y + h + 56, w: 28, h },
+      turnHintEast: '脚下圆点提示砖——盲道向左转弯，回到主街盲道。',
+      turnHintWest: '脚下圆点提示砖——向右转沿街角弯道继续向西。',
+    },
+    {
+      id: 'tactile-bend2-v-up',
+      kind: 'line',
+      orientation: 'vertical',
+      rect: { x: 1142, y: y + h, w: 24, h: 56 },
+    },
+    {
+      id: 'tactile-bend2-dot-4',
+      kind: 'dot',
+      orientation: 'horizontal',
+      rect: { x: 1140, y, w: 28, h },
+      turnHintEast: '脚下圆点提示砖——向右转回正前方，直通 24 小时药店方向。',
+      turnHintWest: '脚下圆点提示砖——盲道向左转弯绕开街角，顺着左侧黄线走。',
+    },
+    // Post-bend -> Construction fence -> 24h Pharmacy approach (x = 1168..1482)
+    {
+      id: 'tactile-seg-3b',
+      kind: 'line',
+      orientation: 'horizontal',
+      rect: { x: 1168, y, w: 314, h },
     },
     {
       id: 'tactile-goal-dot',
@@ -318,6 +445,50 @@ export function getActiveTactileSegments(remodel: RemodelState): TactileSegment[
 
 export function pointInRect(x: number, y: number, r: Rect, pad = 0): boolean {
   return x >= r.x - pad && x <= r.x + r.w + pad && y >= r.y - pad && y <= r.y + r.h + pad;
+}
+
+export function getTactileSegmentAt(
+  x: number,
+  y: number,
+  remodel: RemodelState,
+): TactileSegment | null {
+  const segs = getActiveTactileSegments(remodel);
+  for (const s of segs) {
+    if (s.kind === 'dot' && pointInRect(x, y, s.rect, 6)) {
+      return s;
+    }
+  }
+  for (const s of segs) {
+    if (s.kind === 'line' && pointInRect(x, y, s.rect, 6)) {
+      return s;
+    }
+  }
+  return null;
+}
+
+/**
+ * Find the exact closest point on any active tactile paving segment (supports curved/bent paths!).
+ */
+export function getNearestTactilePoint(
+  x: number,
+  y: number,
+  remodel: RemodelState,
+): Point {
+  const segs = getActiveTactileSegments(remodel);
+  let bestX = x;
+  let bestY = 274;
+  let bestDistSq = Infinity;
+  for (const s of segs) {
+    const cx = Math.max(s.rect.x, Math.min(x, s.rect.x + s.rect.w));
+    const cy = Math.max(s.rect.y, Math.min(y, s.rect.y + s.rect.h));
+    const dSq = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestX = cx;
+      bestY = cy;
+    }
+  }
+  return { x: bestX, y: bestY };
 }
 
 export function getSurfaceAt(x: number, y: number, remodel: RemodelState): SurfaceType {

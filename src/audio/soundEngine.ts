@@ -1078,6 +1078,77 @@ class EchoSoundEngine {
   }
 
   /**
+   * Crisp ceramic double-click when stepping onto a GB 50763 turn warning dot pad.
+   */
+  public playTactileDotAlert(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [1180, 1520].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = 'sine';
+      const t = now + idx * 0.075;
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.72, t + 0.08);
+      env.gain.setValueAtTime(0.001, t);
+      env.gain.linearRampToValueAtTime(0.14, t + 0.008);
+      env.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+      osc.connect(env);
+      env.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.12);
+    });
+  }
+
+  /**
+   * Warm, grounding tactile confirmation when your shoe finds the 4mm blind-path ridge again.
+   */
+  public playTactileRefound(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [440, 587.33].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + idx * 0.09;
+      osc.frequency.setValueAtTime(freq, t);
+      env.gain.setValueAtTime(0.001, t);
+      env.gain.linearRampToValueAtTime(0.095, t + 0.015);
+      env.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      osc.connect(env);
+      env.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
+  }
+
+  /**
+   * Urgent curb-edge car blast when drifting off the blind path onto the road curb (or wall brush).
+   */
+  public playCurbEdgeWarning(isRoad: boolean): void {
+    if (isRoad) {
+      this.playCarWhoosh(0.65);
+    }
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const env = ctx.createGain();
+    osc.type = isRoad ? 'sawtooth' : 'triangle';
+    osc.frequency.setValueAtTime(isRoad ? 240 : 310, now);
+    osc.frequency.exponentialRampToValueAtTime(isRoad ? 115 : 190, now + 0.16);
+    env.gain.setValueAtTime(0.001, now);
+    env.gain.linearRampToValueAtTime(isRoad ? 0.16 : 0.11, now + 0.01);
+    env.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    osc.connect(env);
+    env.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.22);
+  }
+
+  /**
    * Crisp, warm 24h community pharmacy automatic sliding-door bell ("叮咚") on arrival.
    */
   public playPharmacyDoorChime(): void {

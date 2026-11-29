@@ -9,7 +9,9 @@ import {
   createInitialRemodelState,
   getActiveBlockingObstacles,
   getActiveTactileSegments,
+  getNearestTactilePoint,
   getSurfaceAt,
+  getTactileSegmentAt,
   Point,
   pointInRect,
   RAIN_PUDDLE_RECT,
@@ -154,6 +156,9 @@ export type SimEvent =
   | { type: 'puddle-splash'; x: number; y: number }
   | { type: 'warm-shop'; line: string }
   | { type: 'kind-tip'; line: string; voiceId: 'kind-tip-fence' | 'kind-tip-fence-return' }
+  | { type: 'tactile-turn'; hint: string }
+  | { type: 'tactile-refound' }
+  | { type: 'curb-edge'; side: 'road' | 'wall' }
   | { type: 'help-started'; line: string; voiceId?: StrangerVoiceId }
   | { type: 'help-finished'; line: string; voiceId?: StrangerVoiceId }
   | { type: 'arrived' };
@@ -184,6 +189,10 @@ export interface SimulationState {
     surface: SurfaceType;
     bumpCooldown: number;
     stepSonarAccumPx: number;
+    offTactileStreakSec: number;
+    veerGraceSec: number;
+    curbWarnCooldown: number;
+    lastTurnDotId: string;
   };
   trafficLight: TrafficLightState;
   cars: CarEntity[];
@@ -356,6 +365,10 @@ export function createSimulationState(
       surface: initialSurface,
       bumpCooldown: 0,
       stepSonarAccumPx: 0,
+      offTactileStreakSec: 0,
+      veerGraceSec: 0.55,
+      curbWarnCooldown: 0,
+      lastTurnDotId: '',
     },
     trafficLight: {
       phase: 'red',
@@ -665,6 +678,9 @@ export function stepSimulation(
   if (state.player.bumpCooldown > 0) {
     state.player.bumpCooldown = Math.max(0, state.player.bumpCooldown - simDt);
   }
+  if (state.player.curbWarnCooldown > 0) {
+    state.player.curbWarnCooldown = Math.max(0, state.player.curbWarnCooldown - simDt);
+  }
 
   const obstacles = getActiveBlockingObstacles(state.remodel);
   const tactiles = getActiveTactileSegments(state.remodel);
@@ -881,20 +897,48 @@ export function stepSimulation(
   } else {
     if (input.firstPerson) {
       const TURN_SPEED_RAD = 1.72; // calm, deliberate first-person head turn speed
+      const activeTurning =
+        Math.abs(input.firstPerson.turn) >= 0.05 || Math.abs(input.firstPerson.yawDeltaRad) >= 0.005;
       state.player.angle += input.firstPerson.turn * TURN_SPEED_RAD * simDt + input.firstPerson.yawDeltaRad;
 
-      // Natural 4mm tactile groove tracking: aligns gently along East (0) or West (PI) horizontal grooves!
-      let grooveErr = forwardAxisAngle - state.player.angle;
-      while (grooveErr > Math.PI) grooveErr -= Math.PI * 2;
-      while (grooveErr < -Math.PI) grooveErr += Math.PI * 2;
+      const currentTile = getTactileSegmentAt(state.player.x, state.player.y, state.remodel);
+
+      // 1. ON tactile paving: 4mm raised grooves steady BOTH horizontal (East/West) & vertical (North/South) walks!
       if (
-        state.player.surface === 'tactile-line' &&
+        currentTile &&
+        currentTile.kind === 'line' &&
         input.firstPerson.forward > 0.2 &&
-        Math.abs(input.firstPerson.turn) < 0.05 &&
-        Math.abs(input.firstPerson.yawDeltaRad) < 0.005 &&
-        Math.abs(grooveErr) < 0.42
+        !activeTurning
       ) {
-        state.player.angle += grooveErr * Math.min(1, simDt * 3.4);
+        const candidates =
+          currentTile.orientation === 'horizontal' ? [0, Math.PI] : [Math.PI / 2, -Math.PI / 2];
+        let bestErr = 999;
+        for (const targetA of candidates) {
+          let err = targetA - state.player.angle;
+          while (err > Math.PI) err -= Math.PI * 2;
+          while (err < -Math.PI) err += Math.PI * 2;
+          if (Math.abs(err) < Math.abs(bestErr)) bestErr = err;
+        }
+        if (Math.abs(bestErr) < 0.44) {
+          state.player.angle += bestErr * Math.min(1, simDt * 3.8);
+        }
+      }
+
+      // 2. OFF tactile paving (plain stone): authentic subtle blind veering once tactile reference is lost!
+      if (
+        state.player.surface === 'asphalt' &&
+        input.firstPerson.forward > 0.2 &&
+        !activeTurning
+      ) {
+        if (state.player.veerGraceSec > 0) {
+          state.player.veerGraceSec = Math.max(0, state.player.veerGraceSec - simDt);
+        } else {
+          // Gently drifts toward the dangerous roadside curb (or wall if already far north) unless corrected/swept
+          const facingEast = Math.cos(state.player.angle) >= 0;
+          const driftTowardSouth = state.player.y >= 248 ? 1 : -1;
+          const veerSign = (facingEast ? 1 : -1) * driftTowardSouth;
+          state.player.angle += veerSign * 0.16 * simDt;
+        }
       }
 
       // Normalize angle to [-PI, PI]
@@ -930,9 +974,13 @@ export function stepSimulation(
       }
     }
 
+    // Hesitant slower stride once you've lost the 4mm tactile blind path (>0.45s on plain stone)
+    const offSlowBlend = clamp((state.player.offTactileStreakSec - 0.45) / 0.65, 0, 1);
+    const effectiveSpeed = PLAYER_SPEED * (1 - offSlowBlend * 0.28);
+
     // Blend knockback velocity decay + player intended velocity
-    const targetVx = dirX * PLAYER_SPEED;
-    const targetVy = dirY * PLAYER_SPEED;
+    const targetVx = dirX * effectiveSpeed;
+    const targetVy = dirY * effectiveSpeed;
     const accel = 1 - Math.exp(-16 * simDt);
     state.player.vx += (targetVx - state.player.vx) * accel;
     state.player.vy += (targetVy - state.player.vy) * accel;
@@ -1116,8 +1164,72 @@ export function stepSimulation(
   state.metrics.totalWalkedPx += movedDist;
   state.player.stepSonarAccumPx += movedDist;
 
+  const prevSurface = state.player.surface;
   const surface = getSurfaceAt(state.player.x, state.player.y, state.remodel);
   state.player.surface = surface;
+
+  // ON vs OFF blind-path state transitions (makes finding & losing the 4mm yellow strip deeply tangible!)
+  if (surface === 'asphalt') {
+    if (movedDist > 0.2) {
+      state.player.offTactileStreakSec += simDt;
+    }
+    state.player.lastTurnDotId = '';
+
+    // Vulnerable curb-edge & storefront-wall alerts when drifting off the blind path
+    if (!state.guideAssist.active && state.player.curbWarnCooldown <= 0 && movedDist > 0.2) {
+      if (state.player.y >= WORLD_CONFIG.SIDEWALK_BOTTOM - 28) {
+        state.player.curbWarnCooldown = 3.8;
+        state.juice.impactTintAlpha = Math.max(state.juice.impactTintAlpha, 0.22);
+        addTrauma(state.juice, 0.22);
+        const roadSide = Math.cos(state.player.angle) >= 0 ? '右侧' : '左侧';
+        const safeSide = roadSide === '右侧' ? '左侧' : '右侧';
+        state.activeWhisper = `脚尖踩到马路牙子边缘了！${roadSide}就是疾驰机动车道，快往${safeSide}退回盲道！`;
+        state.whisperTimer = 4.4;
+        events.push({ type: 'curb-edge', side: 'road' });
+      } else if (state.player.y <= WORLD_CONFIG.SIDEWALK_TOP + 22) {
+        state.player.curbWarnCooldown = 3.8;
+        const wallSide = Math.cos(state.player.angle) >= 0 ? '左侧' : '右侧';
+        const safeSide = wallSide === '左侧' ? '右侧' : '左侧';
+        state.activeWhisper = `盲杖擦到了${wallSide}商铺墙面——你已偏离盲道，盲道在${safeSide}。`;
+        state.whisperTimer = 3.8;
+        events.push({ type: 'curb-edge', side: 'wall' });
+      }
+    }
+  } else {
+    // Stepped BACK onto yellow tactile paving after drifting off -> immediate grounding relief!
+    if (
+      prevSurface === 'asphalt' &&
+      (surface === 'tactile-line' || surface === 'tactile-dot') &&
+      state.player.offTactileStreakSec >= 0.9 &&
+      !state.guideAssist.active
+    ) {
+      state.activeWhisper = '脚底重新踩回 4 毫米黄色凸棱——方向稳住了。';
+      state.whisperTimer = 3.0;
+      events.push({ type: 'tactile-refound' });
+    }
+    state.player.offTactileStreakSec = 0;
+    state.player.veerGraceSec = 0.55;
+
+    // GB 50763 Circular Warning Dot Pad turn guidance (Left / Right bends along the blind path!)
+    const segUnderFoot = getTactileSegmentAt(state.player.x, state.player.y, state.remodel);
+    if (
+      segUnderFoot &&
+      segUnderFoot.kind === 'dot' &&
+      segUnderFoot.id !== state.player.lastTurnDotId &&
+      !state.guideAssist.active
+    ) {
+      const hint =
+        state.challengeMode === 'blind-return'
+          ? segUnderFoot.turnHintWest ?? segUnderFoot.turnHintEast
+          : segUnderFoot.turnHintEast;
+      if (hint) {
+        state.player.lastTurnDotId = segUnderFoot.id;
+        state.activeWhisper = hint;
+        state.whisperTimer = 3.8;
+        events.push({ type: 'tactile-turn', hint });
+      }
+    }
+  }
 
   if (movedDist > 0.2) {
     if (surface === 'tactile-line' || surface === 'tactile-dot' || surface === 'crosswalk') {
@@ -1324,6 +1436,8 @@ export function stepSimulation(
     let probeCaption: string | undefined;
 
     if (manual && !state.guideAssist.active) {
+      // Sweeping the white cane actively re-orients you for 1.2s before blind veer resumes!
+      state.player.veerGraceSec = Math.max(state.player.veerGraceSec, 1.2);
       const scanAngles = [0, -0.38, 0.38]; // center, left, right arc sweep
       const scanDists = [24, 42, 58, 72];
       let foundObs: BlockingObstacle | null = null;
@@ -1414,9 +1528,12 @@ export function stepSimulation(
             : '杖尖探到了前方路口圆点砖——前面就是无声马路，停步听清车流再过。';
           state.whisperTimer = 4.0;
         } else if (surface === 'asphalt') {
-          const toLineY = 274 - state.player.y;
-          const distM = Math.max(1, Math.round(Math.abs(toLineY) / WORLD_CONFIG.PIXELS_PER_METER));
-          const sideCross = Math.cos(state.player.angle) * toLineY;
+          const nearest = getNearestTactilePoint(state.player.x, state.player.y, state.remodel);
+          const vx = nearest.x - state.player.x;
+          const vy = nearest.y - state.player.y;
+          const distM = Math.max(1, Math.round(Math.hypot(vx, vy) / WORLD_CONFIG.PIXELS_PER_METER));
+          // 2D cross product of player forward vector (cos a, sin a) and vector to nearest blind path
+          const sideCross = Math.cos(state.player.angle) * vy - Math.sin(state.player.angle) * vx;
           const sideLabel = sideCross > 0 ? '右侧' : '左侧';
           probeCaption = `普通石板 · 盲道在${sideLabel}约 ${distM}m`;
           state.activeWhisper = `杖尖扫过普通石板：黄色盲道在你${sideLabel}约 ${distM} 米处（也可按 H 求助路人）。`;

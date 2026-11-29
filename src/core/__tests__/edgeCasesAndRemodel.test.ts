@@ -60,12 +60,15 @@ describe('Comprehensive barrier-by-barrier remodel & physics matrix (45+ boundar
 
   it.each([
     { x: 90, y: 274, expected: 'tactile-dot' },
-    { x: 180, y: 274, expected: 'tactile-line' },
+    { x: 145, y: 274, expected: 'tactile-line' },
+    { x: 194, y: 274, expected: 'tactile-dot' },
+    { x: 244, y: 192, expected: 'tactile-line' },
     { x: 540, y: 274, expected: 'tactile-line' },
     { x: 815, y: 274, expected: 'tactile-dot' },
     { x: 890, y: 274, expected: 'crosswalk' },
     { x: 975, y: 274, expected: 'tactile-dot' },
-    { x: 1050, y: 274, expected: 'tactile-line' },
+    { x: 1058, y: 274, expected: 'tactile-dot' },
+    { x: 1105, y: 354, expected: 'tactile-line' },
     { x: 1240, y: 274, expected: 'tactile-line' },
     { x: 1400, y: 274, expected: 'tactile-line' },
     { x: 1500, y: 274, expected: 'tactile-dot' },

@@ -531,6 +531,24 @@ export function App() {
             soundEngine.playKindStrangerHelp(ev.line, ev.voiceId);
             nextCaption = { text: '擦肩路人放慢脚步，轻声提醒前方有施工围挡', tone: 'clear' };
             forceHudSync = true;
+          } else if (ev.type === 'tactile-turn') {
+            soundEngine.playTactileDotAlert();
+            nextCaption = { text: '圆点警示砖 · 盲道转弯方向提示', tone: 'ambient' };
+            forceHudSync = true;
+          } else if (ev.type === 'tactile-refound') {
+            soundEngine.playTactileRefound();
+            nextCaption = { text: '脚底重新摸到 4mm 盲道凸棱 · 方向稳住了', tone: 'clear' };
+            forceHudSync = true;
+          } else if (ev.type === 'curb-edge') {
+            soundEngine.playCurbEdgeWarning(ev.side === 'road');
+            nextCaption = {
+              text:
+                ev.side === 'road'
+                  ? '脚尖踩到路缘石边缘！旁侧疾驰车流贴耳掠过'
+                  : '盲杖擦到沿街商铺墙面，已偏离盲道',
+              tone: 'traffic',
+            };
+            forceHudSync = true;
           } else if (ev.type === 'help-started') {
             soundEngine.playKindStrangerHelp(ev.line, ev.voiceId);
             nextCaption = { text: '有位路人停下撑伞，伸出手肘轻声为你引路', tone: 'clear' };

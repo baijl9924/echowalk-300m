@@ -1547,18 +1547,24 @@ export class FirstPersonSonarWorld {
     this.helperStranger.position.set(toM(1355), 0, toM(218));
     this.helperStranger.rotation.y = Math.PI * 0.15;
 
-    // Piecewise smooth cruise path following the exact repaired blind path (with gentle pole detour!)
+    // Piecewise smooth cruise path following the exact repaired blind path (Bend #1, Pole Detour, Crosswalk, Bend #2!)
     const u = Math.max(0, Math.min(1, elapsedSec / Math.max(1, totalDurationSec)));
     const waypoints: Array<{ t: number; x: number; y: number; lookDx: number; lookDz: number }> = [
-      { t: 0.0, x: 112, y: 274, lookDx: 26, lookDz: 0 },
-      { t: 0.2, x: 355, y: 274, lookDx: 24, lookDz: -6.5 }, // glance gently left toward tidy white-boxed bikes
-      { t: 0.3, x: 465, y: 274, lookDx: 26, lookDz: 0 },
-      { t: 0.39, x: 616, y: 274, lookDx: 18, lookDz: 8 },
-      { t: 0.45, x: 622, y: 360, lookDx: 24, lookDz: 0 }, // compliant GB 50763 south detour around pole
-      { t: 0.53, x: 738, y: 360, lookDx: 16, lookDz: -8 },
-      { t: 0.59, x: 756, y: 274, lookDx: 28, lookDz: 0 }, // back onto main tactile line facing green crosswalk
-      { t: 0.72, x: 965, y: 274, lookDx: 28, lookDz: 0 }, // crossing green audible crosswalk!
-      { t: 0.87, x: 1280, y: 274, lookDx: 26, lookDz: -2 }, // cleared sidewalk where construction fence stood
+      { t: 0.0, x: 108, y: 274, lookDx: 24, lookDz: -2 },
+      { t: 0.08, x: 194, y: 274, lookDx: 14, lookDz: -12 }, // Bend #1 north turn
+      { t: 0.14, x: 200, y: 192, lookDx: 24, lookDz: 0 },
+      { t: 0.21, x: 294, y: 192, lookDx: 14, lookDz: 12 }, // Bend #1 rejoin main avenue
+      { t: 0.27, x: 320, y: 274, lookDx: 24, lookDz: -6.5 }, // glance gently left toward tidy blue-sign bike bay
+      { t: 0.36, x: 470, y: 274, lookDx: 26, lookDz: 0 },
+      { t: 0.43, x: 618, y: 274, lookDx: 18, lookDz: 8 },
+      { t: 0.49, x: 626, y: 360, lookDx: 24, lookDz: 0 }, // compliant GB 50763 south detour around pole
+      { t: 0.56, x: 738, y: 360, lookDx: 16, lookDz: -8 },
+      { t: 0.62, x: 760, y: 274, lookDx: 28, lookDz: 0 }, // back onto main line facing glowing emerald audible crosswalk
+      { t: 0.72, x: 968, y: 274, lookDx: 26, lookDz: 0 }, // crossing green audible crosswalk
+      { t: 0.78, x: 1058, y: 274, lookDx: 14, lookDz: 10 }, // Bend #2 south turn around street corner
+      { t: 0.83, x: 1068, y: 354, lookDx: 22, lookDz: 0 },
+      { t: 0.88, x: 1154, y: 354, lookDx: 14, lookDz: -10 }, // Bend #2 rejoin main line
+      { t: 0.93, x: 1280, y: 274, lookDx: 26, lookDz: -2 }, // cleared sidewalk with warm bollards & benches
       { t: 1.0, x: 1456, y: 274, lookDx: 22, lookDz: 0 }, // warm stop facing glowing 24h Pharmacy
     ];
 

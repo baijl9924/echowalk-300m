@@ -424,4 +424,74 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
     expect(state.activeWhisper).toContain('金属单车');
     expect(state.activeWhisper).toContain('右侧');
   });
+
+  it('creates clear physical contrast off blind path (slower stride, gentle blind veering, curb danger, tactile-refound)', () => {
+    // 1. Compare steady on-tactile walk vs off-tactile walk over 2.0s in first-person
+    let onPath = createSimulationState(createInitialRemodelState(), false);
+    onPath.player.x = 450;
+    onPath.player.y = 274;
+    onPath.player.surface = 'tactile-line';
+
+    let offPath = createSimulationState(createInitialRemodelState(), false);
+    offPath.player.x = 450;
+    offPath.player.y = 350;
+    offPath.player.surface = 'asphalt';
+
+    for (let i = 0; i < 120; i += 1) {
+      onPath = stepSimulation(
+        onPath,
+        { ...IDLE_INPUT, firstPerson: { forward: 1, strafe: 0, turn: 0, yawDeltaRad: 0 } },
+        1 / 60,
+      ).state;
+      offPath = stepSimulation(
+        offPath,
+        { ...IDLE_INPUT, firstPerson: { forward: 1, strafe: 0, turn: 0, yawDeltaRad: 0 } },
+        1 / 60,
+      ).state;
+    }
+
+    expect(onPath.metrics.totalWalkedPx).toBeGreaterThan(offPath.metrics.totalWalkedPx + 18);
+    expect(Math.abs(offPath.player.angle)).toBeGreaterThan(0.12); // organic blind veer!
+    expect(Math.abs(onPath.player.angle)).toBeLessThan(0.02); // steady on 4mm grooves!
+
+    // 2. Drifting near south road curb emits 'curb-edge' warning
+    let curbState = createSimulationState(createInitialRemodelState(), false);
+    curbState.player.x = 450;
+    curbState.player.y = WORLD_CONFIG.SIDEWALK_BOTTOM - 22;
+    curbState.player.surface = 'asphalt';
+    const curbRes = stepSimulation(curbState, { ...IDLE_INPUT, moveX: 1 }, 1 / 60);
+    expect(curbRes.events.some((e) => e.type === 'curb-edge' && e.side === 'road')).toBe(true);
+
+    // 3. Stepping onto Bend #1 warning dot pad emits 'tactile-turn' guidance
+    let bendState = createSimulationState(createInitialRemodelState(), false);
+    bendState.player.x = 166;
+    bendState.player.y = 274;
+    let sawTurn = false;
+    for (let i = 0; i < 30; i += 1) {
+      const res = stepSimulation(bendState, { ...IDLE_INPUT, moveX: 1 }, 1 / 60);
+      bendState = res.state;
+      if (res.events.some((e) => e.type === 'tactile-turn')) {
+        sawTurn = true;
+        break;
+      }
+    }
+    expect(sawTurn).toBe(true);
+
+    // 4. Returning to yellow tactile paving after >=0.9s off-tactile emits 'tactile-refound'
+    let refind = createSimulationState(createInitialRemodelState(), false);
+    refind.player.x = 460;
+    refind.player.y = 304;
+    refind.player.surface = 'asphalt';
+    refind.player.offTactileStreakSec = 1.4;
+    let sawRefound = false;
+    for (let i = 0; i < 30; i += 1) {
+      const res = stepSimulation(refind, { ...IDLE_INPUT, moveY: -1 }, 1 / 60);
+      refind = res.state;
+      if (res.events.some((e) => e.type === 'tactile-refound')) {
+        sawRefound = true;
+        break;
+      }
+    }
+    expect(sawRefound).toBe(true);
+  });
 });

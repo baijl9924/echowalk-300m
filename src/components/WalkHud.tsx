@@ -14,7 +14,13 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { SimulationState } from '../core/simulation';
-import { pxToMeters, SurfaceType, WORLD_CONFIG } from '../core/streetMap';
+import {
+  getNearestTactilePoint,
+  pxToMeters,
+  RemodelState,
+  SurfaceType,
+  WORLD_CONFIG,
+} from '../core/streetMap';
 import { getChapterByVisionMode, VisionModeId } from '../core/visionModes';
 
 interface WalkHudProps {
@@ -41,19 +47,21 @@ function getSurfaceReadout(
   surface: SurfaceType,
   audibleCrosswalk: boolean,
   lightPhase: 'red' | 'green',
+  playerX: number,
   playerY: number,
   playerAngle: number,
+  remodel: RemodelState,
 ) {
   if (surface === 'tactile-line') {
     return {
-      label: '脚下：条形盲道（直行）',
+      label: '脚下：4mm 条形盲道（凸棱稳行）',
       dotColor: 'bg-tactile',
       textColor: 'text-tactile',
     };
   }
   if (surface === 'tactile-dot') {
     return {
-      label: '脚下：圆点警示砖（前方路口 / 转弯）',
+      label: '脚下：圆点提示砖（转弯 / 路口）',
       dotColor: 'bg-tactile',
       textColor: 'text-amber-300',
     };
@@ -69,11 +77,14 @@ function getSurfaceReadout(
       textColor: audibleCrosswalk && lightPhase === 'green' ? 'text-clear' : 'text-sonar',
     };
   }
-  const dy = 274 - playerY;
-  const distM = Math.max(1, Math.round(Math.abs(dy) / WORLD_CONFIG.PIXELS_PER_METER));
-  const side = Math.cos(playerAngle) * dy > 0 ? '右侧' : '左侧';
+  const nearest = getNearestTactilePoint(playerX, playerY, remodel);
+  const vx = nearest.x - playerX;
+  const vy = nearest.y - playerY;
+  const distM = Math.max(1, Math.round(Math.hypot(vx, vy) / WORLD_CONFIG.PIXELS_PER_METER));
+  const sideCross = Math.cos(playerAngle) * vy - Math.sin(playerAngle) * vx;
+  const side = sideCross > 0 ? '右侧' : '左侧';
   return {
-    label: `普通路面（盲道在${side}约 ${distM}m）`,
+    label: `已偏离盲道 · 易偏航（盲道在${side}约 ${distM}m）`,
     dotColor: 'bg-hazard',
     textColor: 'text-hazard',
   };
@@ -125,9 +136,12 @@ export function WalkHud({
     simState.player.surface,
     simState.remodel['silent-crosswalk'],
     simState.trafficLight.phase,
+    simState.player.x,
     simState.player.y,
     simState.player.angle,
+    simState.remodel,
   );
+  const isOffTactile = simState.player.surface === 'asphalt';
   const compass = getGoalDirectionLabel(simState);
   const isGuiding = simState.guideAssist.active;
   const shouldHighlightHelp =
@@ -142,12 +156,14 @@ export function WalkHud({
     simState.activeWhisper.includes('慢点走') ||
     simState.activeWhisper.includes('绿灯亮了') ||
     simState.activeWhisper.includes('擦肩') ||
-    simState.activeWhisper.includes('绕开点');
+    simState.activeWhisper.includes('绕开点') ||
+    simState.activeWhisper.includes('重新踩回');
 
   const isCaneDetectWhisper =
     simState.activeWhisper.includes('杖尖「') ||
     simState.activeWhisper.includes('杖尖探到') ||
-    simState.activeWhisper.includes('杖尖前方沾到');
+    simState.activeWhisper.includes('杖尖前方沾到') ||
+    simState.activeWhisper.includes('脚下圆点提示砖');
 
   const isHazardWhisper =
     simState.activeWhisper.includes('磕到了') ||
@@ -156,14 +172,22 @@ export function WalkHud({
     simState.activeWhisper.includes('碰上了') ||
     simState.activeWhisper.includes('急刹车') ||
     simState.activeWhisper.includes('堵住') ||
-    simState.activeWhisper.includes('消失');
+    simState.activeWhisper.includes('消失') ||
+    simState.activeWhisper.includes('马路牙子') ||
+    simState.activeWhisper.includes('商铺墙面');
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between px-3 pt-3 pb-16 sm:px-5 sm:pt-5 sm:pb-16">
       {/* Minimal Top Edge Anchors — quiet & uncluttered */}
       <div className="relative z-10 flex flex-wrap items-start justify-between gap-2.5">
         {/* Top-Left: Distance & Underfoot Tactile Readout */}
-        <div className="pointer-events-auto rounded-xl border border-slate-800/80 bg-void/75 px-3.5 py-2.5 backdrop-blur-md">
+        <div
+          className={`pointer-events-auto rounded-xl border px-3.5 py-2.5 backdrop-blur-md transition-colors ${
+            isOffTactile
+              ? 'border-hazard/60 bg-[#1a0e11]/82'
+              : 'border-slate-800/80 bg-void/75'
+          }`}
+        >
           <div className="flex items-center gap-3">
             <div className="flex items-baseline gap-1.5">
               <span className="tabular-nums-strict font-mono text-xl font-extrabold text-white sm:text-2xl">
