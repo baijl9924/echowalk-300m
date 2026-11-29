@@ -1171,6 +1171,36 @@ class EchoSoundEngine {
     });
   }
 
+  /**
+   * Warm ascending transformation chord played on each Before -> After cut of the 3D Remodel CG.
+   */
+  public playTransformSweep(stepIdx: number): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Escalating pentatonic warmth across cuts #1 -> #4 so the final cut feels resolved & uplifting
+    const roots = [329.63, 392.0, 440.0, 523.25];
+    const base = roots[Math.min(roots.length - 1, Math.max(0, stepIdx))];
+    [base, base * 1.25, base * 1.5].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const env = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + idx * 0.055;
+      osc.frequency.setValueAtTime(freq, t);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(1400, t);
+      env.gain.setValueAtTime(0.001, t);
+      env.gain.linearRampToValueAtTime(0.095, t + 0.025);
+      env.gain.exponentialRampToValueAtTime(0.001, t + 0.62);
+      osc.connect(filter);
+      filter.connect(env);
+      env.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.66);
+    });
+  }
+
   public playRemodelChime(): void {
     const ctx = this.getReadyContext();
     if (!ctx) return;

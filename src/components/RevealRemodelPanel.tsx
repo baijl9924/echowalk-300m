@@ -78,7 +78,8 @@ export function RevealRemodelPanel({
                   </span>
                 </h2>
                 <p className="text-sm text-slate-300">
-                  挪走违停共享单车、给断头电线杆补铺圆点提示砖、装上过街提示音响、撤除占道围挡——改完后播放「雨停暖夜」实景巡游，见证畅通后的 300 米。
+                  点下方 4 处痛点逐一整改，或点一键整改——4 处修完后自动播放{' '}
+                  <strong className="text-tactile">3D 实景变身 CG</strong> 与「雨停暖夜」巡游终章。
                 </p>
               </>
             ) : (
@@ -101,10 +102,10 @@ export function RevealRemodelPanel({
                 <button
                   type="button"
                   onClick={onEnterRemodel}
-                  className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-tactile px-5 py-2.5 text-sm font-extrabold text-void shadow-lg hover:bg-amber-300"
+                  className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-tactile px-5 py-2.5 text-sm font-extrabold text-void shadow-[0_0_24px_rgba(244,184,58,0.34)] transition-all hover:bg-amber-300"
                 >
                   <Hammer className="h-4 w-4" />
-                  亲手改造这条街
+                  亲手改造这条街 · 看 3D 变身 CG
                 </button>
                 <button
                   type="button"
@@ -121,10 +122,10 @@ export function RevealRemodelPanel({
                   <button
                     type="button"
                     onClick={onFixAllBarriers}
-                    className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-tactile px-5 py-2.5 text-sm font-extrabold text-void shadow-[0_0_22px_rgba(244,184,58,0.3)] hover:bg-amber-300"
+                    className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-tactile px-5 py-2.5 text-sm font-extrabold text-void shadow-[0_0_24px_rgba(244,184,58,0.34)] hover:bg-amber-300"
                   >
                     <Sparkles className="h-4 w-4" />
-                    一键全部合规整改
+                    一键全部合规整改（立即看 3D 变身 CG）
                   </button>
                 )}
                 <button
@@ -140,12 +141,12 @@ export function RevealRemodelPanel({
                   {fixedCount === ALL_BARRIER_IDS.length ? (
                     <>
                       <Film className="h-4 w-4" />
-                      <span>播放改造后暖夜实景</span>
+                      <span>重播 3D 整治变身 &amp; 暖夜实景</span>
                     </>
                   ) : (
                     <>
                       <Lock className="h-4 w-4" />
-                      <span>完成 4 处整改后解锁实景巡游（{fixedCount}/4）</span>
+                      <span>改满 4 处自动触发 3D 变身 CG（{fixedCount}/4）</span>
                     </>
                   )}
                 </button>

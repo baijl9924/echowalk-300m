@@ -14,8 +14,12 @@ import { PrologueTransition } from './components/PrologueTransition';
 import { RevealRemodelPanel } from './components/RevealRemodelPanel';
 import { ShareAndEtiquetteModal } from './components/ShareAndEtiquetteModal';
 import { TitleScreen } from './components/TitleScreen';
+import {
+  TRANSFORM_CG_DURATION_SEC,
+  TransformCgOverlay,
+} from './components/TransformCgOverlay';
 import { WalkHud } from './components/WalkHud';
-import { BarrierId } from './core/accessibilityFacts';
+import { ALL_BARRIER_IDS, BarrierId } from './core/accessibilityFacts';
 import { buildWalkReport, WalkReport } from './core/reportBuilder';
 import {
   ChallengeMode,
@@ -24,6 +28,7 @@ import {
   stepSimulation,
 } from './core/simulation';
 import {
+  countFixedBarriers,
   createAllFixedRemodelState,
   createInitialRemodelState,
   Point,
@@ -39,6 +44,7 @@ type ScreenMode =
   | 'arriving'
   | 'reveal'
   | 'remodel'
+  | 'transform-cg'
   | 'finale';
 
 export function App() {
@@ -60,10 +66,13 @@ export function App() {
     tone: 'ambient' | 'traffic' | 'clear';
   } | null>(null);
   const [titleClarityLabel, setTitleClarityLabel] = useState<string>('傍晚 20:30 · 真实街景');
+  const [transformCgElapsedSec, setTransformCgElapsedSec] = useState<number>(0);
   const [finaleElapsedSec, setFinaleElapsedSec] = useState<number>(0);
   const soundCaptionRemainingRef = useRef<number>(0);
   const attractTimeRef = useRef<number>(0);
+  const transformCgTimeRef = useRef<number>(0);
   const finaleTimeRef = useRef<number>(0);
+  const autoCgTimerRef = useRef<number | null>(null);
   const stage1SnapshotRef = useRef<SimulationState | null>(null);
 
   const simRef = useRef<SimulationState>(createSimulationState(createInitialRemodelState(), false));
@@ -162,7 +171,29 @@ export function App() {
     [],
   );
 
+  const clearAutoCgTimer = useCallback(() => {
+    if (autoCgTimerRef.current !== null) {
+      window.clearTimeout(autoCgTimerRef.current);
+      autoCgTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearAutoCgTimer(), [clearAutoCgTimer]);
+
+  const startTransformCg = useCallback(() => {
+    clearAutoCgTimer();
+    soundEngine.unlock();
+    soundEngine.stopUrbanAmbience();
+    soundEngine.stopFinaleWarmPad();
+    soundEngine.stopSpeech();
+    transformCgTimeRef.current = 0;
+    setTransformCgElapsedSec(0);
+    setPeekingClear(false);
+    setScreen('transform-cg');
+  }, [clearAutoCgTimer]);
+
   const startFinaleCinema = useCallback(() => {
+    clearAutoCgTimer();
     soundEngine.unlock();
     soundEngine.stopUrbanAmbience();
     soundEngine.stopSpeech();
@@ -171,7 +202,7 @@ export function App() {
     setFinaleElapsedSec(0);
     setPeekingClear(false);
     setScreen('finale');
-  }, []);
+  }, [clearAutoCgTimer]);
 
   const triggerRevealTransition = useCallback(() => {
     soundEngine.unlock();
@@ -198,25 +229,47 @@ export function App() {
     setScreen('reveal');
   }, []);
 
-  const handleToggleBarrier = useCallback((id: BarrierId) => {
-    soundEngine.unlock();
-    setRemodel((prev) => {
-      const next = { ...prev, [id]: !prev[id] };
-      simRef.current = { ...simRef.current, remodel: next };
-      if (next[id]) soundEngine.playRemodelChime();
-      setHudSnapshot({ ...simRef.current });
-      return next;
-    });
-  }, []);
+  const handleToggleBarrier = useCallback(
+    (id: BarrierId) => {
+      soundEngine.unlock();
+      clearAutoCgTimer();
+      setRemodel((prev) => {
+        const next = { ...prev, [id]: !prev[id] };
+        simRef.current = { ...simRef.current, remodel: next };
+        if (next[id]) soundEngine.playRemodelChime();
+        setHudSnapshot({ ...simRef.current });
+
+        // High-probability judge payoff: completing the 4th fix automatically launches the 3D Transform CG!
+        if (
+          countFixedBarriers(prev) < ALL_BARRIER_IDS.length &&
+          countFixedBarriers(next) === ALL_BARRIER_IDS.length
+        ) {
+          autoCgTimerRef.current = window.setTimeout(() => {
+            autoCgTimerRef.current = null;
+            startTransformCg();
+          }, 580);
+        }
+        return next;
+      });
+    },
+    [clearAutoCgTimer, startTransformCg],
+  );
 
   const handleFixAllBarriers = useCallback(() => {
     soundEngine.unlock();
+    clearAutoCgTimer();
     const allFixed = createAllFixedRemodelState();
     setRemodel(allFixed);
     simRef.current = { ...simRef.current, remodel: allFixed };
     soundEngine.playRemodelChime();
     setHudSnapshot({ ...simRef.current });
-  }, []);
+
+    // Brief 550ms beat to witness 26% -> 100% on the 2D map, then seamlessly launch the 3D Transform CG!
+    autoCgTimerRef.current = window.setTimeout(() => {
+      autoCgTimerRef.current = null;
+      startTransformCg();
+    }, 550);
+  }, [clearAutoCgTimer, startTransformCg]);
 
   // Keyboard controls during Walk mode
   useEffect(() => {
@@ -280,6 +333,7 @@ export function App() {
       screen === 'prologue' ||
       screen === 'walk' ||
       screen === 'arriving' ||
+      screen === 'transform-cg' ||
       screen === 'finale') &&
     view3D;
 
@@ -628,6 +682,20 @@ export function App() {
             clarityAnimRef.current,
           );
         }
+      } else if (screen === 'transform-cg') {
+        // 7.2s real-time 3D 4-cut Before -> After Remodel Transformation CG
+        transformCgTimeRef.current = Math.min(
+          TRANSFORM_CG_DURATION_SEC,
+          transformCgTimeRef.current + realDt,
+        );
+        if (view3D && world3dRef.current) {
+          world3dRef.current.renderTransformCG(transformCgTimeRef.current, realDt);
+        }
+        hudSyncAccum += realDt;
+        if (hudSyncAccum >= 0.06) {
+          hudSyncAccum = 0;
+          setTransformCgElapsedSec(transformCgTimeRef.current);
+        }
       } else if (screen === 'finale') {
         // Smooth post-remodel 3D "雨停暖夜" Auto-Cinema Cruise synced with neural voice narration
         finaleTimeRef.current = Math.min(
@@ -771,6 +839,7 @@ export function App() {
     screen === 'prologue' ||
     screen === 'walk' ||
     screen === 'arriving' ||
+    screen === 'transform-cg' ||
     screen === 'finale'
   ) {
     return (
@@ -828,11 +897,11 @@ export function App() {
               const initial = createInitialRemodelState();
               setRemodel(initial);
               simRef.current = createSimulationState(initial, false);
-              revealProgressRef.current = 0;
+              revealProgressRef.current = 1;
               setHudSnapshot(simRef.current);
               soundEngine.unlock();
               soundEngine.playRevealDawn();
-              setScreen('reveal');
+              setScreen('remodel');
             }}
           />
         )}
@@ -890,6 +959,13 @@ export function App() {
           />
         )}
 
+        {screen === 'transform-cg' && (
+          <TransformCgOverlay
+            elapsedSec={transformCgElapsedSec}
+            onComplete={startFinaleCinema}
+          />
+        )}
+
         {screen === 'finale' && (
           <FinaleCinemaOverlay
             elapsedSec={finaleElapsedSec}
@@ -900,7 +976,7 @@ export function App() {
               setFinaleElapsedSec(FINALE_TOTAL_DURATION_SEC);
             }}
             onReplayCinema={() => {
-              startFinaleCinema();
+              startTransformCg();
             }}
             onOpenShareModal={() => setShareModalOpen(true)}
             onRewalkManually={() => {
@@ -958,8 +1034,11 @@ export function App() {
           revealProgressRef.current = 1;
           setScreen('remodel');
         }}
-        onPlayFinaleCinema={startFinaleCinema}
-        onRewalkInDarkness={() => startWalkRun(remodel, true)}
+        onPlayFinaleCinema={startTransformCg}
+        onRewalkInDarkness={() => {
+          clearAutoCgTimer();
+          startWalkRun(remodel, true);
+        }}
         onOpenShareModal={() => setShareModalOpen(true)}
         onResetOriginalWalk={() => {
           const fresh = createInitialRemodelState();

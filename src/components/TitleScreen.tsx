@@ -192,7 +192,7 @@ export function TitleScreen({
                   className="inline-flex min-h-[48px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-700/80 bg-[#0c1322]/80 px-4 py-2.5 text-xs font-semibold text-slate-200 transition-colors hover:border-slate-500 hover:text-white"
                 >
                   <Eye className="h-3.5 w-3.5 text-slate-400" />
-                  全景与改造
+                  全景与 3D 改造
                 </button>
               </div>
 

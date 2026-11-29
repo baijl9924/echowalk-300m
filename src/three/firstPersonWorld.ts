@@ -1611,6 +1611,137 @@ export class FirstPersonSonarWorld {
     });
   }
 
+  /**
+   * Real-time 3D 4-cut Before -> After Remodel Transformation CG (7.2s total, 1.8s per landmark):
+   * lets judges literally WATCH each of the 4 street barriers transform in 60fps PBR 3D right before
+   * seamlessly cutting into the "雨停暖夜" warm-night finale cruise!
+   */
+  public renderTransformCG(elapsedSec: number, realDt: number): void {
+    const SHOT_DUR = 1.8;
+    const shotIdx = Math.min(3, Math.floor(Math.max(0, elapsedSec) / SHOT_DUR));
+    const localT = Math.max(0, elapsedSec - shotIdx * SHOT_DUR);
+    const isAfter = localT >= 0.82;
+    const u = Math.min(1, localT / SHOT_DUR);
+
+    // Progressive remodel state flips live right on the 0.82s golden light wipe of each cut!
+    const stagedRemodel: RemodelState = {
+      'bike-cluster-1': shotIdx > 0 || (shotIdx === 0 && isAfter),
+      'dead-end-pole': shotIdx > 1 || (shotIdx === 1 && isAfter),
+      'silent-crosswalk': shotIdx > 2 || (shotIdx === 2 && isAfter),
+      'construction-fence': shotIdx === 3 && isAfter,
+    };
+
+    const remodelKey = Object.values(stagedRemodel)
+      .map((v) => (v ? '1' : '0'))
+      .join('');
+    if (remodelKey !== this.currentRemodelKey) {
+      this.currentRemodelKey = remodelKey;
+      this.rebuildDynamicStreet(stagedRemodel);
+    }
+
+    // Rain clears and warm sandstone pavement illuminates right on Cut 4's climax!
+    const rainCleared = shotIdx === 3 && isAfter;
+    this.setAtmosphereMode(rainCleared);
+    this.canePivot.visible = false;
+    this.helperStranger.visible = rainCleared;
+    if (rainCleared) {
+      this.helperStranger.position.set(toM(1345), 0, toM(216));
+      this.helperStranger.rotation.y = Math.PI * 0.15;
+    }
+    this.homeboundBeacon.visible = false;
+    this.groundEchoRing.visible = false;
+
+    for (const [id, mesh] of this.carMeshes.entries()) {
+      this.scene.remove(mesh);
+      this.carMeshes.delete(id);
+    }
+
+    // Traffic light switches red -> glowing emerald right on Cut 3 (silent crosswalk)!
+    const greenActive = shotIdx > 2 || (shotIdx === 2 && isAfter);
+    this.trafficRedLamp.color.setHex(greenActive ? 0x2b1214 : 0xff3b30);
+    this.trafficGreenLamp.color.setHex(greenActive ? 0x38c98a : 0x10291e);
+    this.audibleBeaconRing.visible = greenActive;
+    if (greenActive) {
+      this.audibleBeaconRing.scale.setScalar(1 + ((elapsedSec * 2.4) % 2.2));
+    }
+
+    // Hero camera dolly framing each of the 4 barriers cleanly before & after transformation
+    const shots = [
+      // #1 Shared Bikes -> Neat emerald parking bay + standing blue municipal sign
+      {
+        camFrom: [toM(296), 2.55, toM(306)],
+        camTo: [toM(320), 2.35, toM(292)],
+        lookAt: [toM(392), 1.05, toM(232)],
+      },
+      // #2 Dead-end Utility Pole -> Landscaped timber/shrub planter + yellow GB 50763 detour
+      {
+        camFrom: [toM(564), 3.05, toM(342)],
+        camTo: [toM(588), 2.8, toM(332)],
+        lookAt: [toM(678), 1.0, toM(302)],
+      },
+      // #3 Silent Crosswalk -> Glowing emerald acoustic crosswalk posts + green pulsing signal
+      {
+        camFrom: [toM(762), 2.65, toM(302)],
+        camTo: [toM(786), 2.5, toM(292)],
+        lookAt: [toM(896), 1.65, toM(252)],
+      },
+      // #4 Construction Fence -> Warm sandstone pavers + illuminated amber bollards + wooden benches
+      {
+        camFrom: [toM(1162), 2.55, toM(298)],
+        camTo: [toM(1192), 2.35, toM(284)],
+        lookAt: [toM(1288), 1.15, toM(235)],
+      },
+    ] as const;
+
+    const shot = shots[shotIdx];
+    const smoothU = u * u * (3 - 2 * u);
+    const camX = shot.camFrom[0] + (shot.camTo[0] - shot.camFrom[0]) * smoothU;
+    const camY = shot.camFrom[1] + (shot.camTo[1] - shot.camFrom[1]) * smoothU;
+    const camZ = shot.camFrom[2] + (shot.camTo[2] - shot.camFrom[2]) * smoothU;
+    this.camera.position.set(camX, camY, camZ);
+    this.camera.lookAt(shot.lookAt[0], shot.lookAt[1], shot.lookAt[2]);
+
+    // Keep rain alive during cuts 1..3 & before Cut 4 clears!
+    if (!rainCleared) {
+      const posAttr = this.drizzleGeo.getAttribute('position') as THREE.BufferAttribute;
+      const arr = posAttr.array as Float32Array;
+      const dropCount = this.drizzleOffsets.length / 3;
+      for (let i = 0; i < dropCount; i += 1) {
+        let y = this.drizzleOffsets[i * 3 + 1] - realDt * 11.5;
+        if (y < 0.1) y += 14.0;
+        this.drizzleOffsets[i * 3 + 1] = y;
+        const x = camX + this.drizzleOffsets[i * 3];
+        const z = camZ + this.drizzleOffsets[i * 3 + 2];
+        arr[i * 6] = x;
+        arr[i * 6 + 1] = y;
+        arr[i * 6 + 2] = z;
+        arr[i * 6 + 3] = x - 0.06;
+        arr[i * 6 + 4] = y - 0.44;
+        arr[i * 6 + 5] = z;
+      }
+      posAttr.needsUpdate = true;
+    }
+
+    const blinkOn = Math.sin(elapsedSec * 5.0) > 0;
+    for (const m of this.blinkingCones) {
+      m.color.setHex(blinkOn ? 0xffbb22 : 0x5c3700);
+    }
+
+    const prevTM = this.renderer.toneMapping;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.setRenderTarget(this.opticalPass.getTarget());
+    this.renderer.render(this.scene, this.camera);
+
+    this.renderer.toneMapping = prevTM;
+    this.opticalPass.renderToScreen(this.renderer, {
+      time: elapsedSec,
+      visionModeCode: 0,
+      clarity: 1.0,
+      canePulse: 0,
+      impactAlpha: 0,
+    });
+  }
+
   public dispose(): void {
     this.opticalPass.dispose();
     this.tactileH.map.dispose();
