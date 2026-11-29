@@ -698,7 +698,7 @@ export function stepSimulation(
     }
   }
 
-  // Audible crosswalk signal chirp when installed & green (《无障碍环境建设法》第二十一条)
+  // Audible crosswalk signal chirp when installed & green (《无障碍环境建设法》第二十三条)
   if (state.remodel['silent-crosswalk'] && tl.phase === 'green') {
     tl.chirpCooldown -= simDt;
     const distToCrosswalk = Math.abs(

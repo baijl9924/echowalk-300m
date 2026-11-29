@@ -157,7 +157,7 @@ export function renderTrajectoryPosterPng(state: SimulationState, report: WalkRe
   ctx.fillStyle = '#94A3B8';
   ctx.font = '500 13px "PingFang SC", sans-serif';
   ctx.fillText(
-    `法规依据：${LAW_ARTICLES.LAW_ART_21.title}、${LAW_ARTICLES.LAW_ART_28.title} · GB 50763-2012`,
+    `法规依据：${LAW_ARTICLES.LAW_ART_23.title}、${LAW_ARTICLES.LAW_ART_28.title} · GB 50763-2012`,
     44,
     H - 44,
   );

@@ -109,9 +109,9 @@ export function build12345FeedbackText(input: Feedback12345Input): string {
 
   const lawCitation =
     input.barrierId === 'silent-crosswalk'
-      ? LAW_ARTICLES.LAW_ART_21.title
+      ? LAW_ARTICLES.LAW_ART_23.title
       : input.barrierId === 'dead-end-pole'
-        ? `${LAW_ARTICLES.GB_50763_TACTILE.title} 及 ${LAW_ARTICLES.LAW_ART_21.title}`
+        ? `${LAW_ARTICLES.GB_50763_TACTILE.title} 及 ${LAW_ARTICLES.LAW_ART_23.title}`
         : LAW_ARTICLES.LAW_ART_28.title;
 
   const lines = [

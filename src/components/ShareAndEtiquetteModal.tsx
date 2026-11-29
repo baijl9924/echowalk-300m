@@ -176,7 +176,7 @@ export function ShareAndEtiquetteModal({
         <div className="mt-5 space-y-1.5 border-t border-slate-800 pt-4 text-[11px] leading-relaxed text-slate-400">
           <p>
             <strong className="text-slate-300">权威参考：</strong>
-            WHO《世界视力报告》；{LAW_ARTICLES.LAW_ART_21.title}；{LAW_ARTICLES.LAW_ART_28.title}；
+            WHO《世界视力报告》；{LAW_ARTICLES.LAW_ART_23.title}；{LAW_ARTICLES.LAW_ART_28.title}；
             {LAW_ARTICLES.GB_50763_TACTILE.title}。
           </p>
           <p>{HONEST_BOUNDARIES.NOT_NAVIGATION}</p>

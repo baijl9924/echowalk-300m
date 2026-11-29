@@ -70,7 +70,7 @@ describe('reportBuilder.ts real walk analytics and 12345 legal feedback generato
     });
     expect(text).toContain('杭州市西湖区');
     expect(text).toContain('文三路学院路交叉口东侧斑马线');
-    expect(text).toContain(LAW_ARTICLES.LAW_ART_21.title);
+    expect(text).toContain(LAW_ARTICLES.LAW_ART_23.title);
     expect(text).toContain('早晚高峰车流量大');
   });
 

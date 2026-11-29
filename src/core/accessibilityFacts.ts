@@ -43,8 +43,8 @@ export const OFFICIAL_STATS = {
  * 2. 《无障碍设计规范》（GB 50763-2012，2012年9月1日起实施）
  */
 export const LAW_ARTICLES = {
-  LAW_ART_21: {
-    title: '《中华人民共和国无障碍环境建设法》第二十一条',
+  LAW_ART_23: {
+    title: '《中华人民共和国无障碍环境建设法》第二十三条',
     summary:
       '城市主干路、主要商业区等无障碍需求比较集中的区域的人行道，应当按照标准设置盲道；城市中心区、残疾人集中就业单位和集中就读学校周边的人行横道的交通信号设施，应当按照标准安装过街音响提示装置。',
   },
@@ -94,8 +94,8 @@ export const BARRIER_CATALOG: Record<BarrierId, BarrierMeta> = {
     shortTag: '无声红绿灯',
     material: 'car-horn',
     collisionWhisper: '路口没有过街提示音。风声与车轮声混在一起，只能站在路缘静静等车流停下。',
-    realityNote: '《无障碍环境建设法》第 21 条明确要求重点区域人行横道安装过街音响提示装置。',
-    lawReference: LAW_ARTICLES.LAW_ART_21.title,
+    realityNote: '《无障碍环境建设法》第 23 条明确要求城市中心区、残疾人集中就业单位和集中就读学校周边的人行横道按标准安装过街音响提示装置。',
+    lawReference: LAW_ARTICLES.LAW_ART_23.title,
     remodelActionLabel: '加装过街音响提示装置',
     remodelResultNote: '绿灯响起清脆双频节拍提示音，黑暗中也能安心确认放行时机。',
     reportCategory: '人行横道缺少过街音响提示装置',

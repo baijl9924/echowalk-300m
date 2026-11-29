@@ -30,8 +30,8 @@ describe('accessibilityFacts.ts verified stats & legal citations', () => {
   });
 
   it('cites exact 2023 Barrier-Free Law Articles 21 & 28 and GB 50763-2012', () => {
-    expect(LAW_ARTICLES.LAW_ART_21.title).toContain('第二十一条');
-    expect(LAW_ARTICLES.LAW_ART_21.summary).toContain('过街音响');
+    expect(LAW_ARTICLES.LAW_ART_23.title).toContain('第二十三条');
+    expect(LAW_ARTICLES.LAW_ART_23.summary).toContain('过街音响');
     expect(LAW_ARTICLES.LAW_ART_28.title).toContain('第二十八条');
     expect(LAW_ARTICLES.LAW_ART_28.summary).toContain('非法占用');
     expect(LAW_ARTICLES.GB_50763_TACTILE.title).toContain('GB 50763-2012');

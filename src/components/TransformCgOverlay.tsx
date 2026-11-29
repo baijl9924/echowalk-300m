@@ -37,7 +37,7 @@ const TRANSFORM_SHOTS: readonly TransformShotMeta[] = [
     beforeTag: '整改 3 / 4 · 加装前',
     afterTitle: '路口双侧加装过街音响提示柱',
     afterNote: '绿灯亮起响起稳稳的“嘟—嘟”过街提示音',
-    lawTag: '《无障碍环境建设法》第二十一条',
+    lawTag: '《无障碍环境建设法》第二十三条',
   },
   {
     index: 3,
