@@ -234,9 +234,10 @@ export function App() {
       soundEngine.unlock();
       clearAutoCgTimer();
       setRemodel((prev) => {
-        const next = { ...prev, [id]: !prev[id] };
+        if (prev[id]) return prev;
+        const next = { ...prev, [id]: true };
         simRef.current = { ...simRef.current, remodel: next };
-        if (next[id]) soundEngine.playRemodelChime();
+        soundEngine.playRemodelChime();
         setHudSnapshot({ ...simRef.current });
 
         // High-probability judge payoff: completing the 4th fix automatically launches the 3D Transform CG!

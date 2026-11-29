@@ -99,14 +99,25 @@ export function RevealRemodelPanel({
           <div className="flex flex-wrap items-center gap-2.5">
             {mode === 'reveal' ? (
               <>
-                <button
-                  type="button"
-                  onClick={onEnterRemodel}
-                  className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-tactile px-5 py-2.5 text-sm font-extrabold text-void shadow-[0_0_24px_rgba(244,184,58,0.34)] transition-all hover:bg-amber-300"
-                >
-                  <Hammer className="h-4 w-4" />
-                  亲手改造这条街 · 看 3D 变身 CG
-                </button>
+                {fixedCount === ALL_BARRIER_IDS.length ? (
+                  <button
+                    type="button"
+                    onClick={onPlayFinaleCinema}
+                    className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-clear px-5 py-2.5 text-sm font-extrabold text-void shadow-[0_0_24px_rgba(56,201,138,0.38)] transition-all hover:bg-emerald-300"
+                  >
+                    <Film className="h-4 w-4" />
+                    重播 3D 整治变身 &amp; 暖夜终章
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onEnterRemodel}
+                    className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-tactile px-5 py-2.5 text-sm font-extrabold text-void shadow-[0_0_24px_rgba(244,184,58,0.34)] transition-all hover:bg-amber-300"
+                  >
+                    <Hammer className="h-4 w-4" />
+                    亲手改造这条街 · 看 3D 变身 CG
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={onOpenShareModal}
@@ -286,19 +297,20 @@ export function RevealRemodelPanel({
               {remodel[activeMeta.id] ? activeMeta.remodelResultNote : activeMeta.realityNote}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => onToggleBarrier(activeMeta.id)}
-            className={`min-h-[42px] shrink-0 rounded-xl px-4 py-2 text-xs font-extrabold transition-colors ${
-              remodel[activeMeta.id]
-                ? 'border border-slate-600 bg-slate-800 text-slate-200 hover:border-hazard'
-                : 'bg-clear text-void hover:bg-emerald-300'
-            }`}
-          >
-            {remodel[activeMeta.id]
-              ? '撤销整改（恢复原状）'
-              : `整改：${activeMeta.remodelActionLabel}`}
-          </button>
+          {remodel[activeMeta.id] ? (
+            <span className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-xl border border-clear/45 bg-clear/12 px-4 py-2 text-xs font-extrabold text-clear">
+              <CheckCircle2 className="h-4 w-4" />
+              <span>该处已完成合规整治</span>
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onToggleBarrier(activeMeta.id)}
+              className="min-h-[42px] shrink-0 rounded-xl bg-clear px-4 py-2 text-xs font-extrabold text-void transition-colors hover:bg-emerald-300"
+            >
+              整改：{activeMeta.remodelActionLabel}
+            </button>
+          )}
         </section>
       )}
 
@@ -316,7 +328,7 @@ export function RevealRemodelPanel({
               type="button"
               onClick={() => {
                 onSelectBarrier(id);
-                if (mode === 'remodel') {
+                if (mode === 'remodel' && !fixed) {
                   onToggleBarrier(id);
                 }
               }}
