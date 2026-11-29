@@ -1,4 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Box,
+  CheckCircle2,
+  Compass,
+  Map as MapIcon,
+  Sparkles,
+  Wrench,
+} from 'lucide-react';
 import { soundEngine } from './audio/soundEngine';
 import {
   canvasPointToWorld,
@@ -19,7 +27,7 @@ import {
   TransformCgOverlay,
 } from './components/TransformCgOverlay';
 import { WalkHud } from './components/WalkHud';
-import { ALL_BARRIER_IDS, BarrierId } from './core/accessibilityFacts';
+import { ALL_BARRIER_IDS, BARRIER_CATALOG, BarrierId } from './core/accessibilityFacts';
 import { buildWalkReport, WalkReport } from './core/reportBuilder';
 import {
   ChallengeMode,
@@ -60,6 +68,8 @@ export function App() {
 
   const [view3D, setView3D] = useState(true);
   const [webglAvailable, setWebglAvailable] = useState(true);
+  const [panoramaMode, setPanoramaMode] = useState<'3d' | '2d'>('3d');
+  const [dioramaFocusId, setDioramaFocusId] = useState<BarrierId | null>(null);
   const [muted, setMuted] = useState(false);
   const [shakeEnabled, setShakeEnabled] = useState(true);
   const [soundCaption, setSoundCaption] = useState<{
@@ -106,6 +116,23 @@ export function App() {
   const remodelRef = useRef<RemodelState>(remodel);
   const clarityAnimRef = useRef<number>(1);
   const revealProgressRef = useRef<number>(0);
+  const dioramaFocusRef = useRef<BarrierId | null>(null);
+  const dioramaOrbitRef = useRef({
+    yawOffset: 0,
+    pitchOffset: 0,
+    zoomFactor: 1.0,
+    panOffsetX: 0,
+  });
+  const dioramaDragRef = useRef({
+    active: false,
+    pointerId: -1,
+    lastX: 0,
+    lastY: 0,
+    movedPx: 0,
+  });
+  const pinElRefs = useRef<Partial<Record<BarrierId, HTMLDivElement | null>>>({});
+  const shockwaveTimersRef = useRef<number[]>([]);
+  const lastGlSizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
 
   useEffect(() => {
     remodelRef.current = remodel;
@@ -177,6 +204,27 @@ export function App() {
       window.clearTimeout(autoCgTimerRef.current);
       autoCgTimerRef.current = null;
     }
+    for (const tid of shockwaveTimersRef.current) {
+      window.clearTimeout(tid);
+    }
+    shockwaveTimersRef.current = [];
+  }, []);
+
+  const focusDioramaBarrier = useCallback((id: BarrierId | null) => {
+    setDioramaFocusId(id);
+    dioramaFocusRef.current = id;
+    if (id) {
+      setSelectedBarrierId(id);
+    }
+    dioramaOrbitRef.current = {
+      yawOffset: 0,
+      pitchOffset: 0,
+      zoomFactor: 1.0,
+      panOffsetX: 0,
+    };
+    if (window.scrollY > 140) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   }, []);
 
   useEffect(() => () => clearAutoCgTimer(), [clearAutoCgTimer]);
@@ -226,22 +274,25 @@ export function App() {
     }
     const firstHit = activeSnap.metrics.uniqueBarrierIdsHit[0] ?? 'bike-cluster-1';
     setSelectedBarrierId(firstHit);
+    focusDioramaBarrier(null);
     revealProgressRef.current = 0;
     setScreen('reveal');
-  }, []);
+  }, [focusDioramaBarrier]);
 
   const handleToggleBarrier = useCallback(
     (id: BarrierId) => {
       soundEngine.unlock();
       clearAutoCgTimer();
+      focusDioramaBarrier(id);
       setRemodel((prev) => {
         if (prev[id]) return prev;
         const next = { ...prev, [id]: true };
         simRef.current = { ...simRef.current, remodel: next };
         soundEngine.playRemodelChime();
+        world3dRef.current?.triggerRemodelShockwave(id);
         setHudSnapshot({ ...simRef.current });
 
-        // High-probability judge payoff: completing the 4th fix automatically launches the 3D Transform CG!
+        // High-probability judge payoff: let the 4th live 3D shockwave bloom (~1.15s), then launch the 3D Transform CG!
         if (
           countFixedBarriers(prev) < ALL_BARRIER_IDS.length &&
           countFixedBarriers(next) === ALL_BARRIER_IDS.length
@@ -249,29 +300,37 @@ export function App() {
           autoCgTimerRef.current = window.setTimeout(() => {
             autoCgTimerRef.current = null;
             startTransformCg();
-          }, 580);
+          }, 1150);
         }
         return next;
       });
     },
-    [clearAutoCgTimer, startTransformCg],
+    [clearAutoCgTimer, focusDioramaBarrier, startTransformCg],
   );
 
   const handleFixAllBarriers = useCallback(() => {
     soundEngine.unlock();
     clearAutoCgTimer();
+    focusDioramaBarrier(null);
     const allFixed = createAllFixedRemodelState();
     setRemodel(allFixed);
     simRef.current = { ...simRef.current, remodel: allFixed };
     soundEngine.playRemodelChime();
     setHudSnapshot({ ...simRef.current });
 
-    // Brief 550ms beat to witness 26% -> 100% on the 2D map, then seamlessly launch the 3D Transform CG!
+    // Stagger 4 luminous golden-emerald 3D shockwaves rippling down the entire 300m street before launching 4-cut CG!
+    ALL_BARRIER_IDS.forEach((bid, idx) => {
+      const tid = window.setTimeout(() => {
+        world3dRef.current?.triggerRemodelShockwave(bid);
+      }, idx * 140);
+      shockwaveTimersRef.current.push(tid);
+    });
+
     autoCgTimerRef.current = window.setTimeout(() => {
       autoCgTimerRef.current = null;
       startTransformCg();
-    }, 550);
-  }, [clearAutoCgTimer, startTransformCg]);
+    }, 1150);
+  }, [clearAutoCgTimer, focusDioramaBarrier, startTransformCg]);
 
   // Keyboard controls during Walk mode
   useEffect(() => {
@@ -330,16 +389,11 @@ export function App() {
     };
   }, [screen]);
 
+  const isSurveyScreen = screen === 'reveal' || screen === 'remodel';
   const is3DStage =
-    (screen === 'title' ||
-      screen === 'prologue' ||
-      screen === 'walk' ||
-      screen === 'arriving' ||
-      screen === 'transform-cg' ||
-      screen === 'finale') &&
-    view3D;
+    ((!isSurveyScreen && view3D) || (isSurveyScreen && panoramaMode === '3d')) && webglAvailable;
 
-  // Mount & dispose Three.js PBR 3D World cleanly across Title -> Prologue -> Walk with ZERO reload blink!
+  // Mount & dispose Three.js PBR 3D World cleanly across both full-screen scenes and the interactive 3D survey diorama!
   useEffect(() => {
     if (!is3DStage) {
       if (world3dRef.current) {
@@ -354,15 +408,20 @@ export function App() {
 
     try {
       const world = new FirstPersonSonarWorld(canvas);
-      world.resize(
-        canvas.clientWidth || window.innerWidth,
-        canvas.clientHeight || window.innerHeight,
-      );
-      world.triggerCaneTapAnimation();
+      const cw = canvas.clientWidth || window.innerWidth;
+      const ch = canvas.clientHeight || window.innerHeight;
+      world.resize(cw, ch);
+      lastGlSizeRef.current = { w: cw, h: ch };
+      if (!isSurveyScreen) {
+        world.triggerCaneTapAnimation();
+      } else {
+        world.resetDioramaCamera();
+      }
       world3dRef.current = world;
     } catch {
       setWebglAvailable(false);
       setView3D(false);
+      setPanoramaMode('2d');
     }
 
     return () => {
@@ -371,7 +430,7 @@ export function App() {
         world3dRef.current = null;
       }
     };
-  }, [is3DStage]);
+  }, [is3DStage, isSurveyScreen]);
 
   // Master 60fps Loop (drives full-bleed 3D cinema on Title & Prologue, Act I Walk, and Act II/III Panorama!)
   useEffect(() => {
@@ -723,26 +782,65 @@ export function App() {
         }
         simRef.current.timeSec += realDt;
 
-        const c2d = canvas2dRef.current;
-        if (c2d) {
-          const rect = c2d.getBoundingClientRect();
-          const dpr = Math.min(2, window.devicePixelRatio || 1);
-          const tw = Math.max(1, Math.floor(rect.width * dpr));
-          const th = Math.max(1, Math.floor(rect.height * dpr));
-          if (c2d.width !== tw || c2d.height !== th) {
-            c2d.width = tw;
-            c2d.height = th;
+        if (panoramaMode === '3d' && webglAvailable && world3dRef.current && glCanvasRef.current) {
+          const glCanvas = glCanvasRef.current;
+          const cw = glCanvas.clientWidth;
+          const ch = glCanvas.clientHeight;
+          if (
+            cw > 0 &&
+            ch > 0 &&
+            (cw !== lastGlSizeRef.current.w || ch !== lastGlSizeRef.current.h)
+          ) {
+            lastGlSizeRef.current = { w: cw, h: ch };
+            world3dRef.current.resize(cw, ch);
           }
-          const ctx = c2d.getContext('2d');
-          if (ctx) {
-            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            renderEchoWalkFrame(ctx, tw / dpr, th / dpr, simRef.current, {
-              revealProgress: revealProgressRef.current,
-              panoramic: true,
-              selectedBarrierId,
-              remodelMode: screen === 'remodel',
-              walkTarget: null,
-            });
+
+          const pins = world3dRef.current.renderDioramaSurvey(simRef.current, realDt, {
+            focusBarrierId: dioramaFocusRef.current,
+            selectedBarrierId,
+            orbitYawOffset: dioramaOrbitRef.current.yawOffset,
+            orbitPitchOffset: dioramaOrbitRef.current.pitchOffset,
+            zoomFactor: dioramaOrbitRef.current.zoomFactor,
+            panOffsetX: dioramaOrbitRef.current.panOffsetX,
+            remodelMode: screen === 'remodel',
+          });
+
+          // Zero-rerender 60fps floating 3D callout pin projection!
+          for (const p of pins) {
+            const el = pinElRefs.current[p.id];
+            if (!el) continue;
+            if (p.visible) {
+              el.style.left = `${p.xPct}%`;
+              el.style.top = `${p.yPct}%`;
+              el.style.opacity = '1';
+              el.style.pointerEvents = 'auto';
+            } else {
+              el.style.opacity = '0';
+              el.style.pointerEvents = 'none';
+            }
+          }
+        } else {
+          const c2d = canvas2dRef.current;
+          if (c2d) {
+            const rect = c2d.getBoundingClientRect();
+            const dpr = Math.min(2, window.devicePixelRatio || 1);
+            const tw = Math.max(1, Math.floor(rect.width * dpr));
+            const th = Math.max(1, Math.floor(rect.height * dpr));
+            if (c2d.width !== tw || c2d.height !== th) {
+              c2d.width = tw;
+              c2d.height = th;
+            }
+            const ctx = c2d.getContext('2d');
+            if (ctx) {
+              ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+              renderEchoWalkFrame(ctx, tw / dpr, th / dpr, simRef.current, {
+                revealProgress: revealProgressRef.current,
+                panoramic: true,
+                selectedBarrierId,
+                remodelMode: screen === 'remodel',
+                walkTarget: null,
+              });
+            }
           }
         }
       }
@@ -755,7 +853,59 @@ export function App() {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', handleResize);
     };
-  }, [screen, view3D, selectedBarrierId, triggerRevealTransition]);
+  }, [screen, view3D, panoramaMode, webglAvailable, selectedBarrierId, triggerRevealTransition]);
+
+  const handleDioramaPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    soundEngine.unlock();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dioramaDragRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      movedPx: 0,
+    };
+  };
+
+  const handleDioramaPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const d = dioramaDragRef.current;
+    if (!d.active || d.pointerId !== e.pointerId) return;
+    const dx = e.clientX - d.lastX;
+    const dy = e.clientY - d.lastY;
+    d.lastX = e.clientX;
+    d.lastY = e.clientY;
+    d.movedPx += Math.hypot(dx, dy);
+
+    if (dioramaFocusRef.current) {
+      // Orbit 360° smoothly around the focused 3D landmark!
+      dioramaOrbitRef.current.yawOffset -= dx * 0.0065;
+      dioramaOrbitRef.current.pitchOffset = Math.max(
+        -0.18,
+        Math.min(0.45, dioramaOrbitRef.current.pitchOffset + dy * 0.004),
+      );
+    } else {
+      // Gently pan along the 300m street & tilt aerial drone angle!
+      dioramaOrbitRef.current.panOffsetX = Math.max(
+        -95,
+        Math.min(95, dioramaOrbitRef.current.panOffsetX - dx * 0.28),
+      );
+      dioramaOrbitRef.current.pitchOffset = Math.max(
+        -0.18,
+        Math.min(0.42, dioramaOrbitRef.current.pitchOffset + dy * 0.003),
+      );
+    }
+  };
+
+  const handleDioramaPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const d = dioramaDragRef.current;
+    if (!d.active || d.pointerId !== e.pointerId) return;
+    d.active = false;
+  };
+
+  const handleDioramaWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    const nextZoom = dioramaOrbitRef.current.zoomFactor + (e.deltaY > 0 ? 0.08 : -0.08);
+    dioramaOrbitRef.current.zoomFactor = Math.max(0.65, Math.min(1.42, nextZoom));
+  };
 
   const handle3DPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     soundEngine.unlock();
@@ -901,6 +1051,7 @@ export function App() {
               simRef.current = createSimulationState(initial, false);
               revealProgressRef.current = 1;
               setHudSnapshot(simRef.current);
+              focusDioramaBarrier(null);
               soundEngine.unlock();
               soundEngine.playRevealDawn();
               setScreen('remodel');
@@ -1098,20 +1249,143 @@ export function App() {
             </div>
           </div>
 
-          {/* Architectural Panorama Frame */}
+          {/* Interactive 3D City-Twin Diorama Stage (default) OR Optional 2D Architectural Blueprint */}
           <div
-            className={`relative aspect-[1600/640] w-full overflow-hidden rounded-2xl border bg-[#060a12] shadow-[0_20px_60px_rgba(0,0,0,0.72)] transition-colors duration-500 ${
-              allRemodeled ? 'border-clear/35' : 'border-[#c8a258]/30'
-            }`}
+            className={`relative w-full overflow-hidden rounded-2xl border bg-[#060a12] shadow-[0_24px_72px_rgba(0,0,0,0.78)] transition-colors duration-500 ${
+              panoramaMode === '3d' && webglAvailable
+                ? 'h-[52vh] min-h-[390px] max-h-[560px]'
+                : 'aspect-[1600/640]'
+            } ${allRemodeled ? 'border-clear/40' : 'border-[#c8a258]/35'}`}
           >
-            <canvas
-              ref={canvas2dRef}
-              onPointerDown={handle2DCanvasPointerDown}
-              className="block h-full w-full cursor-pointer"
-              aria-label="300 米街区全景与盲道改造地图"
-            />
-            {/* Top-left subtle interaction guide */}
-            <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-2 rounded-full border border-[#e9dfc9]/15 bg-[#070c16]/82 px-3 py-1 text-[11px] font-semibold text-[#efe6d5] backdrop-blur-md">
+            {panoramaMode === '3d' && webglAvailable ? (
+              <>
+                <canvas
+                  ref={glCanvasRef}
+                  onPointerDown={handleDioramaPointerDown}
+                  onPointerMove={handleDioramaPointerMove}
+                  onPointerUp={handleDioramaPointerUp}
+                  onPointerCancel={handleDioramaPointerUp}
+                  onWheel={handleDioramaWheel}
+                  className="block h-full w-full cursor-grab touch-none active:cursor-grabbing"
+                  aria-label="300 米街区 3D 实景航拍与交互式无障碍改造沙盘"
+                />
+
+                {/* Soft cinematic edge vignette so floating HUD pills read razor-sharp */}
+                <div
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#040811]/55 via-transparent to-[#040811]/72"
+                  aria-hidden="true"
+                />
+
+                {/* 4 Live 60fps Projected 3D Holographic Callout Pins */}
+                <div className="pointer-events-none absolute inset-0 overflow-hidden">
+                  {ALL_BARRIER_IDS.map((id, idx) => {
+                    const meta = BARRIER_CATALOG[id];
+                    const fixed = remodel[id];
+                    const focused = dioramaFocusId === id;
+                    const selected = selectedBarrierId === id;
+
+                    return (
+                      <div
+                        key={id}
+                        ref={(el) => {
+                          pinElRefs.current[id] = el;
+                        }}
+                        style={{
+                          left: '50%',
+                          top: '50%',
+                          opacity: 0,
+                          transform: 'translate(-50%, -100%)',
+                        }}
+                        className="absolute z-20 flex flex-col items-center transition-opacity duration-200 will-change-transform"
+                      >
+                        <div
+                          className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold shadow-[0_10px_30px_rgba(0,0,0,0.72)] backdrop-blur-md transition-all ${
+                            fixed
+                              ? focused
+                                ? 'border-clear bg-[#0b2f21]/92 text-emerald-100 ring-2 ring-clear/40'
+                                : 'border-clear/65 bg-[#092419]/88 text-clear hover:border-clear'
+                              : focused || selected
+                                ? 'border-tactile bg-[#1a150b]/92 text-[#fef3c7] ring-2 ring-tactile/40'
+                                : 'border-hazard/70 bg-[#140b10]/88 text-white hover:border-tactile'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              soundEngine.unlock();
+                              focusDioramaBarrier(id);
+                            }}
+                            className="inline-flex items-center gap-1.5 whitespace-nowrap"
+                          >
+                            <span
+                              className={`flex h-4 w-4 items-center justify-center rounded-full font-mono text-[10px] font-extrabold ${
+                                fixed
+                                  ? 'bg-clear text-void'
+                                  : focused
+                                    ? 'bg-tactile text-void'
+                                    : 'bg-hazard text-white'
+                              }`}
+                            >
+                              {fixed ? '✓' : idx + 1}
+                            </span>
+                            <span>{meta.shortTag}</span>
+                          </button>
+
+                          {!fixed && (screen === 'remodel' || focused) && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleToggleBarrier(id);
+                              }}
+                              className="ml-0.5 inline-flex items-center gap-1 rounded-full bg-clear px-2 py-0.5 text-[10px] font-extrabold text-void shadow-[0_0_12px_rgba(56,201,138,0.55)] transition-transform hover:scale-105 hover:bg-emerald-300"
+                            >
+                              <Wrench className="h-2.5 w-2.5" />
+                              <span>整改</span>
+                            </button>
+                          )}
+
+                          {fixed && focused && (
+                            <CheckCircle2 className="h-3.5 w-3.5 text-clear" />
+                          )}
+                        </div>
+
+                        {/* Glowing holographic laser stem pointing down onto the 3D obstacle */}
+                        <div
+                          className={`h-5 w-px ${
+                            fixed
+                              ? 'bg-gradient-to-b from-clear to-transparent'
+                              : focused
+                                ? 'bg-gradient-to-b from-tactile to-transparent'
+                                : 'bg-gradient-to-b from-hazard to-transparent'
+                          }`}
+                        />
+                        <span
+                          className={`h-2 w-2 rounded-full ${
+                            fixed
+                              ? 'bg-clear shadow-[0_0_10px_#38c98a]'
+                              : focused
+                                ? 'bg-tactile shadow-[0_0_10px_#f4b83a]'
+                                : 'bg-hazard shadow-[0_0_10px_#ef5350]'
+                          }`}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            ) : (
+              <canvas
+                ref={canvas2dRef}
+                onPointerDown={handle2DCanvasPointerDown}
+                className="block h-full w-full cursor-pointer"
+                aria-label="300 米街区全景与盲道改造 2D 蓝图"
+              />
+            )}
+
+            {/* Top-left subtle live camera & interaction indicator */}
+            <div className="pointer-events-none absolute left-3 top-3 z-30 flex items-center gap-2 rounded-full border border-[#e9dfc9]/18 bg-[#070c16]/82 px-3 py-1.5 text-[11px] font-semibold text-[#efe6d5] backdrop-blur-md">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
                   allRemodeled
@@ -1122,26 +1396,111 @@ export function App() {
                 }`}
               />
               <span>
-                {screen === 'remodel'
-                  ? allRemodeled
-                    ? '300 米盲道已全线畅通 · 点击编号可复查整改细节'
-                    : '改造图纸：点击地图上的编号圆标即可整改该处盲道障碍'
-                  : '实测全景：点击地图任意编号圆标可查看现实痛点与国标法条'}
+                {panoramaMode === '3d' && webglAvailable
+                  ? dioramaFocusId
+                    ? `3D 特写环视 · ${BARRIER_CATALOG[dioramaFocusId].shortTag}（拖拽 360° 旋转 · 滚轮缩放）`
+                    : '3D 实景航拍沙盘 · 拖拽平移/旋转视角 · 点击悬浮坐标聚焦与实景整改'
+                  : screen === 'remodel'
+                    ? '2D 改造图纸 · 点击地图编号即可整改该处障碍'
+                    : '2D 实测全景 · 点击任意编号查看现实痛点与国标法条'}
               </span>
             </div>
 
-            {/* Bottom-right architectural map legend */}
-            <div className="pointer-events-none absolute bottom-2.5 right-3 hidden items-center gap-3 rounded-full border border-[#e9dfc9]/12 bg-[#070c16]/80 px-3 py-1 text-[10px] font-medium text-slate-300 backdrop-blur-md sm:flex">
+            {/* Top-right 3D Diorama <-> 2D Blueprint Switcher */}
+            {webglAvailable && (
+              <div className="absolute right-3 top-3 z-30 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.unlock();
+                    setPanoramaMode((prev) => (prev === '3d' ? '2d' : '3d'));
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#c8a258]/40 bg-[#070c16]/85 px-3 py-1.5 text-[11px] font-bold text-[#f4dfb0] backdrop-blur-md transition-colors hover:border-tactile hover:bg-[#11192a]"
+                >
+                  {panoramaMode === '3d' ? (
+                    <>
+                      <MapIcon className="h-3.5 w-3.5 text-sonar" />
+                      <span>切换 2D 蓝图</span>
+                    </>
+                  ) : (
+                    <>
+                      <Box className="h-3.5 w-3.5 text-tactile" />
+                      <span>切换 3D 实景沙盘</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+
+            {/* Bottom-left 3D Camera Director Bar (Quick Fly-To Presets!) */}
+            {panoramaMode === '3d' && webglAvailable && (
+              <div className="absolute bottom-3 left-3 z-30 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1.5 rounded-2xl border border-[#e9dfc9]/15 bg-[#070c16]/84 p-1.5 backdrop-blur-md">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.unlock();
+                    focusDioramaBarrier(null);
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition-all ${
+                    dioramaFocusId === null
+                      ? 'bg-tactile text-void shadow-sm'
+                      : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <Compass className="h-3.5 w-3.5" />
+                  <span>全街俯瞰</span>
+                </button>
+                {ALL_BARRIER_IDS.map((id, idx) => {
+                  const fixed = remodel[id];
+                  const active = dioramaFocusId === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.unlock();
+                        focusDioramaBarrier(id);
+                      }}
+                      className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition-all ${
+                        active
+                          ? fixed
+                            ? 'bg-clear text-void shadow-sm'
+                            : 'bg-tactile text-void shadow-sm'
+                          : fixed
+                            ? 'bg-clear/12 text-clear hover:bg-clear/20'
+                            : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                      }`}
+                    >
+                      <span className="font-mono text-[10px]">{fixed ? '✓' : `#${idx + 1}`}</span>
+                      <span className="hidden sm:inline">{BARRIER_CATALOG[id].shortTag}</span>
+                    </button>
+                  );
+                })}
+                {!allRemodeled && screen === 'remodel' && (
+                  <button
+                    type="button"
+                    onClick={handleFixAllBarriers}
+                    className="ml-0.5 hidden items-center gap-1 rounded-xl border border-clear/45 bg-clear/15 px-2.5 py-1.5 text-[11px] font-extrabold text-clear transition-colors hover:bg-clear hover:text-void md:inline-flex"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    <span>一键全改</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Bottom-right architectural trajectory legend */}
+            <div className="pointer-events-none absolute bottom-3 right-3 z-30 hidden items-center gap-3 rounded-full border border-[#e9dfc9]/14 bg-[#070c16]/82 px-3 py-1.5 text-[10px] font-medium text-slate-300 backdrop-blur-md lg:flex">
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-0.5 w-3.5 rounded-full bg-sonar" />
-                盲道行走
+                <span className="h-1 w-3.5 rounded-full bg-sonar" />
+                盲道光带
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-0.5 w-3.5 rounded-full bg-hazard" />
+                <span className="h-1 w-3.5 rounded-full bg-hazard" />
                 被迫绕离
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-0.5 w-3.5 border-t border-dashed border-[#e8e0c8]/70" />
+                <span className="h-0.5 w-3.5 border-t border-dashed border-[#e8e0c8]/75" />
                 健全人路线
               </span>
             </div>
@@ -1156,7 +1515,7 @@ export function App() {
           baselineReport={baselineReport}
           remodel={remodel}
           selectedBarrierId={selectedBarrierId}
-          onSelectBarrier={setSelectedBarrierId}
+          onSelectBarrier={(id) => focusDioramaBarrier(id)}
           onToggleBarrier={handleToggleBarrier}
           onFixAllBarriers={handleFixAllBarriers}
           onEnterRemodel={() => {
@@ -1176,6 +1535,7 @@ export function App() {
             setVisionMode('low-vision');
             setRemodel(fresh);
             setBaselineReport(null);
+            focusDioramaBarrier(null);
             startWalkRun(fresh, false, false, 'full-300m');
           }}
         />

@@ -217,10 +217,10 @@ export function RevealRemodelPanel({
                   }`}
                 >
                   {mode === 'remodel'
-                    ? '街区无障碍整治方案 · 点击 4 处痛点逐一修复'
+                    ? '3D 街区无障碍实景沙盘 · 点击悬浮标签或站点实时整改'
                     : allFixed
-                      ? '雨停之后 · 改造后 300 米实测复盘'
-                      : '傍晚微雨 · 300 米视障出行实测档案'}
+                      ? '雨停之后 · 改造后 300 米 3D 实测复盘'
+                      : '傍晚微雨 · 300 米 3D 视障出行实测档案'}
                 </span>
                 <DossierBrailleDots />
               </div>
@@ -241,7 +241,8 @@ export function RevealRemodelPanel({
                       </>
                     ) : (
                       <>
-                        逐一点击下方 4 个街区站点整改，或一键全部合规整改——4 处修完后将自动触发{' '}
+                        在上方 <strong className="text-[#f4ecdd]">3D 实景沙盘</strong>
+                        或下方 4 个站点逐一点选，镜头将俯冲聚焦并实时触发实景改造——4 处修完后自动播放{' '}
                         <strong className="text-tactile">3D 实景变身 CG</strong>{' '}
                         与「雨停暖夜」实景巡游。
                       </>

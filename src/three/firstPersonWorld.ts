@@ -1,6 +1,9 @@
 import * as THREE from 'three';
+import { ALL_BARRIER_IDS, BarrierId } from '../core/accessibilityFacts';
 import { SimulationState } from '../core/simulation';
 import {
+  BARRIER_PIN_POSITIONS,
+  countFixedBarriers,
   getActiveBlockingObstacles,
   getActiveTactileSegments,
   RAIN_PUDDLE_RECT,
@@ -296,6 +299,52 @@ function buildRealisticWhiteCane(): THREE.Group {
   return pivot;
 }
 
+export interface ProjectedBarrierPin {
+  id: BarrierId;
+  xPct: number;
+  yPct: number;
+  visible: boolean;
+}
+
+export interface DioramaSurveyOptions {
+  focusBarrierId: BarrierId | null;
+  selectedBarrierId: BarrierId | null;
+  orbitYawOffset: number;
+  orbitPitchOffset: number;
+  zoomFactor: number;
+  panOffsetX: number;
+  remodelMode: boolean;
+}
+
+interface DioramaMarkerRig {
+  group: THREE.Group;
+  ring: THREE.Mesh;
+  ringMat: THREE.MeshBasicMaterial;
+  beam: THREE.Mesh;
+  beamMat: THREE.MeshBasicMaterial;
+  crystal: THREE.Mesh;
+  crystalMat: THREE.MeshBasicMaterial;
+  worldX: number;
+  worldZ: number;
+}
+
+interface ShockwaveFx {
+  x: number;
+  z: number;
+  age: number;
+  maxAge: number;
+  ringOuter: THREE.Mesh;
+  ringOuterMat: THREE.MeshBasicMaterial;
+  ringInner: THREE.Mesh;
+  ringInnerMat: THREE.MeshBasicMaterial;
+  pillar: THREE.Mesh;
+  pillarMat: THREE.MeshBasicMaterial;
+  particles: THREE.Points;
+  particleMat: THREE.PointsMaterial;
+  particleVelocities: Float32Array;
+  flashLight: THREE.PointLight;
+}
+
 export class FirstPersonSonarWorld {
   public readonly renderer: THREE.WebGLRenderer;
   public readonly scene: THREE.Scene;
@@ -303,6 +352,15 @@ export class FirstPersonSonarWorld {
   private readonly opticalPass: OpticalVisionPass;
 
   private readonly dynamicGroup = new THREE.Group();
+  private readonly dioramaGroup = new THREE.Group();
+  private readonly dioramaTrailGroup = new THREE.Group();
+  private readonly dioramaMarkers = new Map<BarrierId, DioramaMarkerRig>();
+  private readonly shockwaves: ShockwaveFx[] = [];
+  private dioramaCamPos = new THREE.Vector3(175, 68, 148);
+  private dioramaLookAt = new THREE.Vector3(175, 2, 52);
+  private dioramaInitialized = false;
+  private lastTrailKey = '';
+  private dioramaFogActive = false;
   private readonly carMeshes = new Map<number, THREE.Group>();
   private readonly ambientCars: Array<{ mesh: THREE.Group; speedMps: number; minX: number; maxX: number }> = [];
   private readonly pedestrians: Array<{
@@ -365,7 +423,7 @@ export class FirstPersonSonarWorld {
     this.scene.background = new THREE.Color(0x0c131d);
     this.scene.fog = new THREE.FogExp2(0x0d1520, 0.0155);
 
-    this.camera = new THREE.PerspectiveCamera(66, 16 / 9, 0.12, 230);
+    this.camera = new THREE.PerspectiveCamera(66, 16 / 9, 0.12, 520);
     this.opticalPass = new OpticalVisionPass(
       (canvas.clientWidth || window.innerWidth) * dpr,
       (canvas.clientHeight || window.innerHeight) * dpr,
@@ -449,6 +507,9 @@ export class FirstPersonSonarWorld {
     this.setupLighting();
     this.buildRealisticStreetArchitecture();
     this.scene.add(this.dynamicGroup);
+    this.initDioramaOverlayObjects();
+    this.dioramaGroup.visible = false;
+    this.scene.add(this.dioramaGroup);
 
     // Kind Stranger guiding you by the elbow during "向路人求助" (warm coat + warm amber umbrella + gentle glow!)
     this.helperStranger = buildUmbrellaPedestrian(0xd97706, 0x3f3f46, false);
@@ -498,7 +559,9 @@ export class FirstPersonSonarWorld {
   }
 
   private setAtmosphereMode(warmClearNight: boolean): void {
-    if (this.isWarmNight === warmClearNight) return;
+    this.dioramaGroup.visible = false;
+    if (this.isWarmNight === warmClearNight && !this.dioramaFogActive) return;
+    this.dioramaFogActive = false;
     this.isWarmNight = warmClearNight;
     if (warmClearNight) {
       this.scene.background = new THREE.Color(0x131d2d);
@@ -1740,6 +1803,596 @@ export class FirstPersonSonarWorld {
       canePulse: 0,
       impactAlpha: 0,
     });
+  }
+
+  private initDioramaOverlayObjects(): void {
+    // 1. Start Gate & 24h Pharmacy glowing 3D ground beacons for aerial orientation
+    const startRing = new THREE.Mesh(
+      new THREE.RingGeometry(2.1, 2.8, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0x3cd3e0,
+        transparent: true,
+        opacity: 0.75,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    startRing.rotation.x = -Math.PI / 2;
+    startRing.position.set(toM(WORLD_CONFIG.START_POS.x), 0.12, toM(WORLD_CONFIG.START_POS.y));
+    this.dioramaGroup.add(startRing);
+
+    const goalRing = new THREE.Mesh(
+      new THREE.RingGeometry(2.6, 3.6, 36),
+      new THREE.MeshBasicMaterial({
+        color: 0x38c98a,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    goalRing.rotation.x = -Math.PI / 2;
+    goalRing.position.set(toM(WORLD_CONFIG.GOAL_POS.x), 0.12, toM(WORLD_CONFIG.GOAL_POS.y));
+    this.dioramaGroup.add(goalRing);
+
+    // 2. Holographic 3D Spatial Target Pillars above each of the 4 iconic barriers
+    const ringGeo = new THREE.RingGeometry(2.4, 3.1, 36);
+    const beamGeo = new THREE.CylinderGeometry(0.18, 0.95, 7.2, 16, 1, true);
+    const crystalGeo = new THREE.OctahedronGeometry(0.75, 0);
+
+    for (const id of ALL_BARRIER_IDS) {
+      const pos = BARRIER_PIN_POSITIONS[id];
+      const wx = toM(pos.x);
+      const wz = toM(pos.y);
+
+      const group = new THREE.Group();
+      group.position.set(wx, 0, wz);
+
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0xef5350,
+        transparent: true,
+        opacity: 0.78,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.14;
+
+      const beamMat = new THREE.MeshBasicMaterial({
+        color: 0xef5350,
+        transparent: true,
+        opacity: 0.22,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const beam = new THREE.Mesh(beamGeo, beamMat);
+      beam.position.y = 3.7;
+
+      const crystalMat = new THREE.MeshBasicMaterial({
+        color: 0xff8a80,
+        transparent: true,
+        opacity: 0.92,
+      });
+      const crystal = new THREE.Mesh(crystalGeo, crystalMat);
+      crystal.position.y = 5.6;
+
+      group.add(ring, beam, crystal);
+      this.dioramaGroup.add(group);
+      this.dioramaMarkers.set(id, {
+        group,
+        ring,
+        ringMat,
+        beam,
+        beamMat,
+        crystal,
+        crystalMat,
+        worldX: wx,
+        worldZ: wz,
+      });
+    }
+
+    // 3. Sighted straight L-shaped dashed reference path hovering subtly above pavement
+    const refPts = [
+      new THREE.Vector3(toM(WORLD_CONFIG.START_POS.x), 0.16, toM(WORLD_CONFIG.START_POS.y)),
+      new THREE.Vector3(toM(WORLD_CONFIG.GOAL_POS.x), 0.16, toM(WORLD_CONFIG.START_POS.y)),
+      new THREE.Vector3(toM(WORLD_CONFIG.GOAL_POS.x), 0.16, toM(WORLD_CONFIG.GOAL_POS.y)),
+    ];
+    const refGeo = new THREE.BufferGeometry().setFromPoints(refPts);
+    const refLine = new THREE.Line(
+      refGeo,
+      new THREE.LineDashedMaterial({
+        color: 0xe8e0c8,
+        transparent: true,
+        opacity: 0.36,
+        dashSize: 2.2,
+        gapSize: 1.8,
+      }),
+    );
+    refLine.computeLineDistances();
+    this.dioramaGroup.add(refLine);
+
+    this.dioramaGroup.add(this.dioramaTrailGroup);
+  }
+
+  private rebuildDioramaTrail(state: SimulationState): void {
+    while (this.dioramaTrailGroup.children.length > 0) {
+      const child = this.dioramaTrailGroup.children[0];
+      this.dioramaTrailGroup.remove(child);
+      if ((child as THREE.Mesh).geometry) {
+        (child as THREE.Mesh).geometry.dispose();
+      }
+    }
+
+    const trail = state.metrics.trail;
+    if (trail.length > 1) {
+      // Build glowing 3D elevated footpath ribbon directly along the 3D sidewalk (Cyan on tactile, Coral off tactile!)
+      const step = Math.max(1, Math.floor(trail.length / 260));
+      const cyanMat = new THREE.MeshBasicMaterial({
+        color: 0x3cd3e0,
+        transparent: true,
+        opacity: 0.88,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const coralMat = new THREE.MeshBasicMaterial({
+        color: 0xff5a5f,
+        transparent: true,
+        opacity: 0.94,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+
+      const cyanPositions: number[] = [];
+      const coralPositions: number[] = [];
+      const halfW = 0.55;
+
+      for (let i = step; i < trail.length; i += step) {
+        const a = trail[i - step];
+        const b = trail[i];
+        const ax = toM(a.x);
+        const az = toM(a.y);
+        const bx = toM(b.x);
+        const bz = toM(b.y);
+        const dx = bx - ax;
+        const dz = bz - az;
+        const len = Math.hypot(dx, dz);
+        if (len < 0.05) continue;
+        const nx = (-dz / len) * halfW;
+        const nz = (dx / len) * halfW;
+        const targetArr = b.onTactile ? cyanPositions : coralPositions;
+        const y = b.onTactile ? 0.24 : 0.28;
+        // Two triangles forming a luminous ribbon quad
+        targetArr.push(
+          ax + nx, y, az + nz,
+          ax - nx, y, az - nz,
+          bx + nx, y, bz + nz,
+          ax - nx, y, az - nz,
+          bx - nx, y, bz - nz,
+          bx + nx, y, bz + nz,
+        );
+      }
+
+      if (cyanPositions.length > 0) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(cyanPositions, 3));
+        this.dioramaTrailGroup.add(new THREE.Mesh(g, cyanMat));
+      }
+      if (coralPositions.length > 0) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(coralPositions, 3));
+        this.dioramaTrailGroup.add(new THREE.Mesh(g, coralMat));
+      }
+    }
+
+    // Glowing red 3D collision pins right where the player bumped obstacles!
+    const bumpPinMat = new THREE.MeshBasicMaterial({
+      color: 0xff4d4f,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    const bumpRingMat = new THREE.MeshBasicMaterial({
+      color: 0xff6b6b,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    for (const bump of state.metrics.bumps) {
+      const bx = toM(bump.x);
+      const bz = toM(bump.y);
+      const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.24, 3.2, 8), bumpPinMat);
+      pin.position.set(bx, 1.6, bz);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.45, 20), bumpRingMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(bx, 0.16, bz);
+      this.dioramaTrailGroup.add(pin, ring);
+    }
+  }
+
+  /**
+   * Launch a luminous golden-emerald 3D shockwave ring + rising light pillar + 48 additive firefly particles
+   * right on the 3D landmark being remodeled!
+   */
+  public triggerRemodelShockwave(id: BarrierId): void {
+    const pos = BARRIER_PIN_POSITIONS[id];
+    const wx = toM(pos.x);
+    const wz = toM(pos.y);
+
+    const ringOuterMat = new THREE.MeshBasicMaterial({
+      color: 0x38c98a,
+      transparent: true,
+      opacity: 0.95,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const ringOuter = new THREE.Mesh(new THREE.RingGeometry(0.82, 1.0, 48), ringOuterMat);
+    ringOuter.rotation.x = -Math.PI / 2;
+    ringOuter.position.set(wx, 0.22, wz);
+
+    const ringInnerMat = new THREE.MeshBasicMaterial({
+      color: 0xf4b83a,
+      transparent: true,
+      opacity: 0.95,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const ringInner = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.85, 48), ringInnerMat);
+    ringInner.rotation.x = -Math.PI / 2;
+    ringInner.position.set(wx, 0.26, wz);
+
+    const pillarMat = new THREE.MeshBasicMaterial({
+      color: 0x38c98a,
+      transparent: true,
+      opacity: 0.52,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 2.8, 18, 20, 1, true), pillarMat);
+    pillar.position.set(wx, 9.0, wz);
+
+    const count = 48;
+    const pPos = new Float32Array(count * 3);
+    const pVel = new Float32Array(count * 3);
+    for (let i = 0; i < count; i += 1) {
+      const ang = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+      const rad = 1.0 + Math.random() * 4.5;
+      pPos[i * 3] = wx + Math.cos(ang) * rad;
+      pPos[i * 3 + 1] = 0.4 + Math.random() * 1.4;
+      pPos[i * 3 + 2] = wz + Math.sin(ang) * rad;
+      pVel[i * 3] = Math.cos(ang) * (2.5 + Math.random() * 5.0);
+      pVel[i * 3 + 1] = 3.5 + Math.random() * 6.5;
+      pVel[i * 3 + 2] = Math.sin(ang) * (2.5 + Math.random() * 5.0);
+    }
+    const pGeo = new THREE.BufferGeometry();
+    pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+    const particleMat = new THREE.PointsMaterial({
+      color: 0xfde68a,
+      size: 0.85,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const particles = new THREE.Points(pGeo, particleMat);
+
+    const flashLight = new THREE.PointLight(0x38c98a, 85, 38, 1.35);
+    flashLight.position.set(wx, 4.5, wz);
+
+    this.dioramaGroup.add(ringOuter, ringInner, pillar, particles, flashLight);
+    this.shockwaves.push({
+      x: wx,
+      z: wz,
+      age: 0,
+      maxAge: 1.45,
+      ringOuter,
+      ringOuterMat,
+      ringInner,
+      ringInnerMat,
+      pillar,
+      pillarMat,
+      particles,
+      particleMat,
+      particleVelocities: pVel,
+      flashLight,
+    });
+  }
+
+  public resetDioramaCamera(): void {
+    this.dioramaInitialized = false;
+  }
+
+  /**
+   * Interactive 60fps 3D Aerial City-Twin Diorama & Live Remodel Survey Renderer!
+   * Supports smooth cinematic drone swoop between full-street 300m panorama and close-up 360° barrier orbit,
+   * glowing 3D walk trail ribbons, live 3D golden-emerald remodel shockwaves, and real-time 3D->screen pin projection.
+   */
+  public renderDioramaSurvey(
+    state: SimulationState,
+    realDt: number,
+    opts: DioramaSurveyOptions,
+  ): ProjectedBarrierPin[] {
+    const dt = Math.min(0.05, Math.max(0.001, realDt));
+    const allFixed = countFixedBarriers(state.remodel) === ALL_BARRIER_IDS.length;
+
+    const remodelKey = Object.values(state.remodel)
+      .map((v) => (v ? '1' : '0'))
+      .join('');
+    if (remodelKey !== this.currentRemodelKey) {
+      this.currentRemodelKey = remodelKey;
+      this.rebuildDynamicStreet(state.remodel);
+    }
+
+    // Atmosphere: crisp wide-sight twilight fog so the full 300m street glows cleanly from aerial drone height!
+    this.dioramaFogActive = true;
+    this.isWarmNight = allFixed;
+    if (allFixed) {
+      this.scene.background = new THREE.Color(0x111c2b);
+      this.scene.fog = new THREE.FogExp2(0x132030, opts.focusBarrierId ? 0.0042 : 0.0021);
+      this.hemiLight.color.setHex(0xffe7c2);
+      this.hemiLight.groundColor.setHex(0x3e352a);
+      this.hemiLight.intensity = 1.38;
+      this.dirLight.color.setHex(0xffe1a8);
+      this.dirLight.intensity = 1.25;
+      this.drizzleLines.visible = false;
+      if (this.puddleMesh) this.puddleMesh.visible = false;
+    } else {
+      this.scene.background = new THREE.Color(0x0b121d);
+      this.scene.fog = new THREE.FogExp2(0x0c1420, opts.focusBarrierId ? 0.0052 : 0.0024);
+      this.hemiLight.color.setHex(0x9ac2f0);
+      this.hemiLight.groundColor.setHex(0x283244);
+      this.hemiLight.intensity = 1.12;
+      this.dirLight.color.setHex(0xd6e8ff);
+      this.dirLight.intensity = 1.02;
+      this.drizzleLines.visible = Boolean(opts.focusBarrierId);
+      if (this.puddleMesh) this.puddleMesh.visible = true;
+    }
+
+    this.canePivot.visible = false;
+    this.helperStranger.visible = allFixed;
+    if (allFixed) {
+      this.helperStranger.position.set(toM(1355), 0, toM(218));
+      this.helperStranger.rotation.y = Math.PI * 0.15;
+    }
+    this.homeboundBeacon.visible = false;
+    this.groundEchoRing.visible = false;
+    this.dioramaGroup.visible = true;
+
+    // Rebuild 3D walk trail whenever trail length or bump count changes
+    const trailKey = `${state.metrics.trail.length}:${state.metrics.bumps.length}:${state.isRemodeledRun ? 1 : 0}`;
+    if (trailKey !== this.lastTrailKey) {
+      this.lastTrailKey = trailKey;
+      this.rebuildDioramaTrail(state);
+    }
+
+    // Update live traffic signal & acoustic pulsing rings
+    const greenActive = allFixed || state.trafficLight.phase === 'green';
+    this.trafficRedLamp.color.setHex(greenActive ? 0x2b1214 : 0xff3b30);
+    this.trafficGreenLamp.color.setHex(greenActive ? 0x38c98a : 0x10291e);
+    this.audibleBeaconRing.visible = state.remodel['silent-crosswalk'];
+    if (this.audibleBeaconRing.visible) {
+      this.audibleBeaconRing.scale.setScalar(1 + ((state.timeSec * 2.1) % 2.4));
+    }
+
+    // Sync moving cars gently
+    for (const [id, mesh] of this.carMeshes.entries()) {
+      this.scene.remove(mesh);
+      this.carMeshes.delete(id);
+    }
+    for (const ac of this.ambientCars) {
+      ac.mesh.position.x += ac.speedMps * dt * 0.85;
+      if (ac.speedMps < 0 && ac.mesh.position.x < ac.minX) ac.mesh.position.x = ac.maxX;
+      if (ac.speedMps > 0 && ac.mesh.position.x > ac.maxX) ac.mesh.position.x = ac.minX;
+    }
+    for (const ped of this.pedestrians) {
+      ped.mesh.position.x += ped.speedMps * dt * 0.75;
+      if (ped.speedMps < 0 && ped.mesh.position.x < ped.minX) ped.mesh.position.x = ped.maxX;
+      if (ped.speedMps > 0 && ped.mesh.position.x > ped.maxX) ped.mesh.position.x = ped.minX;
+      ped.mesh.position.y = Math.abs(Math.sin(state.timeSec * 4.5 + ped.phase)) * 0.04;
+    }
+
+    const blinkOn = Math.sin(state.timeSec * 4.2) > 0;
+    for (const m of this.blinkingCones) {
+      m.color.setHex(blinkOn ? 0xffbb22 : 0x5c3700);
+    }
+
+    // Animate 4 holographic 3D target pillars (color + floating diamond bob + sonar ring pulse!)
+    ALL_BARRIER_IDS.forEach((id, idx) => {
+      const rig = this.dioramaMarkers.get(id);
+      if (!rig) return;
+      const fixed = state.remodel[id];
+      const selected = opts.selectedBarrierId === id || opts.focusBarrierId === id;
+      const colorHex = fixed ? 0x38c98a : selected ? 0xf4b83a : 0xef5350;
+
+      rig.ringMat.color.setHex(colorHex);
+      rig.beamMat.color.setHex(colorHex);
+      rig.crystalMat.color.setHex(fixed ? 0x6ee7b7 : selected ? 0xfde68a : 0xff7b7b);
+
+      const pulse = 1 + 0.24 * Math.sin(state.timeSec * 3.4 + idx * 1.1);
+      rig.ring.scale.setScalar(selected ? pulse * 1.25 : pulse);
+      rig.ringMat.opacity = selected ? 0.92 : fixed ? 0.55 : 0.75;
+      rig.beamMat.opacity = selected ? 0.34 : fixed ? 0.14 : 0.22;
+      rig.crystal.position.y = 5.5 + Math.sin(state.timeSec * 2.4 + idx) * 0.55;
+      rig.crystal.rotation.y = state.timeSec * 1.4 + idx;
+      rig.crystal.scale.setScalar(selected ? 1.25 : 0.92);
+    });
+
+    // Advance active 3D Remodel Shockwaves & rising firefly particles!
+    for (let i = this.shockwaves.length - 1; i >= 0; i -= 1) {
+      const fx = this.shockwaves[i];
+      fx.age += dt;
+      const p = Math.min(1, fx.age / fx.maxAge);
+      const easeOut = 1 - Math.pow(1 - p, 3);
+
+      fx.ringOuter.scale.setScalar(1.0 + easeOut * 24.0);
+      fx.ringOuterMat.opacity = (1 - p) * 0.92;
+      fx.ringInner.scale.setScalar(0.8 + easeOut * 16.5);
+      fx.ringInnerMat.opacity = Math.max(0, 1 - p * 1.15) * 0.9;
+
+      fx.pillar.scale.set(1 + easeOut * 1.4, 1 + easeOut * 0.8, 1 + easeOut * 1.4);
+      fx.pillarMat.opacity = Math.max(0, 1 - p * 1.25) * 0.48;
+      fx.flashLight.intensity = Math.max(0, 1 - p * 1.35) * 85;
+
+      const attr = fx.particles.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const arr = attr.array as Float32Array;
+      for (let j = 0; j < arr.length; j += 3) {
+        arr[j] += fx.particleVelocities[j] * dt * (1 - p * 0.55);
+        arr[j + 1] += fx.particleVelocities[j + 1] * dt;
+        arr[j + 2] += fx.particleVelocities[j + 2] * dt * (1 - p * 0.55);
+      }
+      attr.needsUpdate = true;
+      fx.particleMat.opacity = Math.max(0, 1 - p * 1.05);
+
+      if (fx.age >= fx.maxAge) {
+        this.dioramaGroup.remove(
+          fx.ringOuter,
+          fx.ringInner,
+          fx.pillar,
+          fx.particles,
+          fx.flashLight,
+        );
+        fx.ringOuter.geometry.dispose();
+        fx.ringOuterMat.dispose();
+        fx.ringInner.geometry.dispose();
+        fx.ringInnerMat.dispose();
+        fx.pillar.geometry.dispose();
+        fx.pillarMat.dispose();
+        fx.particles.geometry.dispose();
+        fx.particleMat.dispose();
+        this.shockwaves.splice(i, 1);
+      }
+    }
+
+    // Compute desired target camera pose (Aerial Full-Street Panorama vs Dramatic Barrier Close-Up Orbit!)
+    const targetCam = new THREE.Vector3();
+    const targetLook = new THREE.Vector3();
+    const zoom = Math.max(0.62, Math.min(1.45, opts.zoomFactor));
+
+    if (!opts.focusBarrierId) {
+      // Elevated architectural drone panorama viewing the entire glowing 300m street!
+      const centerX = Math.max(70, Math.min(270, 174 + opts.panOffsetX));
+      const baseDist = 96 * zoom;
+      const yaw = opts.orbitYawOffset + Math.sin(state.timeSec * 0.16) * 0.045;
+      const pitch = Math.max(0.42, Math.min(1.12, 0.62 + opts.orbitPitchOffset));
+      targetLook.set(centerX, 2.0, 52);
+      targetCam.set(
+        centerX + Math.sin(yaw) * Math.cos(pitch) * baseDist,
+        Math.max(24, Math.sin(pitch) * baseDist + 14),
+        52 + Math.cos(yaw) * Math.cos(pitch) * baseDist,
+      );
+    } else {
+      // Dramatic low-angle close-up orbit around the selected 3D obstacle & its renovation landmark!
+      const focusPresets: Record<
+        BarrierId,
+        { look: [number, number, number]; radius: number; baseYaw: number; basePitch: number }
+      > = {
+        'bike-cluster-1': {
+          look: [toM(388), 1.4, toM(232)],
+          radius: 21,
+          baseYaw: -0.44,
+          basePitch: 0.38,
+        },
+        'dead-end-pole': {
+          look: [toM(677), 1.4, toM(296)],
+          radius: 22,
+          baseYaw: -0.36,
+          basePitch: 0.42,
+        },
+        'silent-crosswalk': {
+          look: [toM(898), 1.8, toM(252)],
+          radius: 26,
+          baseYaw: -0.42,
+          basePitch: 0.36,
+        },
+        'construction-fence': {
+          look: [toM(1276), 1.5, toM(236)],
+          radius: 23,
+          baseYaw: -0.38,
+          basePitch: 0.36,
+        },
+      };
+      const preset = focusPresets[opts.focusBarrierId];
+      const radius = preset.radius * zoom;
+      const yaw = preset.baseYaw + opts.orbitYawOffset + Math.sin(state.timeSec * 0.35) * 0.08;
+      const pitch = Math.max(0.18, Math.min(0.95, preset.basePitch + opts.orbitPitchOffset));
+      targetLook.set(preset.look[0], preset.look[1], preset.look[2]);
+      targetCam.set(
+        targetLook.x + Math.sin(yaw) * Math.cos(pitch) * radius,
+        Math.max(3.2, targetLook.y + Math.sin(pitch) * radius),
+        targetLook.z + Math.cos(yaw) * Math.cos(pitch) * radius,
+      );
+    }
+
+    if (!this.dioramaInitialized) {
+      this.dioramaCamPos.copy(targetCam);
+      this.dioramaLookAt.copy(targetLook);
+      this.dioramaInitialized = true;
+    } else {
+      const alpha = 1 - Math.exp(-5.4 * dt);
+      this.dioramaCamPos.lerp(targetCam, alpha);
+      this.dioramaLookAt.lerp(targetLook, alpha);
+    }
+
+    this.camera.position.copy(this.dioramaCamPos);
+    this.camera.lookAt(this.dioramaLookAt);
+    this.camera.updateMatrixWorld();
+
+    // Update subtle drizzle around focused close-up camera if rain hasn't stopped yet
+    if (this.drizzleLines.visible) {
+      const posAttr = this.drizzleGeo.getAttribute('position') as THREE.BufferAttribute;
+      const arr = posAttr.array as Float32Array;
+      const dropCount = this.drizzleOffsets.length / 3;
+      for (let i = 0; i < dropCount; i += 1) {
+        let y = this.drizzleOffsets[i * 3 + 1] - dt * 11.5;
+        if (y < 0.1) y += 14.0;
+        this.drizzleOffsets[i * 3 + 1] = y;
+        const x = this.dioramaLookAt.x + this.drizzleOffsets[i * 3];
+        const z = this.dioramaLookAt.z + this.drizzleOffsets[i * 3 + 2];
+        arr[i * 6] = x;
+        arr[i * 6 + 1] = y;
+        arr[i * 6 + 2] = z;
+        arr[i * 6 + 3] = x - 0.06;
+        arr[i * 6 + 4] = y - 0.44;
+        arr[i * 6 + 5] = z;
+      }
+      posAttr.needsUpdate = true;
+    }
+
+    // Crisp full-clarity cinema render straight through ACES filmic pass!
+    const prevTM = this.renderer.toneMapping;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.setRenderTarget(this.opticalPass.getTarget());
+    this.renderer.render(this.scene, this.camera);
+
+    this.renderer.toneMapping = prevTM;
+    this.opticalPass.renderToScreen(this.renderer, {
+      time: state.timeSec,
+      visionModeCode: 0,
+      clarity: 1.0,
+      canePulse: 0,
+      impactAlpha: 0,
+    });
+
+    // Project all 4 barrier 3D anchors into screen percentages for crisp floating interactive callout pins!
+    const projected: ProjectedBarrierPin[] = [];
+    const projVec = new THREE.Vector3();
+    for (const id of ALL_BARRIER_IDS) {
+      const rig = this.dioramaMarkers.get(id);
+      if (!rig) continue;
+      projVec.set(rig.worldX, opts.focusBarrierId === id ? 4.4 : 6.4, rig.worldZ);
+      projVec.project(this.camera);
+      const inFront = projVec.z >= -1 && projVec.z <= 1;
+      const xPct = (projVec.x * 0.5 + 0.5) * 100;
+      const yPct = (-projVec.y * 0.5 + 0.5) * 100;
+      const visible = inFront && xPct >= -4 && xPct <= 104 && yPct >= -4 && yPct <= 104;
+      projected.push({ id, xPct, yPct, visible });
+    }
+    return projected;
   }
 
   public dispose(): void {
