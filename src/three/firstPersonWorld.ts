@@ -313,6 +313,11 @@ export class FirstPersonSonarWorld {
   }> = [];
   private readonly canePivot: THREE.Group;
   private readonly helperStranger: THREE.Group;
+  private readonly homeboundBeacon: THREE.Group;
+  private hemiLight!: THREE.HemisphereLight;
+  private dirLight!: THREE.DirectionalLight;
+  private puddleMesh!: THREE.Mesh;
+  private isWarmNight = false;
   private readonly trafficRedLamp: THREE.MeshBasicMaterial;
   private readonly trafficGreenLamp: THREE.MeshBasicMaterial;
   private readonly audibleBeaconRing: THREE.Mesh;
@@ -432,6 +437,26 @@ export class FirstPersonSonarWorld {
     this.helperStranger.visible = false;
     this.scene.add(this.helperStranger);
 
+    // Subtle glowing emerald homebound arrival beacon at west crosswalk curb (visible ONLY in Stage 2 blind-return!)
+    this.homeboundBeacon = new THREE.Group();
+    const hbRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.9, 1.35, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0x38c98a,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85,
+      }),
+    );
+    hbRing.rotation.x = -Math.PI / 2;
+    hbRing.position.y = 0.08;
+    const hbLight = new THREE.PointLight(0x38c98a, 24, 24, 1.4);
+    hbLight.position.set(0, 2.8, 0);
+    this.homeboundBeacon.add(hbRing, hbLight);
+    this.homeboundBeacon.position.set(toM(808), 0, toM(274));
+    this.homeboundBeacon.visible = false;
+    this.scene.add(this.homeboundBeacon);
+
     // First-person cane + gentle fill light attached to camera so cane is naturally lit
     this.canePivot = buildRealisticWhiteCane();
     const caneLight = new THREE.PointLight(0xeef6ff, 1.2, 4.5);
@@ -442,13 +467,39 @@ export class FirstPersonSonarWorld {
 
   private setupLighting(): void {
     // Twilight ambient sky/ground fill
-    const hemi = new THREE.HemisphereLight(0x88b4e8, 0x262e3d, 0.92);
-    this.scene.add(hemi);
+    this.hemiLight = new THREE.HemisphereLight(0x88b4e8, 0x262e3d, 0.92);
+    this.scene.add(this.hemiLight);
 
     // Soft dusk moon / city-sky directional key light
-    const dir = new THREE.DirectionalLight(0xcfe4ff, 0.85);
-    dir.position.set(80, 90, 40);
-    this.scene.add(dir);
+    this.dirLight = new THREE.DirectionalLight(0xcfe4ff, 0.85);
+    this.dirLight.position.set(80, 90, 40);
+    this.scene.add(this.dirLight);
+  }
+
+  private setAtmosphereMode(warmClearNight: boolean): void {
+    if (this.isWarmNight === warmClearNight) return;
+    this.isWarmNight = warmClearNight;
+    if (warmClearNight) {
+      this.scene.background = new THREE.Color(0x131d2d);
+      this.scene.fog = new THREE.FogExp2(0x162132, 0.0088);
+      this.hemiLight.color.setHex(0xffe5bc);
+      this.hemiLight.groundColor.setHex(0x3c3227);
+      this.hemiLight.intensity = 1.28;
+      this.dirLight.color.setHex(0xffdfa3);
+      this.dirLight.intensity = 1.18;
+      this.drizzleLines.visible = false;
+      if (this.puddleMesh) this.puddleMesh.visible = false;
+    } else {
+      this.scene.background = new THREE.Color(0x0c131d);
+      this.scene.fog = new THREE.FogExp2(0x0d1520, 0.0155);
+      this.hemiLight.color.setHex(0x88b4e8);
+      this.hemiLight.groundColor.setHex(0x262e3d);
+      this.hemiLight.intensity = 0.92;
+      this.dirLight.color.setHex(0xcfe4ff);
+      this.dirLight.intensity = 0.85;
+      this.drizzleLines.visible = true;
+      if (this.puddleMesh) this.puddleMesh.visible = true;
+    }
   }
 
   private buildRealisticStreetArchitecture(): void {
@@ -480,18 +531,18 @@ export class FirstPersonSonarWorld {
       transparent: true,
       opacity: 0.78,
     });
-    const puddleMesh = new THREE.Mesh(
+    this.puddleMesh = new THREE.Mesh(
       new THREE.CircleGeometry(toM(RAIN_PUDDLE_RECT.h) * 0.55, 24),
       puddleMat,
     );
-    puddleMesh.rotation.x = -Math.PI / 2;
-    puddleMesh.scale.set(0.75, 1.15, 1);
-    puddleMesh.position.set(
+    this.puddleMesh.rotation.x = -Math.PI / 2;
+    this.puddleMesh.scale.set(0.75, 1.15, 1);
+    this.puddleMesh.position.set(
       toM(RAIN_PUDDLE_RECT.x + RAIN_PUDDLE_RECT.w / 2),
       0.048,
       toM(RAIN_PUDDLE_RECT.y + RAIN_PUDDLE_RECT.h / 2),
     );
-    this.scene.add(puddleMesh);
+    this.scene.add(this.puddleMesh);
 
     const roadTex = createAsphaltTexture(34, 4);
     const roadMat = new THREE.MeshStandardMaterial({
@@ -891,6 +942,38 @@ export class FirstPersonSonarWorld {
       this.dynamicGroup.add(mesh);
     }
 
+    // 1b. When shared bikes are remodeled, show a crisp painted parking bay NORTH of the tactile line with 6 tidy bikes!
+    if (remodel['bike-cluster-1']) {
+      const bayX = toM(388);
+      const bayZ = toM(178);
+      const bayW = toM(88);
+      const bayD = toM(46);
+      const bayBorderMat = new THREE.MeshBasicMaterial({
+        color: 0x38c98a,
+        transparent: true,
+        opacity: 0.78,
+      });
+      const topBar = new THREE.Mesh(new THREE.BoxGeometry(bayW, 0.03, 0.22), bayBorderMat);
+      topBar.position.set(bayX, 0.025, bayZ - bayD / 2);
+      const botBar = new THREE.Mesh(new THREE.BoxGeometry(bayW, 0.03, 0.22), bayBorderMat);
+      botBar.position.set(bayX, 0.025, bayZ + bayD / 2);
+      const leftBar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, bayD), bayBorderMat);
+      leftBar.position.set(bayX - bayW / 2, 0.025, bayZ);
+      const rightBar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, bayD), bayBorderMat);
+      rightBar.position.set(bayX + bayW / 2, 0.025, bayZ);
+      this.dynamicGroup.add(topBar, botBar, leftBar, rightBar);
+
+      const neatColors = [0xfacc15, 0x38bdf8, 0x22c55e, 0xfacc15, 0x38bdf8, 0x22c55e];
+      for (let i = 0; i < 6; i += 1) {
+        const bx = bayX - bayW * 0.38 + (i / 5) * bayW * 0.76;
+        const bike = buildRealisticBike(neatColors[i]);
+        bike.position.set(bx, 0, bayZ);
+        bike.rotation.y = Math.PI / 2;
+        bike.scale.setScalar(1.22);
+        this.dynamicGroup.add(bike);
+      }
+    }
+
     // 2. Realistic Sculpted 3D Street Obstacles
     const concreteMat = new THREE.MeshStandardMaterial({ color: 0x8b95a5, roughness: 0.92 });
     const soilMat = new THREE.MeshStandardMaterial({ color: 0x3b2f24, roughness: 0.98 });
@@ -1008,7 +1091,9 @@ export class FirstPersonSonarWorld {
     visionMode: VisionModeId,
     clarityFactor = 0,
   ): void {
+    this.setAtmosphereMode(false);
     this.canePivot.visible = true;
+    this.homeboundBeacon.visible = state.challengeMode === 'blind-return';
     const remodelKey = Object.values(state.remodel)
       .map((v) => (v ? '1' : '0'))
       .join('');
@@ -1184,8 +1269,10 @@ export class FirstPersonSonarWorld {
       this.rebuildDynamicStreet(remodel);
     }
 
+    this.setAtmosphereMode(false);
     this.canePivot.visible = false;
     this.helperStranger.visible = false;
+    this.homeboundBeacon.visible = false;
     this.groundEchoRing.visible = false;
 
     // Gentle cinematic dolly gliding slowly along the yellow tactile path toward the 11 tangled bikes (~75m -> x=356px)!
@@ -1246,6 +1333,113 @@ export class FirstPersonSonarWorld {
       visionModeCode: VISION_MODES[visionMode].shaderCode,
       clarity: clarityFactor,
       canePulse: softPulse * 0.7,
+      impactAlpha: 0,
+    });
+  }
+
+  /**
+   * Post-remodel "雨停暖夜" (Warm Clear Night After Rain) 3D Auto-Cinema Cruise:
+   * glides smoothly at eye level along the newly accessible 300m blind path — past the tidy white-boxed
+   * shared bikes, around the compliant GB 50763 utility pole detour, across the glowing green audible
+   * crosswalk, past the cleared sidewalk & kind warm-umbrella passerby, up to the glowing 24h Pharmacy!
+   */
+  public renderFinaleCruise(
+    remodel: RemodelState,
+    elapsedSec: number,
+    totalDurationSec: number,
+    realDt: number,
+  ): void {
+    const remodelKey = Object.values(remodel)
+      .map((v) => (v ? '1' : '0'))
+      .join('');
+    if (remodelKey !== this.currentRemodelKey) {
+      this.currentRemodelKey = remodelKey;
+      this.rebuildDynamicStreet(remodel);
+    }
+
+    this.setAtmosphereMode(true);
+    this.canePivot.visible = false;
+    this.homeboundBeacon.visible = false;
+    this.groundEchoRing.visible = false;
+
+    // Clear vertical red-light cars so the repaired green crosswalk feels calm & welcoming
+    for (const [id, mesh] of this.carMeshes.entries()) {
+      this.scene.remove(mesh);
+      this.carMeshes.delete(id);
+    }
+
+    // Green audible crosswalk signal warmly active & pulsing!
+    this.trafficRedLamp.color.setHex(0x2b1214);
+    this.trafficGreenLamp.color.setHex(0x38c98a);
+    this.audibleBeaconRing.visible = remodel['silent-crosswalk'];
+    if (this.audibleBeaconRing.visible) {
+      this.audibleBeaconRing.scale.setScalar(1 + ((elapsedSec * 1.9) % 2.2));
+    }
+
+    // Keep the kind amber-umbrella passerby standing warmly aside near the cleared final stretch!
+    this.helperStranger.visible = true;
+    this.helperStranger.position.set(toM(1355), 0, toM(218));
+    this.helperStranger.rotation.y = Math.PI * 0.15;
+
+    // Piecewise smooth cruise path following the exact repaired blind path (with gentle pole detour!)
+    const u = Math.max(0, Math.min(1, elapsedSec / Math.max(1, totalDurationSec)));
+    const waypoints: Array<{ t: number; x: number; y: number; lookDx: number; lookDz: number }> = [
+      { t: 0.0, x: 112, y: 274, lookDx: 26, lookDz: 0 },
+      { t: 0.2, x: 355, y: 274, lookDx: 24, lookDz: -6.5 }, // glance gently left toward tidy white-boxed bikes
+      { t: 0.3, x: 465, y: 274, lookDx: 26, lookDz: 0 },
+      { t: 0.39, x: 616, y: 274, lookDx: 18, lookDz: 8 },
+      { t: 0.45, x: 622, y: 360, lookDx: 24, lookDz: 0 }, // compliant GB 50763 south detour around pole
+      { t: 0.53, x: 738, y: 360, lookDx: 16, lookDz: -8 },
+      { t: 0.59, x: 756, y: 274, lookDx: 28, lookDz: 0 }, // back onto main tactile line facing green crosswalk
+      { t: 0.72, x: 965, y: 274, lookDx: 28, lookDz: 0 }, // crossing green audible crosswalk!
+      { t: 0.87, x: 1280, y: 274, lookDx: 26, lookDz: -2 }, // cleared sidewalk where construction fence stood
+      { t: 1.0, x: 1456, y: 274, lookDx: 22, lookDz: 0 }, // warm stop facing glowing 24h Pharmacy
+    ];
+
+    let seg = 0;
+    while (seg < waypoints.length - 2 && u > waypoints[seg + 1].t) {
+      seg += 1;
+    }
+    const a = waypoints[seg];
+    const b = waypoints[seg + 1];
+    const localT = Math.max(0, Math.min(1, (u - a.t) / Math.max(0.001, b.t - a.t)));
+    // Smoothstep easing inside each leg for silky cinema motion
+    const s = localT * localT * (3 - 2 * localT);
+    const wx = a.x + (b.x - a.x) * s;
+    const wy = a.y + (b.y - a.y) * s;
+    const ldx = a.lookDx + (b.lookDx - a.lookDx) * s;
+    const ldz = a.lookDz + (b.lookDz - a.lookDz) * s;
+
+    const camX = toM(wx);
+    const camZ = toM(wy);
+    const bob = u < 0.97 ? Math.sin(elapsedSec * 3.6) * 0.032 : 0;
+    this.camera.position.set(camX, EYE_HEIGHT_M + 0.14 + bob, camZ);
+    this.camera.lookAt(camX + ldx, 1.52 + bob * 0.5, camZ + ldz);
+
+    // Keep distant main-road cars & evening pedestrians gently alive
+    for (const ac of this.ambientCars) {
+      ac.mesh.position.x += ac.speedMps * realDt * 0.75;
+      if (ac.speedMps < 0 && ac.mesh.position.x < ac.minX) ac.mesh.position.x = ac.maxX;
+      if (ac.speedMps > 0 && ac.mesh.position.x > ac.maxX) ac.mesh.position.x = ac.minX;
+    }
+    for (const ped of this.pedestrians) {
+      ped.mesh.position.x += ped.speedMps * realDt * 0.7;
+      if (ped.speedMps < 0 && ped.mesh.position.x < ped.minX) ped.mesh.position.x = ped.maxX;
+      if (ped.speedMps > 0 && ped.mesh.position.x > ped.maxX) ped.mesh.position.x = ped.minX;
+      ped.mesh.position.y = Math.abs(Math.sin(elapsedSec * 4.2 + ped.phase)) * 0.04;
+    }
+
+    const prevTM = this.renderer.toneMapping;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.setRenderTarget(this.opticalPass.getTarget());
+    this.renderer.render(this.scene, this.camera);
+
+    this.renderer.toneMapping = prevTM;
+    this.opticalPass.renderToScreen(this.renderer, {
+      time: elapsedSec,
+      visionModeCode: 0,
+      clarity: 1.0,
+      canePulse: 0,
       impactAlpha: 0,
     });
   }

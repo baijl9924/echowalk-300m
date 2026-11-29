@@ -348,4 +348,47 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
 
     expect(Math.abs(state.player.angle)).toBeLessThan(0.1);
   });
+
+  it('initializes Stage 2 blind-return challenge facing west from pharmacy to homeward crosswalk curb (120m)', () => {
+    const state = createSimulationState(createInitialRemodelState(), false, false, undefined, 'blind-return');
+    expect(state.challengeMode).toBe('blind-return');
+    expect(state.player.x).toBe(1380);
+    expect(state.goalPos.x).toBe(808);
+    expect(state.targetMeters).toBe(120);
+    expect(state.player.angle).toBeCloseTo(Math.PI, 4);
+    expect(state.storyMoments.kindTipTriggered).toBe(false);
+  });
+
+  it('emits westbound return-trip kind stranger voice tip and guides player west around fence in Stage 2', () => {
+    let state = createSimulationState(createInitialRemodelState(), false, false, undefined, 'blind-return');
+    let sawReturnTip = false;
+    for (let i = 0; i < 40; i += 1) {
+      const res = stepSimulation(state, { ...IDLE_INPUT, moveX: -1 }, 1 / 60);
+      state = res.state;
+      if (res.events.some((e) => e.type === 'kind-tip' && e.voiceId === 'kind-tip-fence-return')) {
+        sawReturnTip = true;
+        break;
+      }
+    }
+    expect(sawReturnTip).toBe(true);
+
+    // Request passerby help on westbound return trip -> emits 'help-fence' and escorts cleanly past fence west!
+    const helpStart = stepSimulation(state, { ...IDLE_INPUT, requestHelp: true }, 1 / 60);
+    state = helpStart.state;
+    expect(helpStart.events.some((e) => e.type === 'help-started' && e.voiceId === 'help-fence')).toBe(true);
+
+    let finished = false;
+    for (let i = 0; i < 360; i += 1) {
+      const res = stepSimulation(state, IDLE_INPUT, 1 / 60);
+      state = res.state;
+      if (res.events.some((e) => e.type === 'help-finished' && e.voiceId === 'help-done')) {
+        finished = true;
+        break;
+      }
+    }
+    expect(finished).toBe(true);
+    expect(state.player.x).toBeLessThan(1215);
+    expect(Math.abs(state.player.y - 274)).toBeLessThan(18);
+    expect(state.metrics.bumps).toHaveLength(0);
+  });
 });

@@ -81,18 +81,19 @@ function getSurfaceReadout(
 
 function getGoalDirectionLabel(simState: SimulationState): { text: string; degOffset: number } {
   const toGoal = Math.atan2(
-    WORLD_CONFIG.GOAL_POS.y - simState.player.y,
-    WORLD_CONFIG.GOAL_POS.x - simState.player.x,
+    simState.goalPos.y - simState.player.y,
+    simState.goalPos.x - simState.player.x,
   );
   let diff = toGoal - simState.player.angle;
   while (diff > Math.PI) diff -= Math.PI * 2;
   while (diff < -Math.PI) diff += Math.PI * 2;
   const deg = Math.round((diff * 180) / Math.PI);
+  const dest = simState.challengeMode === 'blind-return' ? '回程安全路缘' : '药店';
 
-  if (Math.abs(deg) <= 18) return { text: '药店在正前方', degOffset: deg };
-  if (deg > 18 && deg < 115) return { text: '药店在右前方', degOffset: deg };
-  if (deg < -18 && deg > -115) return { text: '药店在左前方', degOffset: deg };
-  return { text: '药店在身后（请转身）', degOffset: deg };
+  if (Math.abs(deg) <= 18) return { text: `${dest}在正前方`, degOffset: deg };
+  if (deg > 18 && deg < 115) return { text: `${dest}在右前方`, degOffset: deg };
+  if (deg < -18 && deg > -115) return { text: `${dest}在左前方`, degOffset: deg };
+  return { text: `${dest}在身后（请转身）`, degOffset: deg };
 }
 
 export function WalkHud({
@@ -110,11 +111,16 @@ export function WalkHud({
   onFpPad,
 }: WalkHudProps) {
   const chapter = getChapterByVisionMode(visionMode);
+  const isBlindReturn = simState.challengeMode === 'blind-return';
+  const targetM = simState.targetMeters || 300;
+  const rawProgressPx = isBlindReturn
+    ? simState.startPos.x - simState.player.x
+    : simState.player.x - simState.startPos.x;
   const progressMeters = Math.min(
-    300,
-    Math.max(0, Math.round(pxToMeters(simState.player.x - WORLD_CONFIG.START_POS.x))),
+    targetM,
+    Math.max(0, Math.round(pxToMeters(rawProgressPx))),
   );
-  const progressPct = Math.min(100, Math.round((progressMeters / 300) * 100));
+  const progressPct = Math.min(100, Math.round((progressMeters / targetM) * 100));
   const surfaceInfo = getSurfaceReadout(
     simState.player.surface,
     simState.remodel['silent-crosswalk'],
@@ -158,7 +164,7 @@ export function WalkHud({
               <span className="tabular-nums-strict font-mono text-xl font-extrabold text-white sm:text-2xl">
                 {progressMeters}
               </span>
-              <span className="font-mono text-xs text-slate-400">/ 300 m</span>
+              <span className="font-mono text-xs text-slate-400">/ {targetM} m</span>
             </div>
             <span className="h-3.5 w-px bg-slate-800" />
             <div className="flex items-center gap-1.5 text-xs">
@@ -174,6 +180,10 @@ export function WalkHud({
             {simState.isRemodeledRun ? (
               <span className="rounded bg-clear/20 px-1.5 py-0.5 text-[11px] font-bold text-clear">
                 改造后重走
+              </span>
+            ) : isBlindReturn ? (
+              <span className="rounded border border-tactile/45 bg-tactile/15 px-1.5 py-0.5 text-[10px] font-bold text-tactile">
+                回程 · 真实全盲
               </span>
             ) : (
               <span className="hidden rounded border border-slate-700/80 bg-slate-900/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-300 sm:inline">
@@ -204,7 +214,7 @@ export function WalkHud({
           />
           <span>{compass.text}</span>
           <span className="text-slate-700">|</span>
-          <span className="font-mono text-slate-400">剩 {Math.max(0, 300 - progressMeters)}m</span>
+          <span className="font-mono text-slate-400">剩 {Math.max(0, targetM - progressMeters)}m</span>
         </div>
 
         {/* Top-Right: Only 3 Essential Controls (Peek Reality + Reveal/Remodel + Sound) */}
@@ -233,7 +243,7 @@ export function WalkHud({
             className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-tactile/50 bg-tactile/15 px-3 py-2 text-xs font-bold text-tactile backdrop-blur-md transition-colors hover:bg-tactile hover:text-void"
           >
             <Eye className="h-4 w-4" />
-            <span>拉亮复盘</span>
+            <span>{isBlindReturn ? '跳过直接整改' : '拉亮复盘'}</span>
           </button>
 
           <button

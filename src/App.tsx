@@ -6,6 +6,10 @@ import {
   renderEchoWalkFrame,
 } from './canvas/streetRenderer';
 import { ArrivalEndingOverlay } from './components/ArrivalEndingOverlay';
+import {
+  FINALE_TOTAL_DURATION_SEC,
+  FinaleCinemaOverlay,
+} from './components/FinaleCinemaOverlay';
 import { PrologueTransition } from './components/PrologueTransition';
 import { RevealRemodelPanel } from './components/RevealRemodelPanel';
 import { ShareAndEtiquetteModal } from './components/ShareAndEtiquetteModal';
@@ -14,6 +18,7 @@ import { WalkHud } from './components/WalkHud';
 import { BarrierId } from './core/accessibilityFacts';
 import { buildWalkReport, WalkReport } from './core/reportBuilder';
 import {
+  ChallengeMode,
   createSimulationState,
   SimulationState,
   stepSimulation,
@@ -27,7 +32,14 @@ import {
 import { getChapterByVisionMode, VisionModeId } from './core/visionModes';
 import { FirstPersonSonarWorld } from './three/firstPersonWorld';
 
-type ScreenMode = 'title' | 'prologue' | 'walk' | 'arriving' | 'reveal' | 'remodel';
+type ScreenMode =
+  | 'title'
+  | 'prologue'
+  | 'walk'
+  | 'arriving'
+  | 'reveal'
+  | 'remodel'
+  | 'finale';
 
 export function App() {
   const [screen, setScreen] = useState<ScreenMode>('title');
@@ -48,8 +60,11 @@ export function App() {
     tone: 'ambient' | 'traffic' | 'clear';
   } | null>(null);
   const [titleClarityLabel, setTitleClarityLabel] = useState<string>('傍晚 20:30 · 真实街景');
+  const [finaleElapsedSec, setFinaleElapsedSec] = useState<number>(0);
   const soundCaptionRemainingRef = useRef<number>(0);
   const attractTimeRef = useRef<number>(0);
+  const finaleTimeRef = useRef<number>(0);
+  const stage1SnapshotRef = useRef<SimulationState | null>(null);
 
   const simRef = useRef<SimulationState>(createSimulationState(createInitialRemodelState(), false));
   const [hudSnapshot, setHudSnapshot] = useState<SimulationState>(() => simRef.current);
@@ -98,8 +113,14 @@ export function App() {
   }, [muted]);
 
   const startWalkRun = useCallback(
-    (nextRemodel: RemodelState, isRemodeledRun: boolean, startAtCrosswalk = false) => {
+    (
+      nextRemodel: RemodelState,
+      isRemodeledRun: boolean,
+      startAtCrosswalk = false,
+      challengeMode: ChallengeMode = 'full-300m',
+    ) => {
       soundEngine.unlock();
+      soundEngine.stopFinaleWarmPad();
       soundEngine.resumeUrbanAmbience();
       const activeChapter = getChapterByVisionMode(visionModeRef.current);
       const fresh = createSimulationState(
@@ -107,6 +128,7 @@ export function App() {
         isRemodeledRun,
         startAtCrosswalk,
         activeChapter.openingWhisper,
+        challengeMode,
       );
       simRef.current = fresh;
       walkTarget2DRef.current = null;
@@ -119,11 +141,13 @@ export function App() {
       revealProgressRef.current = 0;
       soundCaptionRemainingRef.current = 0;
       setSoundCaption(
-        startAtCrosswalk
-          ? { text: '傍晚微雨 · 前方路口湿滑车流滚滚驶过', tone: 'traffic' }
-          : { text: '傍晚微雨 · 远处主干道车流声隐约传来', tone: 'ambient' },
+        challengeMode === 'blind-return'
+          ? { text: '回程 · 真实全盲挑战 · 听盲杖与车流声返回路口', tone: 'traffic' }
+          : startAtCrosswalk
+            ? { text: '傍晚微雨 · 前方路口湿滑车流滚滚驶过', tone: 'traffic' }
+            : { text: '傍晚微雨 · 远处主干道车流声隐约传来', tone: 'ambient' },
       );
-      soundCaptionRemainingRef.current = 3.4;
+      soundCaptionRemainingRef.current = 3.6;
       setPeekingClear(false);
       setHudSnapshot(fresh);
       setScreen('walk');
@@ -133,20 +157,37 @@ export function App() {
     [],
   );
 
+  const startFinaleCinema = useCallback(() => {
+    soundEngine.unlock();
+    soundEngine.stopUrbanAmbience();
+    soundEngine.stopSpeech();
+    soundEngine.startFinaleWarmPad();
+    finaleTimeRef.current = 0;
+    setFinaleElapsedSec(0);
+    setPeekingClear(false);
+    setScreen('finale');
+  }, []);
+
   const triggerRevealTransition = useCallback(() => {
     soundEngine.unlock();
     soundEngine.stopUrbanAmbience();
+    soundEngine.stopFinaleWarmPad();
     soundEngine.stopSpeech();
     soundEngine.playRevealDawn();
     walkTarget2DRef.current = null;
     setPeekingClear(false);
-    const snap = { ...simRef.current };
-    setHudSnapshot(snap);
+    const activeSnap =
+      simRef.current.challengeMode === 'blind-return' &&
+      stage1SnapshotRef.current &&
+      simRef.current.metrics.totalWalkedPx < 30
+        ? { ...stage1SnapshotRef.current, remodel: { ...simRef.current.remodel } }
+        : { ...simRef.current };
+    setHudSnapshot(activeSnap);
     // Preserve first raw walk report so user gets real Before vs After comparison after remodeling!
-    if (!snap.isRemodeledRun && snap.metrics.totalWalkedPx > 20) {
-      setBaselineReport(buildWalkReport(snap));
+    if (!activeSnap.isRemodeledRun && activeSnap.metrics.totalWalkedPx > 20) {
+      setBaselineReport((prev) => prev ?? buildWalkReport(activeSnap));
     }
-    const firstHit = snap.metrics.uniqueBarrierIdsHit[0] ?? 'bike-cluster-1';
+    const firstHit = activeSnap.metrics.uniqueBarrierIdsHit[0] ?? 'bike-cluster-1';
     setSelectedBarrierId(firstHit);
     revealProgressRef.current = 0;
     setScreen('reveal');
@@ -231,7 +272,11 @@ export function App() {
   }, [screen]);
 
   const is3DStage =
-    (screen === 'title' || screen === 'prologue' || screen === 'walk' || screen === 'arriving') &&
+    (screen === 'title' ||
+      screen === 'prologue' ||
+      screen === 'walk' ||
+      screen === 'arriving' ||
+      screen === 'finale') &&
     view3D;
 
   // Mount & dispose Three.js PBR 3D World cleanly across Title -> Prologue -> Walk with ZERO reload blink!
@@ -470,15 +515,15 @@ export function App() {
             nextCaption = { text: '左手边飘来面馆热气与微弱琴声', tone: 'ambient' };
             forceHudSync = true;
           } else if (ev.type === 'kind-tip') {
-            soundEngine.playKindStrangerHelp(ev.line);
+            soundEngine.playKindStrangerHelp(ev.line, ev.voiceId);
             nextCaption = { text: '擦肩路人放慢脚步，轻声提醒前方有施工围挡', tone: 'clear' };
             forceHudSync = true;
           } else if (ev.type === 'help-started') {
-            soundEngine.playKindStrangerHelp(ev.line);
+            soundEngine.playKindStrangerHelp(ev.line, ev.voiceId);
             nextCaption = { text: '有位路人停下撑伞，伸出手肘轻声为你引路', tone: 'clear' };
             forceHudSync = true;
           } else if (ev.type === 'help-finished') {
-            soundEngine.playKindStrangerHelp(ev.line);
+            soundEngine.playKindStrangerHelp(ev.line, ev.voiceId);
             nextCaption = { text: '路人轻轻松开手肘，你已安全回到盲道上', tone: 'clear' };
             forceHudSync = true;
           } else if (ev.type === 'arrived') {
@@ -486,6 +531,10 @@ export function App() {
             soundEngine.playPharmacyDoorChime();
             walkTarget2DRef.current = null;
             setPeekingClear(false);
+            if (!nextState.isRemodeledRun && nextState.challengeMode === 'full-300m') {
+              stage1SnapshotRef.current = { ...nextState };
+              setBaselineReport(buildWalkReport(nextState));
+            }
             setHudSnapshot(nextState);
             setScreen('arriving');
             forceHudSync = true;
@@ -537,7 +586,7 @@ export function App() {
           }
         }
       } else if (screen === 'arriving') {
-        // Keep the rainy night pharmacy door gently breathing in 3D behind the 1.95s ending card
+        // Keep the rainy night pharmacy door gently breathing in 3D behind the ending card
         simRef.current.timeSec += realDt;
         if (view3D && world3dRef.current) {
           world3dRef.current.render(
@@ -547,6 +596,25 @@ export function App() {
             visionModeRef.current,
             clarityAnimRef.current,
           );
+        }
+      } else if (screen === 'finale') {
+        // Smooth post-remodel 3D "雨停暖夜" Auto-Cinema Cruise synced with neural voice narration
+        finaleTimeRef.current = Math.min(
+          FINALE_TOTAL_DURATION_SEC,
+          finaleTimeRef.current + realDt,
+        );
+        if (view3D && world3dRef.current) {
+          world3dRef.current.renderFinaleCruise(
+            simRef.current.remodel,
+            finaleTimeRef.current,
+            FINALE_TOTAL_DURATION_SEC,
+            realDt,
+          );
+        }
+        hudSyncAccum += realDt;
+        if (hudSyncAccum >= 0.12) {
+          hudSyncAccum = 0;
+          setFinaleElapsedSec(finaleTimeRef.current);
         }
       } else {
         if (revealProgressRef.current < 1) {
@@ -668,7 +736,13 @@ export function App() {
 
   const report = useMemo(() => buildWalkReport(hudSnapshot), [hudSnapshot]);
 
-  if (screen === 'title' || screen === 'prologue' || screen === 'walk' || screen === 'arriving') {
+  if (
+    screen === 'title' ||
+    screen === 'prologue' ||
+    screen === 'walk' ||
+    screen === 'arriving' ||
+    screen === 'finale'
+  ) {
     return (
       <div className="relative h-screen w-screen overflow-hidden bg-void select-none">
         {view3D ? (
@@ -776,9 +850,48 @@ export function App() {
         {screen === 'arriving' && (
           <ArrivalEndingOverlay
             isRemodeledRun={hudSnapshot.isRemodeledRun}
-            onComplete={triggerRevealTransition}
+            challengeMode={hudSnapshot.challengeMode}
+            visionMode={visionMode}
+            onStartBlindReturn={() => {
+              visionModeRef.current = 'light-perception';
+              setVisionMode('light-perception');
+              startWalkRun(remodel, false, false, 'blind-return');
+            }}
+            onContinueToReveal={triggerRevealTransition}
           />
         )}
+
+        {screen === 'finale' && (
+          <FinaleCinemaOverlay
+            elapsedSec={finaleElapsedSec}
+            muted={muted}
+            onToggleMute={() => setMuted((m) => !m)}
+            onSkipToCard={() => {
+              finaleTimeRef.current = FINALE_TOTAL_DURATION_SEC;
+              setFinaleElapsedSec(FINALE_TOTAL_DURATION_SEC);
+            }}
+            onReplayCinema={() => {
+              startFinaleCinema();
+            }}
+            onOpenShareModal={() => setShareModalOpen(true)}
+            onRewalkManually={() => {
+              startWalkRun(remodel, true, false, 'full-300m');
+            }}
+            onBackToPanorama={() => {
+              soundEngine.stopFinaleWarmPad();
+              soundEngine.stopSpeech();
+              revealProgressRef.current = 1;
+              setScreen('remodel');
+            }}
+          />
+        )}
+
+        <ShareAndEtiquetteModal
+          open={shareModalOpen}
+          onClose={() => setShareModalOpen(false)}
+          simState={hudSnapshot}
+          report={report}
+        />
       </div>
     );
   }
@@ -816,13 +929,17 @@ export function App() {
           revealProgressRef.current = 1;
           setScreen('remodel');
         }}
+        onPlayFinaleCinema={startFinaleCinema}
         onRewalkInDarkness={() => startWalkRun(remodel, true)}
         onOpenShareModal={() => setShareModalOpen(true)}
         onResetOriginalWalk={() => {
           const fresh = createInitialRemodelState();
+          stage1SnapshotRef.current = null;
+          visionModeRef.current = 'low-vision';
+          setVisionMode('low-vision');
           setRemodel(fresh);
           setBaselineReport(null);
-          startWalkRun(fresh, false);
+          startWalkRun(fresh, false, false, 'full-300m');
         }}
       />
 

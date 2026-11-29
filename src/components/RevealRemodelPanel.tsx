@@ -2,6 +2,7 @@ import {
   ArrowRight,
   CheckCircle2,
   Download,
+  Film,
   Hammer,
   HeartHandshake,
   Moon,
@@ -28,6 +29,7 @@ interface RevealRemodelPanelProps {
   onToggleBarrier: (id: BarrierId) => void;
   onFixAllBarriers: () => void;
   onEnterRemodel: () => void;
+  onPlayFinaleCinema: () => void;
   onRewalkInDarkness: () => void;
   onOpenShareModal: () => void;
   onResetOriginalWalk: () => void;
@@ -43,6 +45,7 @@ export function RevealRemodelPanel({
   onToggleBarrier,
   onFixAllBarriers,
   onEnterRemodel,
+  onPlayFinaleCinema,
   onRewalkInDarkness,
   onOpenShareModal,
   onResetOriginalWalk,
@@ -74,7 +77,7 @@ export function RevealRemodelPanel({
                   </span>
                 </h2>
                 <p className="text-sm text-slate-300">
-                  挪走违停共享单车、给断头电线杆补铺圆点提示砖、装上过街提示音响——改完后戴回视障视角再走一遍，亲眼感受对比。
+                  挪走违停共享单车、给断头电线杆补铺圆点提示砖、装上过街提示音响、撤除占道围挡——改完后播放「雨停暖夜」实景巡游，见证畅通后的 300 米。
                 </p>
               </>
             ) : (
@@ -125,11 +128,23 @@ export function RevealRemodelPanel({
                 )}
                 <button
                   type="button"
+                  onClick={onPlayFinaleCinema}
+                  className={`inline-flex min-h-[46px] items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-extrabold shadow-lg transition-all ${
+                    fixedCount === ALL_BARRIER_IDS.length
+                      ? 'bg-clear text-void shadow-[0_0_24px_rgba(56,201,138,0.35)] hover:bg-emerald-300'
+                      : 'bg-tactile text-void hover:bg-amber-300'
+                  }`}
+                >
+                  <Film className="h-4 w-4" />
+                  播放改造后暖夜实景
+                </button>
+                <button
+                  type="button"
                   onClick={onRewalkInDarkness}
-                  className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-clear px-5 py-2.5 text-sm font-extrabold text-void shadow-lg hover:bg-emerald-300"
+                  className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border border-clear/55 bg-clear/10 px-4 py-2.5 text-xs font-bold text-clear hover:bg-clear hover:text-void sm:text-sm"
                 >
                   <Moon className="h-4 w-4" />
-                  戴回视障视角，重走改造后的 300 米
+                  亲手重走对照
                 </button>
                 <button
                   type="button"

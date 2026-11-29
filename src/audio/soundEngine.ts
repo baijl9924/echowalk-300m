@@ -14,6 +14,20 @@ import { SurfaceType } from '../core/streetMap';
  *
  * 100% procedural WebAudio (zero external MP3 bloat, 100% offline, instant unlock).
  */
+export type VoiceClipId =
+  | 'kind-tip-fence'
+  | 'kind-tip-fence-return'
+  | 'help-bike'
+  | 'help-pole'
+  | 'help-crosswalk'
+  | 'help-fence'
+  | 'help-general'
+  | 'help-done'
+  | 'finale-1'
+  | 'finale-2'
+  | 'finale-3'
+  | 'finale-4';
+
 class EchoSoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
@@ -23,6 +37,14 @@ class EchoSoundEngine {
   private ambientMasterGain: GainNode | null = null;
   private trafficFilter: BiquadFilterNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+
+  // Pre-rendered static studio-grade neural Chinese voice clips (public/audio/voices/*.mp3)
+  private voiceCache = new Map<VoiceClipId, HTMLAudioElement>();
+  private activeVoiceAudio: HTMLAudioElement | null = null;
+
+  // Warm post-rain documentary ambient pad for the 3D Finale Cruise
+  private finalePadGain: GainNode | null = null;
+  private finalePadOscs: OscillatorNode[] = [];
 
   // Ambient spatial event scheduler timers
   private bellTimer = 3.8;
@@ -40,16 +62,16 @@ class EchoSoundEngine {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
-    if (muted && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // ignore speech synthesis cancellation errors
-      }
+    if (muted) {
+      this.stopSpeech();
     }
     if (this.ambientMasterGain && this.ctx) {
       const target = muted ? 0.0001 : 0.48;
       this.ambientMasterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.15);
+    }
+    if (this.finalePadGain && this.ctx) {
+      const target = muted ? 0.0001 : 0.042;
+      this.finalePadGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.25);
     }
   }
 
@@ -760,10 +782,69 @@ class EchoSoundEngine {
     engine.stop(now + dur);
   }
 
+  private setAmbientDuck(ducked: boolean): void {
+    if (!this.ambientMasterGain || !this.ctx || !this.ambientRunning || this.muted) return;
+    const target = ducked ? 0.24 : 0.48;
+    this.ambientMasterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.18);
+  }
+
   /**
-   * Warm human acoustic cue + gentle Mandarin speech when a kind passerby stops to offer their elbow.
+   * Play a pre-baked warm natural Chinese neural voice clip from public/audio/voices/.
+   * Works 100% offline & in WeChat mobile browser (zero runtime API keys, zero robotic TTS).
    */
-  public playKindStrangerHelp(spokenLine: string): void {
+  public playVoiceClip(clipId: VoiceClipId, volume = 0.9): void {
+    if (this.muted || typeof window === 'undefined' || typeof Audio === 'undefined') return;
+    this.stopSpeech();
+
+    const metaEnv = (import.meta as unknown as { env?: { BASE_URL?: string } }).env;
+    const baseUrl = metaEnv?.BASE_URL ?? './';
+    const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+    const url = `${normalizedBase}audio/voices/${clipId}.mp3`;
+
+    let audio = this.voiceCache.get(clipId);
+    if (!audio) {
+      audio = new Audio(url);
+      audio.preload = 'auto';
+      this.voiceCache.set(clipId, audio);
+    }
+
+    audio.volume = Math.max(0, Math.min(1, volume));
+    audio.currentTime = 0;
+    audio.onended = () => {
+      if (this.activeVoiceAudio === audio) {
+        this.activeVoiceAudio = null;
+        this.setAmbientDuck(false);
+      }
+    };
+    audio.onerror = () => {
+      if (this.activeVoiceAudio === audio) {
+        this.activeVoiceAudio = null;
+        this.setAmbientDuck(false);
+      }
+    };
+
+    this.activeVoiceAudio = audio;
+    this.setAmbientDuck(true);
+    try {
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+          if (this.activeVoiceAudio === audio) {
+            this.activeVoiceAudio = null;
+            this.setAmbientDuck(false);
+          }
+        });
+      }
+    } catch {
+      this.activeVoiceAudio = null;
+      this.setAmbientDuck(false);
+    }
+  }
+
+  /**
+   * Warm human acoustic cue + authentic neural human voice when a kind passerby speaks.
+   */
+  public playKindStrangerHelp(_spokenLine: string, clipId?: VoiceClipId): void {
     const ctx = this.getReadyContext();
     if (ctx) {
       const now = ctx.currentTime;
@@ -778,42 +859,98 @@ class EchoSoundEngine {
         filter.type = 'lowpass';
         filter.frequency.setValueAtTime(880, t);
         env.gain.setValueAtTime(0.001, t);
-        env.gain.linearRampToValueAtTime(0.095, t + 0.04);
-        env.gain.exponentialRampToValueAtTime(0.001, t + 0.72);
+        env.gain.linearRampToValueAtTime(0.085, t + 0.04);
+        env.gain.exponentialRampToValueAtTime(0.001, t + 0.68);
         osc.connect(filter);
         filter.connect(env);
         env.connect(ctx.destination);
         osc.start(t);
-        osc.stop(t + 0.76);
+        osc.stop(t + 0.72);
       });
     }
 
-    // Optional gentle Mandarin voice via Web Speech API (100% browser native, gracefully skipped if unsupported)
-    if (!this.muted && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        // Speak only the quoted spoken dialogue so narration stays literary on screen
-        const quoteMatch = spokenLine.match(/“([^”]+)”/);
-        const textToSpeak = quoteMatch ? quoteMatch[1] : spokenLine;
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(textToSpeak);
-        utter.lang = 'zh-CN';
-        utter.rate = 0.98;
-        utter.pitch = 1.0;
-        utter.volume = 0.72;
-        window.speechSynthesis.speak(utter);
-      } catch {
-        // Graceful fallback: subtitles + warm chime always work
-      }
+    if (clipId) {
+      this.playVoiceClip(clipId, 0.9);
     }
   }
 
   public stopSpeech(): void {
+    if (this.activeVoiceAudio) {
+      try {
+        this.activeVoiceAudio.pause();
+        this.activeVoiceAudio.currentTime = 0;
+      } catch {
+        // ignore pause errors
+      }
+      this.activeVoiceAudio = null;
+      this.setAmbientDuck(false);
+    }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
       } catch {
         // ignore
       }
+    }
+  }
+
+  /**
+   * Gentle post-rain warm acoustic chord bed under the 3D Warm-Night Finale Cinema.
+   */
+  public startFinaleWarmPad(): void {
+    this.stopFinaleWarmPad();
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(0.0001, now);
+    master.gain.linearRampToValueAtTime(this.muted ? 0.0001 : 0.042, now + 1.8);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(620, now);
+
+    master.connect(filter);
+    filter.connect(ctx.destination);
+
+    // Warm Cmaj9 nocturnal harmony (C3, G3, B3, D4, E4)
+    const freqs = [130.81, 196.0, 246.94, 293.66, 329.63];
+    const oscs: OscillatorNode[] = [];
+    for (const f of freqs) {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, now);
+      osc.connect(master);
+      osc.start(now);
+      oscs.push(osc);
+    }
+    this.finalePadGain = master;
+    this.finalePadOscs = oscs;
+  }
+
+  public stopFinaleWarmPad(): void {
+    if (this.finalePadGain && this.ctx) {
+      try {
+        this.finalePadGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.2);
+      } catch {
+        // ignore
+      }
+    }
+    const oscs = this.finalePadOscs;
+    this.finalePadOscs = [];
+    this.finalePadGain = null;
+    if (oscs.length > 0) {
+      window.setTimeout(() => {
+        for (const osc of oscs) {
+          try {
+            osc.stop();
+            osc.disconnect();
+          } catch {
+            // ignore
+          }
+        }
+      }, 450);
     }
   }
 

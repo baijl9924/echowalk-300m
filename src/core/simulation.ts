@@ -112,6 +112,18 @@ export interface WalkMetrics {
   trail: TrailPoint[];
 }
 
+export type ChallengeMode = 'full-300m' | 'blind-return';
+
+export type StrangerVoiceId =
+  | 'kind-tip-fence'
+  | 'kind-tip-fence-return'
+  | 'help-bike'
+  | 'help-pole'
+  | 'help-crosswalk'
+  | 'help-fence'
+  | 'help-general'
+  | 'help-done';
+
 export interface GuideAssistState {
   active: boolean;
   stage: 'idle' | 'searching' | 'waiting-crosswalk' | 'escorting';
@@ -130,9 +142,9 @@ export type SimEvent =
   | { type: 'car-pass'; pan: number }
   | { type: 'puddle-splash'; x: number; y: number }
   | { type: 'warm-shop'; line: string }
-  | { type: 'kind-tip'; line: string }
-  | { type: 'help-started'; line: string }
-  | { type: 'help-finished'; line: string }
+  | { type: 'kind-tip'; line: string; voiceId: 'kind-tip-fence' | 'kind-tip-fence-return' }
+  | { type: 'help-started'; line: string; voiceId?: StrangerVoiceId }
+  | { type: 'help-finished'; line: string; voiceId?: StrangerVoiceId }
   | { type: 'arrived' };
 
 export interface StoryMomentsState {
@@ -144,6 +156,10 @@ export interface StoryMomentsState {
 export interface SimulationState {
   remodel: RemodelState;
   isRemodeledRun: boolean;
+  challengeMode: ChallengeMode;
+  startPos: Point;
+  goalPos: Point;
+  targetMeters: number;
   guideAssist: GuideAssistState;
   storyMoments: StoryMomentsState;
   player: {
@@ -254,8 +270,17 @@ export function createSimulationState(
   isRemodeledRun = false,
   startAtCrosswalk = false,
   openingWhisperOverride?: string,
+  challengeMode: ChallengeMode = 'full-300m',
 ): SimulationState {
-  const start = startAtCrosswalk ? { x: 766, y: 274 } : WORLD_CONFIG.START_POS;
+  const isBlindReturn = challengeMode === 'blind-return';
+  const start: Point = isBlindReturn
+    ? { x: 1380, y: 274 }
+    : startAtCrosswalk
+      ? { x: 766, y: 274 }
+      : { ...WORLD_CONFIG.START_POS };
+  const goal: Point = isBlindReturn ? { x: 808, y: 274 } : { ...WORLD_CONFIG.GOAL_POS };
+  const targetMeters = isBlindReturn ? 120 : 300;
+  const initialAngle = isBlindReturn ? Math.PI : 0;
   const initialSurface = getSurfaceAt(start.x, start.y, remodel);
 
   const initialCars: CarEntity[] = [
@@ -273,7 +298,7 @@ export function createSimulationState(
     },
   ];
 
-  if (startAtCrosswalk) {
+  if (startAtCrosswalk || isBlindReturn) {
     initialCars.push({
       id: 2,
       axis: 'vertical',
@@ -290,18 +315,22 @@ export function createSimulationState(
   const state: SimulationState = {
     remodel: { ...remodel },
     isRemodeledRun,
+    challengeMode,
+    startPos: start,
+    goalPos: goal,
+    targetMeters,
     guideAssist: {
       active: false,
       stage: 'idle',
       timerSec: 0,
       waypoints: [],
       finishLine: '',
-      helperX: start.x + 28,
+      helperX: start.x + (isBlindReturn ? -28 : 28),
       helperY: start.y - 18,
     },
     storyMoments: {
-      puddleTriggered: startAtCrosswalk,
-      warmShopTriggered: false,
+      puddleTriggered: startAtCrosswalk || isBlindReturn,
+      warmShopTriggered: isBlindReturn,
       kindTipTriggered: false,
     },
     player: {
@@ -309,7 +338,7 @@ export function createSimulationState(
       y: start.y,
       vx: 0,
       vy: 0,
-      angle: 0,
+      angle: initialAngle,
       caneSweepPhase: 0,
       surface: initialSurface,
       bumpCooldown: 0,
@@ -317,14 +346,14 @@ export function createSimulationState(
     },
     trafficLight: {
       phase: 'red',
-      timerSec: startAtCrosswalk ? 4.6 : 2.2,
+      timerSec: startAtCrosswalk || isBlindReturn ? 4.6 : 2.2,
       greenDuration: 7.0,
       redDuration: 5.5,
       chirpCooldown: 0,
     },
     cars: initialCars,
     nextWaveId: 1,
-    nextCarId: startAtCrosswalk ? 3 : 2,
+    nextCarId: startAtCrosswalk || isBlindReturn ? 3 : 2,
     waves: [],
     echoes: [],
     juice: {
@@ -349,12 +378,14 @@ export function createSimulationState(
       helpRequests: 0,
       trail: [{ x: start.x, y: start.y, onTactile: true }],
     },
-    activeWhisper: startAtCrosswalk
-      ? '脚下踩到了路口圆点警示砖——前面是马路，没有过街提示音。听清车流彻底停下再迈步。'
-      : isRemodeledRun
-        ? '这条街已清理畅通。敲击盲杖，听声音安静走完这 300 米。'
-        : openingWhisperOverride ??
-          '眼前一片昏暗。按空格或轻点画面敲击盲杖，听车流与脚下盲道前往 300 米外的药店。',
+    activeWhisper: isBlindReturn
+      ? '走出药店，夜色彻底沉了下来。这是 120 米浓缩全盲回程——凭盲杖、听觉与路人善意，绕过围挡穿过无声路口。'
+      : startAtCrosswalk
+        ? '脚下踩到了路口圆点警示砖——前面是马路，没有过街提示音。听清车流彻底停下再迈步。'
+        : isRemodeledRun
+          ? '这条街已清理畅通。敲击盲杖，听声音安静走完这 300 米。'
+          : openingWhisperOverride ??
+            '眼前一片昏暗。按空格或轻点画面敲击盲杖，听车流与脚下盲道前往 300 米外的药店。',
     whisperTimer: 5.8,
     arrived: false,
     timeSec: 0,
@@ -365,7 +396,7 @@ export function createSimulationState(
   const tactiles = getActiveTactileSegments(state.remodel);
   state.waves.push({
     id: state.nextWaveId++,
-    originX: start.x + 18,
+    originX: start.x + (isBlindReturn ? -18 : 18),
     originY: start.y,
     radius: 0,
     maxRadius: 230,
@@ -376,7 +407,7 @@ export function createSimulationState(
   });
   state.echoes.push(
     ...castSonarEchoes({
-      originX: start.x + 18,
+      originX: start.x + (isBlindReturn ? -18 : 18),
       originY: start.y,
       maxDist: 230,
       rayCount: 64,
@@ -385,7 +416,7 @@ export function createSimulationState(
       obstacles,
       tactileSegments: tactiles,
       cars: [],
-      goalPos: WORLD_CONFIG.GOAL_POS,
+      goalPos: goal,
     }),
   );
 
@@ -407,10 +438,51 @@ function buildPasserbyGuidePlan(state: SimulationState): {
   startLine: string;
   finishLine: string;
   isCrosswalk: boolean;
+  voiceId: StrangerVoiceId;
 } {
   const px = state.player.x;
   const py = state.player.y;
   const r = state.remodel;
+
+  // Stage 2 Westbound Blind Return-Trip Guidance (Pharmacy -> Construction Fence -> Silent Crosswalk -> Home curb)
+  if (state.challengeMode === 'blind-return') {
+    if (!r['construction-fence'] && px >= 1210) {
+      return {
+        waypoints: [
+          { x: Math.max(px, 1326), y: 378 },
+          { x: 1210, y: 378 },
+          { x: 1196, y: 274 },
+        ],
+        startLine:
+          '一位路人轻拍你的手背：“前面围挡把盲道截断了，来，搭着我手肘，我带你绕过去。”',
+        finishLine: '“好了，踩回盲道了，正前方直走不远就是回程斑马线，慢点走。”',
+        isCrosswalk: false,
+        voiceId: 'help-fence',
+      };
+    }
+
+    if (px >= 820 && px <= 1040) {
+      return {
+        waypoints: [
+          { x: Math.max(px, 984), y: 274 },
+          { x: 804, y: 274 },
+        ],
+        startLine:
+          '身后一把伞停了下来：“别急，这个路口没提示音，搭着我手肘，我陪你等绿灯。”',
+        finishLine: '“好了，踩回盲道了，回程马路安全过完了，慢点走。”',
+        isCrosswalk: true,
+        voiceId: 'help-crosswalk',
+      };
+    }
+
+    return {
+      waypoints: [{ x: Math.max(state.goalPos.x + 12, px - 86), y: 274 }],
+      startLine: '一位路人停下来轻声说：“稍微偏离盲道了，搭着我手肘，我带你踩回黄线往前走。”',
+      finishLine: '“好了，踩回盲道了，正前方直走就行，慢点走。”',
+      isCrosswalk: false,
+      voiceId: 'help-general',
+    };
+  }
 
   // 1. Crosswalk zone (x = 745..965): wait safely for green light, then escort across 12 o'clock zebra stripes!
   if (px >= 745 && px <= 965) {
@@ -420,9 +492,10 @@ function buildPasserbyGuidePlan(state: SimulationState): {
         { x: 988, y: 274 },
       ],
       startLine:
-        '身后一把伞停了下来：“别急，这个路口没有提示音，你搭着我的手肘，我陪你等绿灯。”',
-      finishLine: '“好了，马路过完了，脚下又踩回盲道了，前面直走就行，慢点走。”',
+        '身后一把伞停了下来：“别急，这个路口没提示音，搭着我手肘，我陪你等绿灯。”',
+      finishLine: '“好了，踩回盲道了，正前方直走就行，慢点走。”',
       isCrosswalk: true,
+      voiceId: 'help-crosswalk',
     };
   }
 
@@ -442,9 +515,10 @@ function buildPasserbyGuidePlan(state: SimulationState): {
               { x: 462, y: 274 },
             ],
       startLine:
-        '身后一把伞停了下来：“请问需要帮忙吗？前面共享单车把盲道堵死了，你轻轻搭着我的手肘，我带你往右绕过去。”',
-      finishLine: '“好了，绕过那排单车了，脚下又踩回条形盲道，前面 12 点方向直走就行。”',
+        '身后一把伞停了下来：“需要帮忙吗？前面单车堵住盲道了，搭着我手肘，我带你往右绕过去。”',
+      finishLine: '“好了，踩回盲道了，正前方直走就行，慢点走。”',
       isCrosswalk: false,
+      voiceId: 'help-bike',
     };
   }
 
@@ -457,9 +531,10 @@ function buildPasserbyGuidePlan(state: SimulationState): {
         { x: 748, y: 274 },
       ],
       startLine:
-        '身后有人放慢了脚步：“小心，前面这段盲道直对着一根电线杆。来，轻搭我手肘上方，我带你绕开树池。”',
-      finishLine: '“绕过电线杆了——前面不远就是斑马线圆点警示砖，过马路千万小心。”',
+        '身后有人放慢了脚步：“小心，前面盲道直撞电线杆，轻搭我手肘，我带你绕开。”',
+      finishLine: '“好了，踩回盲道了，正前方直走就行，慢点走。”',
       isCrosswalk: false,
+      voiceId: 'help-pole',
     };
   }
 
@@ -472,18 +547,20 @@ function buildPasserbyGuidePlan(state: SimulationState): {
         { x: 1348, y: 274 },
       ],
       startLine:
-        '一位路人轻拍你的手背：“前面施工围挡把盲道截断了，来，搭着我手肘，我带你从右侧边上绕过去。”',
-      finishLine: '“绕过围挡啦，前面最后几十米就是 24 小时药店，一直顺着盲道走就到了。”',
+        '一位路人轻拍你的手背：“前面围挡把盲道截断了，来，搭着我手肘，我带你绕过去。”',
+      finishLine: '“好了，踩回盲道了，正前方直走就行，慢点走。”',
       isCrosswalk: false,
+      voiceId: 'help-fence',
     };
   }
 
   // Fallback: calmly bring player back onto the tactile line facing straight toward the pharmacy
   return {
     waypoints: [{ x: Math.min(WORLD_CONFIG.GOAL_POS.x - 24, px + 76), y: 274 }],
-    startLine: '一位路人停下来轻声说：“你稍微偏离盲道了，搭着我手肘，我带你踩回黄线朝药店走。”',
-    finishLine: '“踩回盲道了，正前方 12 点方向直走就行，小心慢走。”',
+    startLine: '一位路人停下来轻声说：“稍微偏离盲道了，搭着我手肘，我带你踩回黄线往前走。”',
+    finishLine: '“好了，踩回盲道了，正前方直走就行，慢点走。”',
     isCrosswalk: false,
+    voiceId: 'help-general',
   };
 }
 
@@ -696,7 +773,7 @@ export function stepSimulation(
     };
     state.activeWhisper = plan.startLine;
     state.whisperTimer = 5.5;
-    events.push({ type: 'help-started', line: plan.startLine });
+    events.push({ type: 'help-started', line: plan.startLine, voiceId: plan.voiceId });
   }
 
   // 4. Player Movement (Guided Elbow Escort OR First-Person heading steering OR 2D keyboard/tap-to-walk)
@@ -705,6 +782,7 @@ export function stepSimulation(
   const isFirstPerson = Boolean(input.firstPerson);
   const prevX = state.player.x;
   const prevY = state.player.y;
+  const forwardAxisAngle = state.challengeMode === 'blind-return' ? Math.PI : 0;
 
   if (state.guideAssist.active) {
     const ga = state.guideAssist;
@@ -713,7 +791,7 @@ export function stepSimulation(
       state.player.vx *= 0.82;
       state.player.vy *= 0.82;
       // Stranger steps gently into position half a step ahead & left of your elbow
-      const targetHx = state.player.x + 22;
+      const targetHx = state.player.x + Math.cos(forwardAxisAngle) * 22;
       const targetHy = state.player.y - 14;
       ga.helperX += (targetHx - ga.helperX) * Math.min(1, simDt * 5);
       ga.helperY += (targetHy - ga.helperY) * Math.min(1, simDt * 5);
@@ -725,15 +803,19 @@ export function stepSimulation(
       if (!nextWp) {
         ga.active = false;
         ga.stage = 'idle';
-        state.player.angle = 0;
+        state.player.angle = forwardAxisAngle;
         state.activeWhisper = ga.finishLine;
         state.whisperTimer = 4.6;
-        events.push({ type: 'help-finished', line: ga.finishLine });
+        events.push({ type: 'help-finished', line: ga.finishLine, voiceId: 'help-done' });
       } else {
         // Wait safely at crosswalk curb if heading into crosswalk while light is red or car is passing
-        const headingAcross =
+        const headingAcrossEast =
           state.player.x < WORLD_CONFIG.CROSSWALK_X + 10 &&
           nextWp.x > WORLD_CONFIG.CROSSWALK_X + 40;
+        const headingAcrossWest =
+          state.player.x > WORLD_CONFIG.CROSSWALK_X + WORLD_CONFIG.CROSSWALK_W - 10 &&
+          nextWp.x < WORLD_CONFIG.CROSSWALK_X + WORLD_CONFIG.CROSSWALK_W - 40;
+        const headingAcross = headingAcrossEast || headingAcrossWest;
         const carInCrosswalk = state.cars.some(
           (c) => c.axis === 'vertical' && c.y > 110 && c.y < 370,
         );
@@ -741,9 +823,12 @@ export function stepSimulation(
           ga.stage = 'waiting-crosswalk';
           state.player.vx *= 0.8;
           state.player.vy *= 0.8;
-          // Smoothly face East toward the zebra crossing while waiting calmly
-          state.player.angle += (0 - state.player.angle) * Math.min(1, simDt * 5);
-          ga.helperX = state.player.x + 24;
+          // Smoothly face across the zebra crossing while waiting calmly
+          let waitDiff = forwardAxisAngle - state.player.angle;
+          while (waitDiff > Math.PI) waitDiff -= Math.PI * 2;
+          while (waitDiff < -Math.PI) waitDiff += Math.PI * 2;
+          state.player.angle += waitDiff * Math.min(1, simDt * 5);
+          ga.helperX = state.player.x + Math.cos(forwardAxisAngle) * 24;
           ga.helperY = state.player.y - 14;
         } else {
           if (ga.stage === 'waiting-crosswalk') {
@@ -784,16 +869,18 @@ export function stepSimulation(
       const TURN_SPEED_RAD = 2.05; // crisp comfortable first-person turn speed
       state.player.angle += input.firstPerson.turn * TURN_SPEED_RAD * simDt + input.firstPerson.yawDeltaRad;
 
-      // Natural 4mm tactile groove tracking: when walking forward on horizontal tactile paving
-      // without actively turning, the raised grooves under your shoes gently keep you straight!
+      // Natural 4mm tactile groove tracking: aligns gently along East (0) or West (PI) horizontal grooves!
+      let grooveErr = forwardAxisAngle - state.player.angle;
+      while (grooveErr > Math.PI) grooveErr -= Math.PI * 2;
+      while (grooveErr < -Math.PI) grooveErr += Math.PI * 2;
       if (
         state.player.surface === 'tactile-line' &&
         input.firstPerson.forward > 0.2 &&
         Math.abs(input.firstPerson.turn) < 0.05 &&
         Math.abs(input.firstPerson.yawDeltaRad) < 0.005 &&
-        Math.abs(state.player.angle) < 0.42
+        Math.abs(grooveErr) < 0.42
       ) {
-        state.player.angle += (0 - state.player.angle) * Math.min(1, simDt * 3.4);
+        state.player.angle += grooveErr * Math.min(1, simDt * 3.4);
       }
 
       // Normalize angle to [-PI, PI]
@@ -976,9 +1063,14 @@ export function stepSimulation(
     );
     if (hitCar.collided && state.player.bumpCooldown <= 0) {
       state.player.bumpCooldown = 1.2;
-      // Safely pull back to west curb so player never dies frustratingly, but feels real shock!
-      state.player.x = WORLD_CONFIG.CROSSWALK_X - 24;
-      state.player.vx = -120;
+      // Safely pull back to the approach curb (east curb on return trip, west curb on outbound)
+      if (state.challengeMode === 'blind-return') {
+        state.player.x = WORLD_CONFIG.CROSSWALK_X + WORLD_CONFIG.CROSSWALK_W + 24;
+        state.player.vx = 120;
+      } else {
+        state.player.x = WORLD_CONFIG.CROSSWALK_X - 24;
+        state.player.vx = -120;
+      }
       state.metrics.crosswalkNearMisses += 1;
       if (!state.metrics.uniqueBarrierIdsHit.includes('silent-crosswalk')) {
         state.metrics.uniqueBarrierIdsHit.push('silent-crosswalk');
@@ -1055,28 +1147,41 @@ export function stepSimulation(
     events.push({ type: 'warm-shop', line: warmLine });
   }
 
-  // 3) ~225m Proactive kind passing stranger warning ahead of the final construction fence (no control hijack!)
+  // 3) Proactive kind passing stranger warning ahead of the construction fence (outbound ~225m OR return ~1352px!)
   if (
     !state.storyMoments.kindTipTriggered &&
     !state.remodel['construction-fence'] &&
-    !state.guideAssist.active &&
-    state.player.x >= 1150 &&
-    prevX < 1150
+    !state.guideAssist.active
   ) {
-    state.storyMoments.kindTipTriggered = true;
-    const tipLine =
-      '一位路人擦肩放慢脚步：“前面二十来米有段施工围挡占了盲道，记得提前往右边绕开点啊。”';
-    state.activeWhisper = tipLine;
-    state.whisperTimer = 5.2;
-    events.push({ type: 'kind-tip', line: tipLine });
+    if (state.challengeMode === 'full-300m' && state.player.x >= 1150 && prevX < 1150) {
+      state.storyMoments.kindTipTriggered = true;
+      const tipLine =
+        '一位路人擦肩放慢脚步：“前面二十来米有段施工围挡占了盲道，记得提前往右边绕开点啊。”';
+      state.activeWhisper = tipLine;
+      state.whisperTimer = 5.2;
+      events.push({ type: 'kind-tip', line: tipLine, voiceId: 'kind-tip-fence' });
+    } else if (state.challengeMode === 'blind-return' && state.player.x <= 1352 && prevX > 1352) {
+      state.storyMoments.kindTipTriggered = true;
+      const tipLine =
+        '一位路人擦肩放慢脚步：“前面十几米还是那段围挡，记得提前往左边绕开点，慢点走啊。”';
+      state.activeWhisper = tipLine;
+      state.whisperTimer = 5.2;
+      events.push({ type: 'kind-tip', line: tipLine, voiceId: 'kind-tip-fence-return' });
+    }
   }
 
   // Contextual curb-approach whisper right as player steps onto the warning dot pad before the crosswalk!
-  if (
+  const hitWestCurb =
+    state.challengeMode === 'full-300m' &&
     state.player.x >= 770 &&
     state.player.x < WORLD_CONFIG.CROSSWALK_X &&
-    prevX < 770
-  ) {
+    prevX < 770;
+  const hitEastCurb =
+    state.challengeMode === 'blind-return' &&
+    state.player.x <= 996 &&
+    state.player.x > WORLD_CONFIG.CROSSWALK_X + WORLD_CONFIG.CROSSWALK_W &&
+    prevX > 996;
+  if (hitWestCurb || hitEastCurb) {
     state.activeWhisper = state.remodel['silent-crosswalk']
       ? '脚下踩到了路口圆点砖——听见稳稳的绿灯过街提示音再安心走过去。'
       : '脚下踩到了圆点警示砖——前面是马路，没有过街提示音。先停下听清车流声。';
@@ -1196,16 +1301,16 @@ export function stepSimulation(
     state.echoes = state.echoes.slice(state.echoes.length - MAX_ECHO_POINTS);
   }
 
-  // 9. Check Pharmacy Arrival!
+  // 9. Check Destination Arrival (24h Pharmacy on full-300m, or safe west crosswalk homebound curb on blind-return!)
   const distToGoal = Math.hypot(
-    state.player.x - WORLD_CONFIG.GOAL_POS.x,
-    state.player.y - WORLD_CONFIG.GOAL_POS.y,
+    state.player.x - state.goalPos.x,
+    state.player.y - state.goalPos.y,
   );
   if (distToGoal <= WORLD_CONFIG.GOAL_RADIUS) {
     state.arrived = true;
     state.metrics.trail.push({
-      x: WORLD_CONFIG.GOAL_POS.x,
-      y: WORLD_CONFIG.GOAL_POS.y,
+      x: state.goalPos.x,
+      y: state.goalPos.y,
       onTactile: true,
     });
     events.push({ type: 'arrived' });
