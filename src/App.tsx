@@ -15,6 +15,7 @@ import {
 } from './canvas/streetRenderer';
 import { ArrivalEndingOverlay } from './components/ArrivalEndingOverlay';
 import {
+  EpilogueOverlay,
   FINALE_CRUISE_START_U,
   FINALE_TOTAL_DURATION_SEC,
   FinaleCinemaOverlay,
@@ -61,11 +62,11 @@ type ScreenMode =
   | 'prologue'
   | 'walk'
   | 'arriving'
-  | 'reveal'
-  | 'remodel'
+  | 'survey'
   | 'transform-cg'
+  | 'finale'
   | 'role-swap'
-  | 'finale';
+  | 'epilogue';
 
 export function App() {
   const [screen, setScreen] = useState<ScreenMode>('title');
@@ -91,6 +92,7 @@ export function App() {
   const [transformCgElapsedSec, setTransformCgElapsedSec] = useState<number>(0);
   const [finaleElapsedSec, setFinaleElapsedSec] = useState<number>(0);
   const [roleSwap, setRoleSwap] = useState<RoleSwapState>(() => createRoleSwapState());
+  const [roleSwapShowIntro, setRoleSwapShowIntro] = useState<boolean>(true);
   const [roleSwapCrossing, setRoleSwapCrossing] = useState<number>(0);
   const [roleSwapScore, setRoleSwapScore] = useState<number | null>(null);
   const roleSwapRef = useRef<RoleSwapState>(roleSwap);
@@ -186,6 +188,7 @@ export function App() {
     ) => {
       soundEngine.unlock();
       soundEngine.stopFinaleWarmPad();
+      soundEngine.resetSpatialTimers();
       soundEngine.resumeUrbanAmbience();
       const activeChapter = getChapterByVisionMode(visionModeRef.current);
       const fresh = createSimulationState(
@@ -276,31 +279,37 @@ export function App() {
     setScreen('finale');
   }, [clearAutoCgTimer]);
 
-  const startRoleSwap = useCallback(() => {
-    clearAutoCgTimer();
-    soundEngine.unlock();
-    soundEngine.stopSpeech();
-    soundEngine.resumeUrbanAmbience();
-    const fresh = createRoleSwapState();
-    roleSwapRef.current = fresh;
-    setRoleSwap(fresh);
-    roleSwapTimeRef.current = 0;
-    roleSwapCrossingRef.current = 0;
-    roleSwapChirpRef.current = 0;
-    setRoleSwapCrossing(0);
-    world3dRef.current?.resetRoleSwapCamera();
-    setPeekingClear(false);
-    setScreen('role-swap');
-  }, [clearAutoCgTimer]);
-
-  const finishRoleSwap = useCallback(
-    (score: number | null) => {
-      roleSwapDoneRef.current = true;
-      if (score !== null) setRoleSwapScore(score);
-      startFinaleCinema();
+  const startRoleSwap = useCallback(
+    (showIntro = true) => {
+      clearAutoCgTimer();
+      soundEngine.unlock();
+      soundEngine.stopUrbanAmbience();
+      soundEngine.stopSpeech();
+      soundEngine.startFinaleWarmPad();
+      const fresh = createRoleSwapState();
+      roleSwapRef.current = fresh;
+      setRoleSwap(fresh);
+      setRoleSwapShowIntro(showIntro);
+      roleSwapTimeRef.current = 0;
+      roleSwapCrossingRef.current = 0;
+      roleSwapChirpRef.current = 0;
+      setRoleSwapCrossing(0);
+      world3dRef.current?.resetRoleSwapCamera();
+      setPeekingClear(false);
+      setScreen('role-swap');
     },
-    [startFinaleCinema],
+    [clearAutoCgTimer],
   );
+
+  const finishRoleSwap = useCallback((score: number | null) => {
+    roleSwapDoneRef.current = true;
+    if (score !== null) setRoleSwapScore(score);
+    soundEngine.stopUrbanAmbience();
+    soundEngine.stopSpeech();
+    soundEngine.startFinaleWarmPad();
+    setPeekingClear(false);
+    setScreen('epilogue');
+  }, []);
 
   const handleRoleSwapPick = useCallback((optionId: string) => {
     soundEngine.unlock();
@@ -334,13 +343,14 @@ export function App() {
     setRoleSwap(next);
   }, [finishRoleSwap]);
 
-  const handleTransformCgComplete = useCallback(() => {
+  const handleFinaleComplete = useCallback(() => {
     if (roleSwapDoneRef.current) {
-      startFinaleCinema();
+      soundEngine.stopSpeech();
+      setScreen('epilogue');
     } else {
-      startRoleSwap();
+      startRoleSwap(true);
     }
-  }, [startFinaleCinema, startRoleSwap]);
+  }, [startRoleSwap]);
 
   // Deep link: #roleswap jumps straight into「换你当路人」(handy for demos and judges short on time)
   useEffect(() => {
@@ -348,7 +358,7 @@ export function App() {
     const allFixed = createAllFixedRemodelState();
     setRemodel(allFixed);
     simRef.current = { ...simRef.current, remodel: allFixed };
-    startRoleSwap();
+    startRoleSwap(false);
   }, []);
 
   const triggerRevealTransition = useCallback(() => {
@@ -363,18 +373,23 @@ export function App() {
       simRef.current.challengeMode === 'blind-return' &&
       stage1SnapshotRef.current &&
       simRef.current.metrics.totalWalkedPx < 30
-        ? { ...stage1SnapshotRef.current, remodel: { ...simRef.current.remodel } }
-        : { ...simRef.current };
+        ? { ...stage1SnapshotRef.current, remodel: { ...remodelRef.current } }
+        : { ...simRef.current, remodel: { ...remodelRef.current } };
+    simRef.current = activeSnap;
     setHudSnapshot(activeSnap);
     // Preserve first raw walk report so user gets real Before vs After comparison after remodeling!
-    if (!activeSnap.isRemodeledRun && activeSnap.metrics.totalWalkedPx > 20) {
+    if (
+      !activeSnap.isRemodeledRun &&
+      activeSnap.challengeMode === 'full-300m' &&
+      activeSnap.metrics.totalWalkedPx > 20
+    ) {
       setBaselineReport((prev) => prev ?? buildWalkReport(activeSnap));
     }
     const firstHit = activeSnap.metrics.uniqueBarrierIdsHit[0] ?? 'bike-cluster-1';
     setSelectedBarrierId(firstHit);
     focusDioramaBarrier(null);
     revealProgressRef.current = 0;
-    setScreen('reveal');
+    setScreen('survey');
   }, [focusDioramaBarrier]);
 
   const handleToggleBarrier = useCallback(
@@ -390,20 +405,21 @@ export function App() {
         world3dRef.current?.triggerRemodelShockwave(id);
         setHudSnapshot({ ...simRef.current });
 
-        // High-probability judge payoff: let the 4th live 3D shockwave bloom (~1.15s), then launch the 3D Transform CG!
+        // Player just watched all 4 obstacles remodel live on the 3D diorama:
+        // skip the redundant Before->After rewind CG and glide straight into the Warm-Night Finale!
         if (
           countFixedBarriers(prev) < ALL_BARRIER_IDS.length &&
           countFixedBarriers(next) === ALL_BARRIER_IDS.length
         ) {
           autoCgTimerRef.current = window.setTimeout(() => {
             autoCgTimerRef.current = null;
-            startTransformCg();
-          }, 1150);
+            startFinaleCinema();
+          }, 1250);
         }
         return next;
       });
     },
-    [clearAutoCgTimer, focusDioramaBarrier, startTransformCg],
+    [clearAutoCgTimer, focusDioramaBarrier, startFinaleCinema],
   );
 
   const handleFixAllBarriers = useCallback(() => {
@@ -493,7 +509,7 @@ export function App() {
     };
   }, [screen]);
 
-  const isSurveyScreen = screen === 'reveal' || screen === 'remodel';
+  const isSurveyScreen = screen === 'survey';
   const is3DStage =
     ((!isSurveyScreen && view3D) || (isSurveyScreen && panoramaMode === '3d')) && webglAvailable;
 
@@ -897,12 +913,16 @@ export function App() {
           hudSyncAccum = 0;
           setRoleSwapCrossing(roleSwapCrossingRef.current);
         }
-      } else if (screen === 'finale') {
-        // Smooth post-remodel 3D "雨停暖夜" Auto-Cinema Cruise synced with neural voice narration
-        finaleTimeRef.current = Math.min(
-          FINALE_TOTAL_DURATION_SEC,
-          finaleTimeRef.current + realDt,
-        );
+      } else if (screen === 'finale' || screen === 'epilogue') {
+        // Smooth post-remodel 3D "雨停暖夜" Auto-Cinema Cruise (or warm pharmacy night backdrop on Epilogue)
+        if (screen === 'finale') {
+          finaleTimeRef.current = Math.min(
+            FINALE_TOTAL_DURATION_SEC,
+            finaleTimeRef.current + realDt,
+          );
+        } else {
+          finaleTimeRef.current = FINALE_TOTAL_DURATION_SEC;
+        }
         if (view3D && world3dRef.current) {
           world3dRef.current.renderFinaleCruise(
             remodelRef.current,
@@ -912,10 +932,12 @@ export function App() {
             FINALE_CRUISE_START_U,
           );
         }
-        hudSyncAccum += realDt;
-        if (hudSyncAccum >= 0.12) {
-          hudSyncAccum = 0;
-          setFinaleElapsedSec(finaleTimeRef.current);
+        if (screen === 'finale') {
+          hudSyncAccum += realDt;
+          if (hudSyncAccum >= 0.12) {
+            hudSyncAccum = 0;
+            setFinaleElapsedSec(finaleTimeRef.current);
+          }
         }
       } else {
         if (revealProgressRef.current < 1) {
@@ -943,7 +965,7 @@ export function App() {
             orbitPitchOffset: dioramaOrbitRef.current.pitchOffset,
             zoomFactor: dioramaOrbitRef.current.zoomFactor,
             panOffsetX: dioramaOrbitRef.current.panOffsetX,
-            remodelMode: screen === 'remodel',
+            remodelMode: true,
           });
 
           // Zero-rerender 60fps floating 3D callout pin projection!
@@ -978,7 +1000,7 @@ export function App() {
                 revealProgress: revealProgressRef.current,
                 panoramic: true,
                 selectedBarrierId,
-                remodelMode: screen === 'remodel',
+                remodelMode: true,
                 walkTarget: null,
               });
             }
@@ -1106,7 +1128,7 @@ export function App() {
       return;
     }
 
-    if (screen === 'reveal' || screen === 'remodel') {
+    if (screen === 'survey') {
       const worldPt = canvasPointToWorld(
         cx,
         cy,
@@ -1118,9 +1140,7 @@ export function App() {
       const hitId = hitTestBarrierPin(worldPt.x, worldPt.y, remodel, 46);
       if (hitId) {
         setSelectedBarrierId(hitId);
-        if (screen === 'remodel') {
-          handleToggleBarrier(hitId);
-        }
+        handleToggleBarrier(hitId);
       }
     }
   };
@@ -1133,8 +1153,9 @@ export function App() {
     screen === 'walk' ||
     screen === 'arriving' ||
     screen === 'transform-cg' ||
+    screen === 'finale' ||
     screen === 'role-swap' ||
-    screen === 'finale'
+    screen === 'epilogue'
   ) {
     return (
       <div className="relative h-screen w-screen overflow-hidden bg-void select-none">
@@ -1196,7 +1217,7 @@ export function App() {
               focusDioramaBarrier(null);
               soundEngine.unlock();
               soundEngine.playRevealDawn();
-              setScreen('remodel');
+              setScreen('survey');
             }}
           />
         )}
@@ -1244,12 +1265,6 @@ export function App() {
           <ArrivalEndingOverlay
             isRemodeledRun={hudSnapshot.isRemodeledRun}
             challengeMode={hudSnapshot.challengeMode}
-            visionMode={visionMode}
-            onStartBlindReturn={() => {
-              visionModeRef.current = 'light-perception';
-              setVisionMode('light-perception');
-              startWalkRun(remodel, false, false, 'blind-return');
-            }}
             onContinueToReveal={triggerRevealTransition}
           />
         )}
@@ -1257,17 +1272,7 @@ export function App() {
         {screen === 'transform-cg' && (
           <TransformCgOverlay
             elapsedSec={transformCgElapsedSec}
-            onComplete={handleTransformCgComplete}
-          />
-        )}
-
-        {screen === 'role-swap' && (
-          <RoleSwapOverlay
-            state={roleSwap}
-            crossingProgress={roleSwapCrossing}
-            onPick={handleRoleSwapPick}
-            onAdvance={handleRoleSwapAdvance}
-            onSkip={() => finishRoleSwap(null)}
+            onComplete={startFinaleCinema}
           />
         )}
 
@@ -1275,25 +1280,50 @@ export function App() {
           <FinaleCinemaOverlay
             elapsedSec={finaleElapsedSec}
             muted={muted}
+            onToggleMute={() => setMuted((m) => !m)}
+            onComplete={handleFinaleComplete}
+          />
+        )}
+
+        {screen === 'role-swap' && (
+          <RoleSwapOverlay
+            state={roleSwap}
+            crossingProgress={roleSwapCrossing}
+            showIntro={roleSwapShowIntro}
+            muted={muted}
+            onToggleMute={() => setMuted((m) => !m)}
+            onPick={handleRoleSwapPick}
+            onAdvance={handleRoleSwapAdvance}
+            onSkip={() => finishRoleSwap(null)}
+          />
+        )}
+
+        {screen === 'epilogue' && (
+          <EpilogueOverlay
+            muted={muted}
             baselineReport={baselineReport}
             roleSwapScore={roleSwapScore}
             onToggleMute={() => setMuted((m) => !m)}
-            onSkipToCard={() => {
-              finaleTimeRef.current = FINALE_TOTAL_DURATION_SEC;
-              setFinaleElapsedSec(FINALE_TOTAL_DURATION_SEC);
-            }}
-            onReplayCinema={() => {
-              startTransformCg();
-            }}
             onOpenShareModal={() => setShareModalOpen(true)}
             onRewalkManually={() => {
               startWalkRun(remodel, true, false, 'full-300m');
+            }}
+            onStartBlindReturn={() => {
+              visionModeRef.current = 'light-perception';
+              setVisionMode('light-perception');
+              startWalkRun(createInitialRemodelState(), false, false, 'blind-return');
+            }}
+            onReplayRoleSwap={() => {
+              startRoleSwap(true);
+            }}
+            onReplayCinema={() => {
+              startFinaleCinema();
             }}
             onBackToPanorama={() => {
               soundEngine.stopFinaleWarmPad();
               soundEngine.stopSpeech();
               revealProgressRef.current = 1;
-              setScreen('remodel');
+              setScreen('survey');
             }}
           />
         )}
@@ -1339,46 +1369,12 @@ export function App() {
                   看不见的 300 米
                 </h1>
                 <span className="hidden text-xs text-[#c8a258]/80 sm:inline">
-                  300 米街区无障碍勘察档案
+                  300 米街区勘察与无障碍改造
                 </span>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              {/* Sleek Mode Toggle Pill */}
-              <div className="inline-flex rounded-full border border-[#c8a258]/25 bg-[#0a101d]/90 p-0.5 text-xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    revealProgressRef.current = 1;
-                    setScreen('reveal');
-                  }}
-                  className={`rounded-full px-3.5 py-1.5 font-bold transition-all ${
-                    screen === 'reveal'
-                      ? 'bg-[#e8d8b7]/15 text-[#f6efe0] shadow-inner'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  轨迹复盘
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    revealProgressRef.current = 1;
-                    setScreen('remodel');
-                  }}
-                  className={`rounded-full px-3.5 py-1.5 font-bold transition-all ${
-                    screen === 'remodel'
-                      ? allRemodeled
-                        ? 'bg-clear/20 text-clear'
-                        : 'bg-tactile/20 text-tactile'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  街区整改
-                </button>
-              </div>
-
               {/* Compact Live 4-Node Connectivity Pill */}
               <div
                 className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold ${
@@ -1488,7 +1484,7 @@ export function App() {
                             <span className="hidden sm:inline">{meta.shortTag}</span>
                           </button>
 
-                          {!fixed && (screen === 'remodel' || focused) && (
+                          {!fixed && (
                             <button
                               type="button"
                               onClick={(e) => {
@@ -1546,9 +1542,7 @@ export function App() {
                 className={`h-1.5 w-1.5 rounded-full ${
                   allRemodeled
                     ? 'bg-clear shadow-[0_0_8px_#38c98a]'
-                    : screen === 'remodel'
-                      ? 'bg-tactile shadow-[0_0_8px_#f4b83a]'
-                      : 'bg-sonar shadow-[0_0_8px_#3cd3e0]'
+                    : 'bg-tactile shadow-[0_0_8px_#f4b83a]'
                 }`}
               />
               <span className="truncate">
@@ -1556,9 +1550,7 @@ export function App() {
                   ? dioramaFocusId
                     ? `3D 特写 · ${BARRIER_CATALOG[dioramaFocusId].shortTag}（拖拽旋转 · 滚轮缩放）`
                     : '3D 沙盘 · 拖拽转视角 · 点标签聚焦整改'
-                  : screen === 'remodel'
-                    ? '2D 改造图纸 · 点击地图编号即可整改该处障碍'
-                    : '2D 实测全景 · 点击任意编号查看现实痛点与国标法条'}
+                  : '2D 改造蓝图 · 点击地图编号即可整改该处障碍'}
               </span>
             </div>
 
@@ -1632,7 +1624,7 @@ export function App() {
                     </button>
                   );
                 })}
-                {!allRemodeled && screen === 'remodel' && (
+                {!allRemodeled && (
                   <button
                     type="button"
                     onClick={handleFixAllBarriers}
@@ -1666,7 +1658,6 @@ export function App() {
 
       <div className="relative z-10">
         <RevealRemodelPanel
-          mode={screen}
           report={report}
           baselineReport={baselineReport}
           remodel={remodel}
@@ -1674,11 +1665,7 @@ export function App() {
           onSelectBarrier={(id) => focusDioramaBarrier(id)}
           onToggleBarrier={handleToggleBarrier}
           onFixAllBarriers={handleFixAllBarriers}
-          onEnterRemodel={() => {
-            revealProgressRef.current = 1;
-            setScreen('remodel');
-          }}
-          onPlayFinaleCinema={startTransformCg}
+          onPlayFinaleCinema={startFinaleCinema}
           onRewalkInDarkness={() => {
             clearAutoCgTimer();
             startWalkRun(remodel, true);
@@ -1687,6 +1674,8 @@ export function App() {
           onResetOriginalWalk={() => {
             const fresh = createInitialRemodelState();
             stage1SnapshotRef.current = null;
+            roleSwapDoneRef.current = false;
+            setRoleSwapScore(null);
             visionModeRef.current = 'low-vision';
             setVisionMode('low-vision');
             setRemodel(fresh);

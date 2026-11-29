@@ -223,7 +223,8 @@ function buildUmbrellaPedestrian(umbrellaHex: number, coatHex: number, hasPhoneG
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), skinMat);
   head.position.set(0, 1.62, 0);
 
-  // Umbrella shaft + dome canopy
+  // Umbrella shaft + dome canopy grouped so dry-night scenes can fold the umbrella away
+  const umbrella = new THREE.Group();
   const shaft = new THREE.Mesh(
     new THREE.CylinderGeometry(0.012, 0.012, 0.72, 6),
     new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.6 }),
@@ -234,8 +235,10 @@ function buildUmbrellaPedestrian(umbrellaHex: number, coatHex: number, hasPhoneG
     umbMat,
   );
   canopy.position.set(0.12, 1.56, 0.04);
+  umbrella.add(shaft, canopy);
 
-  person.add(legL, legR, torso, head, shaft, canopy);
+  person.add(legL, legR, torso, head, umbrella);
+  person.userData.umbrella = umbrella;
 
   // Subtle glowing smartphone screen held by indifferent commuter
   if (hasPhoneGlow) {
@@ -576,8 +579,8 @@ export class FirstPersonSonarWorld {
     this.dioramaGroup.visible = false;
     this.scene.add(this.dioramaGroup);
 
-    // Kind Stranger guiding you by the elbow during "向路人求助" (warm coat + warm amber umbrella + gentle glow!)
-    this.helperStranger = buildUmbrellaPedestrian(0xd97706, 0x3f3f46, false);
+    // Kind Stranger guiding you by the elbow during "向路人求助" (warm camel coat + amber umbrella in rain)
+    this.helperStranger = buildUmbrellaPedestrian(0xd97706, 0xb4692c, false);
     const helperWarmLight = new THREE.PointLight(0xfde68a, 8, 6.5, 1.5);
     helperWarmLight.position.set(0, 1.5, 0);
     this.helperStranger.add(helperWarmLight);
@@ -634,6 +637,15 @@ export class FirstPersonSonarWorld {
   private setAtmosphereMode(warmClearNight: boolean): void {
     this.dioramaGroup.visible = false;
     this.blindNpc.visible = false;
+    // Keep umbrellas aligned with the weather: open in rain, folded away on dry warm nights
+    const helperUmbrella = this.helperStranger.userData.umbrella as THREE.Group | undefined;
+    if (helperUmbrella) {
+      helperUmbrella.visible = !warmClearNight;
+    }
+    for (const ped of this.pedestrians) {
+      const u = ped.mesh.userData.umbrella as THREE.Group | undefined;
+      if (u) u.visible = !warmClearNight;
+    }
     if (this.isWarmNight === warmClearNight && !this.dioramaFogActive) return;
     this.dioramaFogActive = false;
     this.isWarmNight = warmClearNight;
@@ -2401,7 +2413,14 @@ export class FirstPersonSonarWorld {
     }
 
     this.canePivot.visible = false;
+    this.blindNpc.visible = false;
     this.helperStranger.visible = allFixed;
+    const helperUmb = this.helperStranger.userData.umbrella as THREE.Group | undefined;
+    if (helperUmb) helperUmb.visible = !allFixed;
+    for (const ped of this.pedestrians) {
+      const u = ped.mesh.userData.umbrella as THREE.Group | undefined;
+      if (u) u.visible = !allFixed;
+    }
     if (allFixed) {
       this.helperStranger.position.set(toM(1355), 0, toM(218));
       this.helperStranger.rotation.y = Math.PI * 0.15;

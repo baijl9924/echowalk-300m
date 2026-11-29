@@ -1,5 +1,13 @@
-import { useEffect, useRef } from 'react';
-import { ArrowRight, CheckCircle2, HandHeart, SkipForward, XCircle } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  HandHeart,
+  SkipForward,
+  Volume2,
+  VolumeX,
+  XCircle,
+} from 'lucide-react';
 import {
   getLastPickedOption,
   getQuestion,
@@ -11,6 +19,9 @@ import {
 interface RoleSwapOverlayProps {
   state: RoleSwapState;
   crossingProgress: number;
+  showIntro: boolean;
+  muted: boolean;
+  onToggleMute: () => void;
   onPick: (optionId: string) => void;
   onAdvance: () => void;
   onSkip: () => void;
@@ -19,22 +30,44 @@ interface RoleSwapOverlayProps {
 const STEP_INDEX: Record<string, number> = { ask: 1, guide: 2, crossing: 2, describe: 3, thanks: 3 };
 
 /**
- * 角色互换「换你当路人」HUD：三道情境选择题 + 过街字幕 + 道谢收尾卡。
- * 3D 场景由 FirstPersonSonarWorld.renderRoleSwap 在底层实时渲染。
+ * 角色互换「换你当路人」HUD：
+ * - 从暖夜巡游自然切入时先静默过渡 2.4 秒（“第二天傍晚，你路过这个修好的路口。”，可轻点跳过）；
+ * - 随后三道情境选择题 + 绿灯提示音过街 + 道谢收尾卡。
  */
 export function RoleSwapOverlay({
   state,
   crossingProgress,
+  showIntro,
+  muted,
+  onToggleMute,
   onPick,
   onAdvance,
   onSkip,
 }: RoleSwapOverlayProps) {
+  const [introOpen, setIntroOpen] = useState(showIntro);
   const question = getQuestion(state.phase);
   const last = getLastPickedOption(state);
   const continueRef = useRef<HTMLButtonElement | null>(null);
 
+  useEffect(() => {
+    if (!introOpen) return;
+    const t = window.setTimeout(() => setIntroOpen(false), 2400);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape') {
+        e.preventDefault();
+        setIntroOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [introOpen]);
+
   // Keyboard: 1/2/3 to pick, Enter/Space to continue
   useEffect(() => {
+    if (introOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (question && !state.solved && ['Digit1', 'Digit2', 'Digit3'].includes(e.code)) {
         const idx = Number(e.code.slice(-1)) - 1;
@@ -46,8 +79,11 @@ export function RoleSwapOverlay({
         return;
       }
       if ((e.code === 'Enter' || e.code === 'Space') && (state.solved || state.phase === 'thanks')) {
-        if (document.activeElement instanceof HTMLButtonElement && document.activeElement !== continueRef.current) {
-          return; // let focused buttons handle their own activation
+        if (
+          document.activeElement instanceof HTMLButtonElement &&
+          document.activeElement !== continueRef.current
+        ) {
+          return;
         }
         e.preventDefault();
         onAdvance();
@@ -55,20 +91,47 @@ export function RoleSwapOverlay({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [question, state.solved, state.phase, onPick, onAdvance]);
+  }, [introOpen, question, state.solved, state.phase, onPick, onAdvance]);
 
   useEffect(() => {
-    if (state.solved || state.phase === 'thanks') {
+    if (!introOpen && (state.solved || state.phase === 'thanks')) {
       continueRef.current?.focus({ preventScroll: true });
     }
-  }, [state.solved, state.phase]);
+  }, [introOpen, state.solved, state.phase]);
+
+  if (introOpen) {
+    return (
+      <div
+        role="button"
+        tabIndex={0}
+        aria-label="第二天傍晚，你路过这个修好的路口。轻点或按空格继续"
+        onClick={() => setIntroOpen(false)}
+        className="fixed inset-0 z-30 flex min-h-screen w-full cursor-pointer flex-col items-center justify-center bg-[#03060c]/90 px-6 text-center backdrop-blur-md select-none"
+      >
+        <div className="ink-fade-in max-w-xl space-y-4">
+          <span className="inline-flex items-center gap-2 rounded-full border border-[#d6bb80]/40 bg-[#d6bb80]/10 px-3.5 py-1 font-art-serif text-xs tracking-[0.22em] text-[#e7cf98]">
+            第二天傍晚 · 换你当路人
+          </span>
+          <h2 className="font-art-calligraphy text-3xl font-normal leading-snug text-[#f6efe0] sm:text-5xl">
+            你路过这个修好的路口。
+          </h2>
+          <p className="font-art-serif text-sm leading-relaxed text-[#dfd4be]/85 sm:text-lg">
+            雨停了。红灯亮着，一位拿白色盲杖的男士停在路缘。
+          </p>
+        </div>
+        <p className="pointer-events-none fixed bottom-16 z-10 text-[11px] tracking-widest text-slate-400">
+          轻点画面或按空格继续
+        </p>
+      </div>
+    );
+  }
 
   const step = STEP_INDEX[state.phase] ?? 1;
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between px-3 pt-3 pb-16 sm:px-6 sm:pt-5 select-none">
       <div
-        className="pointer-events-none fixed inset-0 bg-gradient-to-b from-[#060a12]/55 via-transparent to-[#050911]/88"
+        className="pointer-events-none fixed inset-0 bg-gradient-to-b from-[#060a12]/60 via-transparent to-[#050911]/90"
         aria-hidden="true"
       />
 
@@ -80,23 +143,39 @@ export function RoleSwapOverlay({
             {Math.min(step, 3)} / 3
           </span>
         </div>
-        {state.phase !== 'thanks' && (
+
+        <div className="pointer-events-auto flex items-center gap-2">
           <button
             type="button"
-            onClick={onSkip}
-            className="pointer-events-auto inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-slate-700/80 bg-[#0a101b]/80 px-3.5 py-1.5 text-xs font-bold text-slate-200 backdrop-blur-md transition-colors hover:border-clear hover:text-clear"
+            onClick={onToggleMute}
+            aria-label={muted ? '开启声音' : '静音'}
+            className="inline-flex min-h-[38px] items-center justify-center rounded-full border border-slate-700/80 bg-[#0a101b]/80 px-3 py-1.5 text-xs text-slate-200 backdrop-blur-md hover:border-tactile"
           >
-            <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>跳过</span>
+            {muted ? (
+              <VolumeX className="h-4 w-4 text-slate-500" />
+            ) : (
+              <Volume2 className="h-4 w-4 text-tactile" />
+            )}
           </button>
-        )}
+
+          {state.phase !== 'thanks' && (
+            <button
+              type="button"
+              onClick={onSkip}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-slate-700/80 bg-[#0a101b]/80 px-3.5 py-1.5 text-xs font-bold text-slate-200 backdrop-blur-md transition-colors hover:border-clear hover:text-clear"
+            >
+              <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>跳过</span>
+            </button>
+          )}
+        </div>
       </header>
 
       <main className="relative z-10 mx-auto w-full max-w-4xl landscape:md:mx-0 landscape:md:ml-auto landscape:md:max-w-[440px]">
         {isQuestionPhase(state.phase) && question && (
           <section
             key={question.id}
-            className="ink-fade-in pointer-events-auto rounded-2xl border border-[#d6bb80]/30 bg-[#080d16]/88 p-3.5 shadow-2xl backdrop-blur-md sm:p-5"
+            className="ink-fade-in pointer-events-auto rounded-2xl border border-[#d6bb80]/35 bg-[#080d16]/90 p-3.5 shadow-2xl backdrop-blur-md sm:p-5"
             aria-labelledby="role-swap-prompt"
           >
             <p className="font-art-serif text-[13px] leading-relaxed text-[#dfd4be]/90 sm:text-sm">
@@ -205,7 +284,7 @@ export function RoleSwapOverlay({
               “谢谢你。”
             </h2>
             <p className="mx-auto mt-3 max-w-md font-art-serif text-sm leading-relaxed text-[#dfd4be]/90 sm:text-base">
-              这一次，换你成了雨夜里停下来的那把伞。
+              这一次，换你成了路口停下来的那个人。
             </p>
             <ol className="mx-auto mt-3 max-w-md space-y-1 text-left text-[13px] text-slate-200 sm:text-sm">
               {ROLE_SWAP_QUESTIONS.map((q, i) => (
@@ -228,7 +307,7 @@ export function RoleSwapOverlay({
               onClick={onAdvance}
               className="mt-5 inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-tactile px-5 py-2.5 text-sm font-extrabold text-void shadow-lg hover:bg-amber-300"
             >
-              <span>继续</span>
+              <span>查看我的体验卡</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </button>
           </section>
