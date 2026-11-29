@@ -153,6 +153,45 @@
   animation: inkMistDissolve 2.65s cubic-bezier(0.35, 0, 0.25, 1) 0.2s both;
 }
 
+/* Opening blind-science documentary caption focus-pull entrance */
+@keyframes cinemaCaptionEnter {
+  0% {
+    opacity: 0;
+    filter: blur(8px);
+    transform: translateY(12px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translateY(0) scale(1);
+  }
+}
+
+.cinema-caption-enter {
+  animation: cinemaCaptionEnter 0.95s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 2.0s golden shimmer bar synced with 3D chapter background morph */
+@keyframes chapterMorphBar {
+  0% {
+    transform: scaleX(0);
+    opacity: 0.95;
+  }
+  85% {
+    transform: scaleX(1);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+
+.chapter-morph-bar {
+  transform-origin: left center;
+  animation: chapterMorphBar 2s cubic-bezier(0.42, 0, 0.2, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     scroll-behavior: auto !important;
@@ -160,7 +199,9 @@
   .page-turn-enter,
   .ink-fade-in,
   .ink-dissolve-prologue,
-  .ink-dissolve-prologue-delay {
+  .ink-dissolve-prologue-delay,
+  .cinema-caption-enter,
+  .chapter-morph-bar {
     animation: none !important;
     filter: none !important;
     transform: none !important;

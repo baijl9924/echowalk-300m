@@ -12,7 +12,7 @@ import { PrologueTransition } from './components/PrologueTransition';
 import { RoleSwapOverlay } from './components/RoleSwapOverlay';
 import { ShareAndEtiquetteModal } from './components/ShareAndEtiquetteModal';
 import { StreetInspectionOverlay } from './components/StreetInspectionOverlay';
-import { TitleScreen } from './components/TitleScreen';
+import { TitleIntroBeat, TitleScreen } from './components/TitleScreen';
 import {
   TRANSFORM_CG_DURATION_SEC,
   TransformCgOverlay,
@@ -74,6 +74,18 @@ export function App() {
     tone: 'ambient' | 'traffic' | 'clear';
   } | null>(null);
   const [titleClarityLabel, setTitleClarityLabel] = useState<string>('傍晚 20:30 · 真实街景');
+  const [titleIntroActive, setTitleIntroActive] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    if (window.location.hash === '#roleswap') return false;
+    return !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  });
+  const [titleIntroBeat, setTitleIntroBeat] = useState<TitleIntroBeat>(() => {
+    if (typeof window === 'undefined') return 2;
+    if (window.location.hash === '#roleswap') return 2;
+    return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 2 : 0;
+  });
+  const [chapterMorphing, setChapterMorphing] = useState<boolean>(false);
+  const [chapterMorphKey, setChapterMorphKey] = useState<number>(0);
   const [transformCgElapsedSec, setTransformCgElapsedSec] = useState<number>(0);
   const [finaleElapsedSec, setFinaleElapsedSec] = useState<number>(0);
   const [roleSwap, setRoleSwap] = useState<RoleSwapState>(() => createRoleSwapState());
@@ -88,6 +100,22 @@ export function App() {
   const roleSwapDoneRef = useRef<boolean>(false);
   const soundCaptionRemainingRef = useRef<number>(0);
   const attractTimeRef = useRef<number>(0);
+  const titleIntroActiveRef = useRef<boolean>(titleIntroActive);
+  const titleIntroElapsedRef = useRef<number>(titleIntroActive ? 0 : 8);
+  const titleIntroBeatRef = useRef<TitleIntroBeat>(titleIntroBeat);
+  const chapterMorphRef = useRef<{
+    active: boolean;
+    elapsed: number;
+    duration: number;
+    fromClarity: number;
+    toClarity: number;
+  }>({
+    active: false,
+    elapsed: 2.0,
+    duration: 2.0,
+    fromClarity: 0.08,
+    toClarity: 0.08,
+  });
   const prologueTimeRef = useRef<number>(0);
   const transformCgTimeRef = useRef<number>(0);
   const finaleTimeRef = useRef<number>(0);
@@ -154,6 +182,51 @@ export function App() {
   useEffect(() => {
     roleSwapRef.current = roleSwap;
   }, [roleSwap]);
+
+  const handleSkipTitleIntro = useCallback(() => {
+    titleIntroActiveRef.current = false;
+    titleIntroElapsedRef.current = 8;
+    titleIntroBeatRef.current = 2;
+    setTitleIntroActive(false);
+    setTitleIntroBeat(2);
+    const target = visionModeRef.current === 'light-perception' ? 0.0 : 0.08;
+    chapterMorphRef.current = {
+      active: true,
+      elapsed: 0,
+      duration: 0.9,
+      fromClarity: clarityAnimRef.current,
+      toClarity: target,
+    };
+  }, []);
+
+  const handleReplayTitleIntro = useCallback(() => {
+    soundEngine.unlock();
+    setPeekingClear(false);
+    setVisionMode('low-vision');
+    visionModeRef.current = 'low-vision';
+    setChapterMorphing(false);
+    chapterMorphRef.current.active = false;
+    world3dRef.current?.triggerChapterWarp('low-vision', true);
+    clarityAnimRef.current = 1;
+    titleIntroElapsedRef.current = 0;
+    titleIntroBeatRef.current = 0;
+    titleIntroActiveRef.current = true;
+    setTitleIntroBeat(0);
+    setTitleIntroActive(true);
+    setTitleClarityLabel('傍晚 20:30 · 真实街景');
+  }, []);
+
+  useEffect(() => {
+    if (screen !== 'title' || !titleIntroActive || titleIntroBeat >= 2) return;
+    const onSkipKey = (e: KeyboardEvent) => {
+      if (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape') {
+        e.preventDefault();
+        handleSkipTitleIntro();
+      }
+    };
+    window.addEventListener('keydown', onSkipKey);
+    return () => window.removeEventListener('keydown', onSkipKey);
+  }, [screen, titleIntroActive, titleIntroBeat, handleSkipTitleIntro]);
 
   const clearAutoCgTimer = useCallback(() => {
     if (autoCgTimerRef.current !== null) {
@@ -604,34 +677,64 @@ export function App() {
     window.addEventListener('resize', handleResize);
 
     const frame = (now: number) => {
-      const realDt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      const rawDt = Math.max(0.001, (now - lastTime) / 1000);
+      const wallDt = Math.min(0.5, rawDt);
+      const realDt = Math.min(0.05, rawDt);
       lastTime = now;
 
       if (screen === 'title') {
-        attractTimeRef.current += realDt;
+        attractTimeRef.current += wallDt;
         const t = attractTimeRef.current;
 
-        let targetClarity = 0;
-        if (peekingClearRef.current) {
-          targetClarity = 1;
-        } else {
-          // Showcase the crisp rainy 3D Chinese street for most of the Title Screen,
-          // then briefly breathe into a soft bokeh preview of the selected visual perspective
-          const phase = t % 11.2;
-          const previewFloor = visionModeRef.current === 'light-perception' ? 0.14 : 0.24;
-          if (phase < 5.6) {
-            targetClarity = 1;
-          } else if (phase < 7.2) {
-            const p = (phase - 5.6) / 1.6;
-            targetClarity = 1 - p * (1 - previewFloor);
-          } else if (phase < 9.6) {
-            targetClarity = previewFloor;
-          } else {
-            const p = (phase - 9.6) / 1.6;
-            targetClarity = previewFloor + p * (1 - previewFloor);
+        let introProgress01 = 1;
+        if (titleIntroActiveRef.current) {
+          titleIntroElapsedRef.current += wallDt;
+          const it = titleIntroElapsedRef.current;
+          introProgress01 = Math.min(1, it / 7.8);
+
+          const nextBeat: TitleIntroBeat = it < 3.5 ? 0 : it < 7.0 ? 1 : 2;
+          if (nextBeat !== titleIntroBeatRef.current) {
+            titleIntroBeatRef.current = nextBeat;
+            setTitleIntroBeat(nextBeat);
           }
+
+          // 0.0-3.5s: crystal-clear rainy street; 3.5-5.5s: 2.0s smooth optical dissolve into low-vision bokeh
+          if (it < 3.5) {
+            clarityAnimRef.current = 1;
+          } else if (it < 5.5) {
+            const u = (it - 3.5) / 2.0;
+            const cubic = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+            clarityAnimRef.current = 1 - cubic * 0.92;
+          } else {
+            clarityAnimRef.current = 0.08;
+          }
+
+          if (it >= 8.2) {
+            titleIntroActiveRef.current = false;
+            setTitleIntroActive(false);
+          }
+        } else if (peekingClearRef.current) {
+          clarityAnimRef.current += (1 - clarityAnimRef.current) * Math.min(1, wallDt * 6.5);
+        } else if (chapterMorphRef.current.active) {
+          const m = chapterMorphRef.current;
+          m.elapsed = Math.min(m.duration, m.elapsed + wallDt);
+          const u = m.elapsed / Math.max(0.001, m.duration);
+          const cubic = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+          clarityAnimRef.current = m.fromClarity + (m.toClarity - m.fromClarity) * cubic;
+          if (m.elapsed >= m.duration) {
+            m.active = false;
+            setChapterMorphing(false);
+          }
+        } else {
+          // Stay immersed in the selected scroll's authentic visual mood with a very soft organic breath
+          const baseClarity = visionModeRef.current === 'light-perception' ? 0.0 : 0.08;
+          const gentleBreath =
+            visionModeRef.current === 'light-perception'
+              ? 0
+              : (Math.sin(t * 0.55) * 0.5 + 0.5) * 0.04;
+          const targetClarity = baseClarity + gentleBreath;
+          clarityAnimRef.current += (targetClarity - clarityAnimRef.current) * Math.min(1, wallDt * 2.4);
         }
-        clarityAnimRef.current += (targetClarity - clarityAnimRef.current) * Math.min(1, realDt * 5.0);
 
         if (is3DStage && world3dRef.current) {
           world3dRef.current.renderAttractCinema(
@@ -640,20 +743,22 @@ export function App() {
             realDt,
             visionModeRef.current,
             clarityAnimRef.current,
+            introProgress01,
+            wallDt,
           );
         }
 
-        hudSyncAccum += realDt;
-        if (hudSyncAccum >= 0.35) {
+        hudSyncAccum += wallDt;
+        if (hudSyncAccum >= 0.25) {
           hudSyncAccum = 0;
           const ch = getChapterByVisionMode(visionModeRef.current);
-          setTitleClarityLabel(
-            clarityAnimRef.current > 0.6
-              ? '傍晚 20:30 · 真实街景'
-              : clarityAnimRef.current < 0.25
-                ? `正在渐入 · ${ch.shortLabel}`
-                : '视界正在沉入暗夜…',
-          );
+          if (peekingClearRef.current || clarityAnimRef.current > 0.72) {
+            setTitleClarityLabel('傍晚 20:30 · 真实街景');
+          } else if (chapterMorphRef.current.active) {
+            setTitleClarityLabel(`正在渐入 · ${ch.shortLabel}`);
+          } else {
+            setTitleClarityLabel(`当前视角 · ${ch.shortLabel}`);
+          }
         }
       } else if (screen === 'prologue') {
         attractTimeRef.current += realDt;
@@ -1100,11 +1205,32 @@ export function App() {
           selectedVisionMode={visionMode}
           peekingClear={peekingClear}
           liveClarityLabel={titleClarityLabel}
+          introActive={titleIntroActive}
+          introBeat={titleIntroBeat}
+          chapterMorphKey={chapterMorphKey}
+          chapterMorphing={chapterMorphing}
+          onSkipIntro={handleSkipTitleIntro}
+          onReplayIntro={handleReplayTitleIntro}
           onSelectVisionMode={(mode) => {
+            if (mode === visionModeRef.current && !peekingClearRef.current) return;
             soundEngine.unlock();
+            setPeekingClear(false);
             setVisionMode(mode);
-            attractTimeRef.current = 0.6;
-            soundEngine.playSceneWarpWhoosh(0.58);
+            visionModeRef.current = mode;
+            const targetClarity = mode === 'light-perception' ? 0.0 : 0.08;
+            const duration = shakeEnabledRef.current ? 2.0 : 0.65;
+            chapterMorphRef.current = {
+              active: true,
+              elapsed: 0,
+              duration,
+              fromClarity: clarityAnimRef.current,
+              toClarity: targetClarity,
+            };
+            setChapterMorphing(true);
+            setChapterMorphKey((k) => k + 1);
+            const ch = getChapterByVisionMode(mode);
+            setTitleClarityLabel(`正在渐入 · ${ch.shortLabel}`);
+            soundEngine.playSceneWarpWhoosh(0.45);
             world3dRef.current?.triggerChapterWarp(mode, !shakeEnabledRef.current);
           }}
           onSetPeekingClear={setPeekingClear}

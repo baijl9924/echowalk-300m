@@ -38,6 +38,8 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
   uniform float uImpactAlpha;
   /** Cinematic radial motion-warp intensity [0..1] during chapter dive-in & scene fly-through transitions */
   uniform float uWarp;
+  /** Optional continuous Title-screen cross-blend [0=low-vision .. 1=total-blind]; negative = discrete uVisionMode */
+  uniform float uChapterBlindMix;
 
   varying vec2 vUv;
 
@@ -78,6 +80,76 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
     return clamp((abs(r - l) + abs(u - d)) * 4.5 + c * 0.08, 0.0, 1.0);
   }
 
+  vec3 computeLowVision(vec3 sharp, float aspect, float distCenter) {
+    // 2-scale continuous Vogel bokeh defocus (11px + 26px) dissolves sharp lines & bike frames
+    // into smooth creamy out-of-focus halos with zero discrete dot artifacts!
+    vec3 midBlur = sampleOpticalBlur(vUv, 11.0);
+    vec3 wideBokeh = sampleOpticalBlur(vUv, 26.0);
+    vec3 melted = midBlur * 0.45 + wideBokeh * 0.55;
+
+    float horizonDim = smoothstep(0.16, 0.60, vUv.y);
+    float visibilityWeight = mix(0.68, 0.36, horizonDim);
+
+    vec2 gazeDelta = (vUv - vec2(0.5, 0.48)) * vec2(aspect, 1.0);
+    float centralCloud = 1.0 - smoothstep(0.06, 0.36, length(gazeDelta));
+
+    float bokehLum = dot(wideBokeh, vec3(0.2126, 0.7152, 0.0722));
+    float glareStrength = smoothstep(0.22, 0.85, bokehLum);
+    vec3 warmHaloBloom = mix(vec3(bokehLum), wideBokeh, 0.55) * glareStrength * 0.85;
+
+    vec3 murkyBase = mix(vec3(0.024, 0.032, 0.048), melted, visibilityWeight);
+    murkyBase = mix(murkyBase, vec3(0.020, 0.026, 0.038), centralCloud * 0.40);
+    vec3 outCol = murkyBase + warmHaloBloom;
+
+    if (uCanePulse > 0.015) {
+      float reachY = 1.0 - smoothstep(0.18, 0.66, vUv.y);
+      float reachX = 1.0 - smoothstep(0.24, 0.56, abs(vUv.x - 0.5));
+      float nearFieldMask = reachY * reachX;
+
+      float sweepDist = length((vUv - vec2(0.5, 0.06)) * vec2(aspect, 1.0));
+      float waveR = (1.0 - uCanePulse) * 0.72 + 0.08;
+      float crest = 1.0 - smoothstep(0.0, 0.14, abs(sweepDist - waveR));
+      float wake = (1.0 - smoothstep(waveR - 0.04, waveR + 0.06, sweepDist)) * pow(uCanePulse, 0.85);
+
+      float edge = sampleTactileEdge(vUv);
+      float sharpEdge = smoothstep(0.14, 0.62, edge);
+      vec3 contourTint = mix(vec3(0.95, 0.85, 0.56), vec3(0.98, 0.56, 0.40), uCaneStrike);
+      float pulseAlpha = uCanePulse * nearFieldMask;
+
+      outCol = mix(outCol, sharp * 0.74, wake * nearFieldMask * 0.24);
+      outCol += contourTint * sharpEdge * (crest * 1.15 + wake * 0.68) * pulseAlpha;
+      outCol += contourTint * crest * 0.10 * pulseAlpha;
+    }
+
+    outCol *= 1.0 - smoothstep(0.34, 0.98, distCenter) * 0.72;
+    return outCol;
+  }
+
+  vec3 computeTotalBlind(vec3 sharp, float aspect) {
+    vec3 superBlur = sampleOpticalBlur(vUv, 34.0);
+    float lum = dot(superBlur, vec3(0.2126, 0.7152, 0.0722));
+    float lightStrength = smoothstep(0.46, 1.15, lum);
+    vec3 lightPerception = mix(vec3(lum), superBlur, 0.28) * lightStrength * 0.72;
+    vec3 outCol = vec3(0.004, 0.0055, 0.009) + lightPerception;
+
+    float caneRegion = smoothstep(0.56, 0.90, vUv.x) * (1.0 - smoothstep(0.0, 0.38, vUv.y));
+    outCol += sharp * caneRegion * 0.16;
+
+    if (uCanePulse > 0.01) {
+      float reachMask = (1.0 - smoothstep(0.04, 0.42, vUv.y)) * (1.0 - smoothstep(0.18, 0.62, abs(vUv.x - 0.5)));
+      float ringDist = length((vUv - vec2(0.5, 0.05)) * vec2(aspect, 1.0));
+      float waveR = (1.0 - uCanePulse) * 0.56;
+      float band = 1.0 - smoothstep(0.0, 0.10, abs(ringDist - waveR));
+      float wake = step(ringDist, waveR) * pow(uCanePulse, 1.45) * 0.34;
+      float edge = sampleTactileEdge(vUv);
+
+      vec3 tactileHue = mix(vec3(0.84, 0.80, 0.68), vec3(0.96, 0.56, 0.40), uCaneStrike);
+      outCol += tactileHue * edge * (band * 1.05 + wake * 0.54) * uCanePulse * reachMask;
+      outCol += tactileHue * band * 0.11 * uCanePulse * reachMask;
+    }
+    return outCol;
+  }
+
   void main() {
     vec3 sharp = texture(tScene, vUv).rgb;
     float clarity = clamp(uClarity, 0.0, 1.0);
@@ -98,54 +170,19 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
     float noise = fract(sin(dot(vUv * 412.0 + uTime * 0.15, vec2(12.9898, 78.233))) * 43758.5453);
     vec3 impaired = sharp;
 
-    if (uVisionMode == 0) {
-      // === MODE 0 (DEFAULT): 极度低视力 + 重度失焦雾化 + 雨夜畏光散射 ===
-      // 2-scale continuous Vogel bokeh defocus (11px + 26px) dissolves sharp lines & bike frames
-      // into smooth creamy out-of-focus halos with zero discrete dot artifacts!
-      vec3 midBlur = sampleOpticalBlur(vUv, 11.0);
-      vec3 wideBokeh = sampleOpticalBlur(vUv, 26.0);
-      vec3 melted = midBlur * 0.45 + wideBokeh * 0.55;
-
-      // Distance veil: underfoot retains muted tactile color; mid-to-far sinks into rainy haze
-      float horizonDim = smoothstep(0.16, 0.60, vUv.y);
-      float visibilityWeight = mix(0.68, 0.36, horizonDim);
-
-      // Gentle central contrast loss right over the gaze axis
-      vec2 gazeDelta = (vUv - vec2(0.5, 0.48)) * vec2(aspect, 1.0);
-      float centralCloud = 1.0 - smoothstep(0.06, 0.36, length(gazeDelta));
-
-      // Authentic rainy-night photophobia & bokeh bloom from streetlamps, neon blades & headlights
-      float bokehLum = dot(wideBokeh, vec3(0.2126, 0.7152, 0.0722));
-      float glareStrength = smoothstep(0.22, 0.85, bokehLum);
-      vec3 warmHaloBloom = mix(vec3(bokehLum), wideBokeh, 0.55) * glareStrength * 0.85;
-
-      vec3 murkyBase = mix(vec3(0.024, 0.032, 0.048), melted, visibilityWeight);
-      murkyBase = mix(murkyBase, vec3(0.020, 0.026, 0.038), centralCloud * 0.40);
-      impaired = murkyBase + warmHaloBloom;
-
-      // Short-range mental tactile contour piercing through the low-vision blur ONLY on cane sweep!
-      if (uCanePulse > 0.015) {
-        float reachY = 1.0 - smoothstep(0.18, 0.66, vUv.y);
-        float reachX = 1.0 - smoothstep(0.24, 0.56, abs(vUv.x - 0.5));
-        float nearFieldMask = reachY * reachX;
-
-        float sweepDist = length((vUv - vec2(0.5, 0.06)) * vec2(aspect, 1.0));
-        float waveR = (1.0 - uCanePulse) * 0.72 + 0.08;
-        float crest = 1.0 - smoothstep(0.0, 0.14, abs(sweepDist - waveR));
-        float wake = (1.0 - smoothstep(waveR - 0.04, waveR + 0.06, sweepDist)) * pow(uCanePulse, 0.85);
-
-        float edge = sampleTactileEdge(vUv);
-        float sharpEdge = smoothstep(0.14, 0.62, edge);
-        vec3 contourTint = mix(vec3(0.95, 0.85, 0.56), vec3(0.98, 0.56, 0.40), uCaneStrike);
-        float pulseAlpha = uCanePulse * nearFieldMask;
-
-        impaired = mix(impaired, sharp * 0.74, wake * nearFieldMask * 0.24);
-        impaired += contourTint * sharpEdge * (crest * 1.15 + wake * 0.68) * pulseAlpha;
-        impaired += contourTint * crest * 0.10 * pulseAlpha;
+    if (uChapterBlindMix >= 0.0) {
+      float m = clamp(uChapterBlindMix, 0.0, 1.0);
+      if (m <= 0.005) {
+        impaired = computeLowVision(sharp, aspect, distCenter);
+      } else if (m >= 0.995) {
+        impaired = computeTotalBlind(sharp, aspect);
+      } else {
+        vec3 lv = computeLowVision(sharp, aspect, distCenter);
+        vec3 tb = computeTotalBlind(sharp, aspect);
+        impaired = mix(lv, tb, smoothstep(0.0, 1.0, m));
       }
-
-      // Organic peripheral fatigue vignette
-      impaired *= 1.0 - smoothstep(0.34, 0.98, distCenter) * 0.72;
+    } else if (uVisionMode == 0) {
+      impaired = computeLowVision(sharp, aspect, distCenter);
     } else if (uVisionMode == 1) {
       // === MODE 1: 管状视野 (Tunnel Vision — Glaucoma / Retinitis Pigmentosa) ===
       float angle = atan(centered.y, centered.x);
@@ -169,35 +206,7 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
       float scotomaMask = 1.0 - smoothstep(scotomaR * 0.55, scotomaR * 1.18, distCenter);
       impaired = mix(periph, coreCloud, scotomaMask * 0.94);
     } else {
-      // === MODE 3 (DEFAULT): 真实全盲 · 仅存极微弱光感与盲杖近身触觉 ===
-      // Near-total oppressive darkness: you CANNOT see the yellow path, bikes, or pole ahead.
-      // Threshold by scalar LUMINANCE (not per-channel RGB!) so yellow pavement never turns red,
-      // and ONLY intense light sources (sweeping crosswalk headlights, streetlamps, pharmacy neon)
-      // bleed through as ghostly pale desaturated light-perception halos!
-      vec3 superBlur = sampleOpticalBlur(vUv, 34.0);
-      float lum = dot(superBlur, vec3(0.2126, 0.7152, 0.0722));
-      float lightStrength = smoothstep(0.46, 1.15, lum);
-      vec3 lightPerception = mix(vec3(lum), superBlur, 0.28) * lightStrength * 0.72;
-      impaired = vec3(0.004, 0.0055, 0.009) + lightPerception;
-
-      // Subtle sense of your own white cane in your right hand so body orientation feels grounded
-      float caneRegion = smoothstep(0.56, 0.90, vUv.x) * (1.0 - smoothstep(0.0, 0.38, vUv.y));
-      impaired += sharp * caneRegion * 0.16;
-
-      // Intimate SHORT-RANGE tactile cane tap feedback (only within ~2m cane reach at bottom foreground —
-      // NEVER a full-screen radar! Soft silver-ivory & muted amber ridges fade quietly back to darkness.)
-      if (uCanePulse > 0.01) {
-        float reachMask = (1.0 - smoothstep(0.04, 0.42, vUv.y)) * (1.0 - smoothstep(0.18, 0.62, abs(vUv.x - 0.5)));
-        float ringDist = length((vUv - vec2(0.5, 0.05)) * vec2(aspect, 1.0));
-        float waveR = (1.0 - uCanePulse) * 0.56;
-        float band = 1.0 - smoothstep(0.0, 0.10, abs(ringDist - waveR));
-        float wake = step(ringDist, waveR) * pow(uCanePulse, 1.45) * 0.34;
-        float edge = sampleTactileEdge(vUv);
-
-        vec3 tactileHue = mix(vec3(0.84, 0.80, 0.68), vec3(0.96, 0.56, 0.40), uCaneStrike);
-        impaired += tactileHue * edge * (band * 1.05 + wake * 0.54) * uCanePulse * reachMask;
-        impaired += tactileHue * band * 0.11 * uCanePulse * reachMask;
-      }
+      impaired = computeTotalBlind(sharp, aspect);
     }
 
     // Subtle organic sensory texture
@@ -266,6 +275,7 @@ export class OpticalVisionPass {
         uCaneStrike: { value: 0 },
         uImpactAlpha: { value: 0 },
         uWarp: { value: 0 },
+        uChapterBlindMix: { value: -1 },
       },
       vertexShader: QUAD_VERTEX,
       fragmentShader: OPTICAL_VISION_FRAGMENT,
@@ -298,6 +308,7 @@ export class OpticalVisionPass {
       caneStrike?: number;
       impactAlpha: number;
       warp?: number;
+      chapterBlindMix?: number;
     },
   ): void {
     this.material.uniforms.uTime.value = params.time;
@@ -307,6 +318,7 @@ export class OpticalVisionPass {
     this.material.uniforms.uCaneStrike.value = params.caneStrike ?? 0;
     this.material.uniforms.uImpactAlpha.value = params.impactAlpha;
     this.material.uniforms.uWarp.value = params.warp ?? 0;
+    this.material.uniforms.uChapterBlindMix.value = params.chapterBlindMix ?? -1;
 
     renderer.setRenderTarget(null);
     renderer.render(this.postScene, this.postCamera);

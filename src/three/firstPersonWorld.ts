@@ -502,10 +502,11 @@ export class FirstPersonSonarWorld {
   private impactRoll = 0;
   private impactPitch = 0;
   private impactFov = 0;
+  private chapterFrom = 0;
   private chapterBlend = 0;
   private chapterTarget = 0;
   private chapterWarpAge = 99;
-  private chapterWarpDuration = 0.88;
+  private chapterWarpDuration = 2.0;
   private chapterWarpReduced = false;
   private readonly sceneBridge = {
     active: false,
@@ -1327,17 +1328,68 @@ export class FirstPersonSonarWorld {
       this.scene.add(bin);
     }
 
-    // Glowing Evening Bus-Stop Shelter
+    // Atmospheric Evening Community Bus-Stop Shelter (dark navy backlit route map — never a blank white box!)
     const busStopX = sM(122);
-    const shelterFrameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.4 });
-    const shelterAdMat = new THREE.MeshBasicMaterial({ color: 0xdbeafe });
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.14, 1.8), shelterFrameMat);
+    const shelterFrameMat = new THREE.MeshStandardMaterial({ color: 0x182230, metalness: 0.65, roughness: 0.38 });
+    const busCanvas = document.createElement('canvas');
+    busCanvas.width = 512;
+    busCanvas.height = 384;
+    const bctx = busCanvas.getContext('2d');
+    if (bctx) {
+      const grad = bctx.createLinearGradient(0, 0, 0, 384);
+      grad.addColorStop(0, '#0e1b2e');
+      grad.addColorStop(1, '#09121f');
+      bctx.fillStyle = grad;
+      bctx.fillRect(0, 0, 512, 384);
+      bctx.fillStyle = '#14304d';
+      bctx.fillRect(0, 0, 512, 74);
+      bctx.fillStyle = '#f4b83a';
+      bctx.fillRect(24, 24, 10, 28);
+      bctx.fillStyle = '#e2e8f0';
+      bctx.font = 'bold 30px "Microsoft YaHei", sans-serif';
+      bctx.fillText('阳光社区公交站', 48, 49);
+      bctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+      bctx.lineWidth = 5;
+      bctx.beginPath();
+      bctx.moveTo(42, 165);
+      bctx.lineTo(470, 165);
+      bctx.stroke();
+      for (let k = 0; k < 6; k += 1) {
+        bctx.fillStyle = k === 2 ? '#f4b83a' : '#7dd3fc';
+        bctx.beginPath();
+        bctx.arc(62 + k * 78, 165, k === 2 ? 10 : 6, 0, Math.PI * 2);
+        bctx.fill();
+      }
+      bctx.fillStyle = '#94a3b8';
+      bctx.font = '20px "Microsoft YaHei", sans-serif';
+      bctx.fillText('108路 · 316路  末班 23:00', 42, 232);
+      bctx.fillStyle = '#64748b';
+      bctx.font = '18px "Microsoft YaHei", sans-serif';
+      bctx.fillText('请礼让无障碍通道与盲道通行', 42, 292);
+      bctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+      bctx.lineWidth = 4;
+      bctx.strokeRect(8, 8, 496, 368);
+    }
+    const busTex = new THREE.CanvasTexture(busCanvas);
+    busTex.colorSpace = THREE.SRGBColorSpace;
+    const shelterAdMat = new THREE.MeshStandardMaterial({
+      map: busTex,
+      emissiveMap: busTex,
+      emissive: new THREE.Color(0x93c5fd),
+      emissiveIntensity: 0.42,
+      roughness: 0.3,
+    });
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.14, 1.75), shelterFrameMat);
     roof.position.set(busStopX, 2.7, swBot - 1.6);
-    const adPanel = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.8, 0.14), shelterAdMat);
-    adPanel.position.set(busStopX, 1.4, swBot - 2.3);
-    const adLight = new THREE.PointLight(0x93c5fd, 12, 12, 1.5);
-    adLight.position.set(busStopX, 2.0, swBot - 1.5);
-    this.scene.add(roof, adPanel, adLight);
+    const postL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.7, 0.12), shelterFrameMat);
+    postL.position.set(busStopX - 2.1, 1.35, swBot - 2.25);
+    const postR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.7, 0.12), shelterFrameMat);
+    postR.position.set(busStopX + 2.1, 1.35, swBot - 2.25);
+    const adFrame = new THREE.Mesh(new THREE.BoxGeometry(2.36, 1.76, 0.16), shelterFrameMat);
+    adFrame.position.set(busStopX, 1.48, swBot - 2.28);
+    const adPanel = new THREE.Mesh(new THREE.BoxGeometry(2.16, 1.56, 0.18), shelterAdMat);
+    adPanel.position.set(busStopX, 1.48, swBot - 2.28);
+    this.scene.add(roof, postL, postR, adFrame, adPanel);
 
     // Decorative parked bicycles neatly perpendicular along north shopfront walls (zero pair overlap!)
     const wallBikeColors = [0xfacc15, 0x38bdf8, 0x22c55e, 0xe2e8f0];
@@ -1848,13 +1900,15 @@ export class FirstPersonSonarWorld {
   }
 
   /**
-   * Title-screen chapter switch warp ("卷壹 ↔ 卷贰 穿越感"):
-   * smoothly sweeps the camera angle between chapters with a brief dolly-zoom FOV breath & radial optical warp.
+   * Title-screen chapter switch transition ("卷壹 ↔ 卷贰 2 秒丝滑渐切"):
+   * smoothly glides camera framing, gentle dolly-zoom FOV breath, subtle optical warp, and continuous
+   * low-vision <-> total-blind shader blend over exactly 2.0 seconds.
    */
   public triggerChapterWarp(mode: VisionModeId, reducedMotion = false): void {
+    this.chapterFrom = this.chapterBlend;
     this.chapterTarget = mode === 'light-perception' ? 1 : 0;
     this.chapterWarpAge = 0;
-    this.chapterWarpDuration = reducedMotion ? 0.38 : 0.88;
+    this.chapterWarpDuration = reducedMotion ? 0.65 : 2.0;
     this.chapterWarpReduced = reducedMotion;
   }
 
@@ -2258,6 +2312,8 @@ export class FirstPersonSonarWorld {
     realDt: number,
     visionMode: VisionModeId,
     clarityFactor: number,
+    introProgress01 = 1,
+    wallDt = realDt,
   ): void {
     const remodelKey = Object.values(remodel)
       .map((v) => (v ? '1' : '0'))
@@ -2273,24 +2329,27 @@ export class FirstPersonSonarWorld {
     this.homeboundBeacon.visible = false;
     this.groundEchoRing.visible = false;
 
-    const dt = Math.min(0.05, Math.max(0.001, realDt));
-    this.chapterBlend = THREE.MathUtils.damp(this.chapterBlend, this.chapterTarget, 4.2, dt);
+    const animDt = Math.min(0.5, Math.max(0.001, wallDt));
 
-    // Chapter tab click "穿越" dolly-zoom FOV breath & radial optical pulse
+    // Deterministic 2.0s wall-clock cubic ease between Chapter 1 (0) and Chapter 2 (1) so camera + optical shader lock in unison
     let chapterFovKick = 0;
     let chapterWarp = 0;
     let chapterPush = 0;
     if (this.chapterWarpAge < this.chapterWarpDuration) {
-      this.chapterWarpAge = Math.min(this.chapterWarpDuration, this.chapterWarpAge + dt);
-      const u = this.chapterWarpAge / this.chapterWarpDuration;
+      this.chapterWarpAge = Math.min(this.chapterWarpDuration, this.chapterWarpAge + animDt);
+      const u = this.chapterWarpAge / Math.max(0.001, this.chapterWarpDuration);
+      const cubic = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+      this.chapterBlend = THREE.MathUtils.lerp(this.chapterFrom, this.chapterTarget, cubic);
       const bell = Math.sin(u * Math.PI);
       if (!this.chapterWarpReduced) {
-        chapterFovKick = bell * 10.5;
-        chapterWarp = Math.pow(bell, 1.25) * 0.68;
-        chapterPush = bell * 3.4;
+        chapterFovKick = bell * 6.5;
+        chapterWarp = Math.pow(bell, 1.45) * 0.38;
+        chapterPush = bell * 2.2;
       } else {
-        chapterWarp = bell * 0.2;
+        chapterWarp = bell * 0.14;
       }
+    } else {
+      this.chapterBlend = this.chapterTarget;
     }
 
     // Chapter 1 (卷壹): warm 3/4 street framing showing wet granite sheen, tactile strip, bikes & shopfronts.
@@ -2312,12 +2371,36 @@ export class FirstPersonSonarWorld {
     const ch2LookZ = toM(265) + Math.cos(timeSec * 0.2) * 0.3;
 
     const b = this.chapterBlend;
-    const camX = THREE.MathUtils.lerp(ch1X, ch2X, b) + chapterPush * 0.45;
-    const camY = THREE.MathUtils.lerp(ch1Y, ch2Y, b) + (chapterPush > 0 ? chapterPush * 0.08 : 0);
-    const camZ = THREE.MathUtils.lerp(ch1Z, ch2Z, b);
-    const lookX = THREE.MathUtils.lerp(ch1LookX, ch2LookX, b);
-    const lookY = THREE.MathUtils.lerp(ch1LookY, ch2LookY, b);
-    const lookZ = THREE.MathUtils.lerp(ch1LookZ, ch2LookZ, b);
+    let camX = THREE.MathUtils.lerp(ch1X, ch2X, b) + chapterPush * 0.45;
+    let camY = THREE.MathUtils.lerp(ch1Y, ch2Y, b) + (chapterPush > 0 ? chapterPush * 0.06 : 0);
+    let camZ = THREE.MathUtils.lerp(ch1Z, ch2Z, b);
+    let lookX = THREE.MathUtils.lerp(ch1LookX, ch2LookX, b);
+    let lookY = THREE.MathUtils.lerp(ch1LookY, ch2LookY, b);
+    let lookZ = THREE.MathUtils.lerp(ch1LookZ, ch2LookZ, b);
+
+    // Cinematic opening glide: begins inside the clean rainy sidewalk corridor (clear of roadside lamp cones),
+    // descending smoothly into eye-level Chapter 1 framing as the blind-science opening reveals the Title leaf.
+    const introClamped = Math.max(0, Math.min(1, introProgress01));
+    let introFovBoost = 0;
+    if (introClamped < 0.999) {
+      const ie =
+        introClamped < 0.5
+          ? 4 * introClamped * introClamped * introClamped
+          : 1 - Math.pow(-2 * introClamped + 2, 3) / 2;
+      const startX = toM(204);
+      const startY = 1.98;
+      const startZ = toM(322);
+      const startLookX = toM(440);
+      const startLookY = 1.82;
+      const startLookZ = toM(244);
+      camX = THREE.MathUtils.lerp(startX, camX, ie);
+      camY = THREE.MathUtils.lerp(startY, camY, ie);
+      camZ = THREE.MathUtils.lerp(startZ, camZ, ie);
+      lookX = THREE.MathUtils.lerp(startLookX, lookX, ie);
+      lookY = THREE.MathUtils.lerp(startLookY, lookY, ie);
+      lookZ = THREE.MathUtils.lerp(startLookZ, lookZ, ie);
+      introFovBoost = (1 - ie) * -6.0; // telephoto 60deg film crane easing naturally to 66deg
+    }
 
     this.camera.position.set(camX, camY, camZ);
     this.camera.lookAt(lookX, lookY, lookZ);
@@ -2347,7 +2430,7 @@ export class FirstPersonSonarWorld {
     posAttr.needsUpdate = true;
 
     this.animateLivingStreet(timeSec, realDt, 1.0);
-    const warp = this.applySceneBridgeAndStepFx(realDt, 66 + chapterFovKick, chapterWarp);
+    const warp = this.applySceneBridgeAndStepFx(realDt, 66 + chapterFovKick + introFovBoost, chapterWarp);
     const softPulse = Math.max(0, 1 - ((timeSec * 0.35) % 1) * 1.4);
 
     const prevTM = this.renderer.toneMapping;
@@ -2363,6 +2446,7 @@ export class FirstPersonSonarWorld {
       canePulse: softPulse * 0.7,
       impactAlpha: 0,
       warp,
+      chapterBlindMix: this.chapterBlend,
     });
   }
 
