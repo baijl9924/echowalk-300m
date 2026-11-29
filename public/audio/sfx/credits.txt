@@ -1,0 +1,15 @@
+# Audio Credits (EchoWalk 300m / 看不见的 300 米)
+# All sound effects and ambient recordings sourced via Openverse (Freesound) under CC0 1.0 or CC BY 4.0 licenses.
+
+rain-night-loop.mp3: "Slow Rain Street Ambiance" by EminYILDIRIM is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
+opening-piano.mp3: "Soundscape - Last 31 - Cinematic Piano" by Tri-Tachyon is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
+car-pass-wet.mp3: "Passing Car (Wet road)" by Breviceps is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+car-horn.mp3: "Car Horn" by danlucaz is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+footstep-1.mp3, footstep-2.mp3, footstep-3.mp3: "footsteps on wet concrete, sneakers (wind).wav" by bushi3593 is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+cane-tap-1.mp3: "Tapping Old Broom Against Concrete Floor 1.wav" by F.M.Audio is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
+cane-tap-2.mp3: "Tapping Old Broom Against Concrete Floor 2.wav" by F.M.Audio is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
+bike-clatter.mp3: "Stainless steel clatter.wav" by EntoClash_YT is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+puddle-splash.mp3: "small puddle splash sound effect" by Garuda1982 is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
+shop-chime.mp3: "door_chime2.mp3" by Taira Komori is licensed under CC BY 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by/4.0/.
+crosswalk-chirp.mp3: "Traffic light pedestrian crossing sounds.mp3" by Rvgerxini is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
+bump-thud.mp3: "metal-thud.wav" by CaptainYulef is marked with CC0 1.0. To view the terms, visit https://creativecommons.org/publicdomain/zero/1.0/.
