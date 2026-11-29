@@ -391,4 +391,21 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
     expect(Math.abs(state.player.y - 274)).toBeLessThan(18);
     expect(state.metrics.bumps).toHaveLength(0);
   });
+
+  it('guarantees dramatic red-light two-lane cross-traffic when first approaching unremodeled silent crosswalk', () => {
+    let state = createSimulationState(createInitialRemodelState(), false);
+    state.player.x = 750;
+    state.player.y = 274;
+    state.trafficLight.phase = 'green';
+    state.trafficLight.timerSec = 6.5;
+    state.cars = [];
+
+    for (let i = 0; i < 15; i += 1) {
+      state = stepSimulation(state, { ...IDLE_INPUT, moveX: 1 }, 1 / 60).state;
+    }
+
+    expect(state.storyMoments.crosswalkConflictTriggered).toBe(true);
+    expect(state.trafficLight.phase).toBe('red');
+    expect(state.cars.filter((c) => c.axis === 'vertical').length).toBeGreaterThanOrEqual(2);
+  });
 });

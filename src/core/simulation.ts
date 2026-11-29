@@ -151,6 +151,7 @@ export interface StoryMomentsState {
   puddleTriggered: boolean;
   warmShopTriggered: boolean;
   kindTipTriggered: boolean;
+  crosswalkConflictTriggered: boolean;
 }
 
 export interface SimulationState {
@@ -332,6 +333,7 @@ export function createSimulationState(
       puddleTriggered: startAtCrosswalk || isBlindReturn,
       warmShopTriggered: isBlindReturn,
       kindTipTriggered: false,
+      crosswalkConflictTriggered: startAtCrosswalk,
     },
     player: {
       x: start.x,
@@ -346,9 +348,9 @@ export function createSimulationState(
     },
     trafficLight: {
       phase: 'red',
-      timerSec: startAtCrosswalk || isBlindReturn ? 4.6 : 2.2,
+      timerSec: startAtCrosswalk || isBlindReturn ? 5.6 : 2.2,
       greenDuration: 7.0,
-      redDuration: 5.5,
+      redDuration: 6.5,
       chirpCooldown: 0,
     },
     cars: initialCars,
@@ -712,22 +714,22 @@ export function stepSimulation(
     });
   }
 
-  // Steady evening cross-traffic during RED pedestrian light (creates unmistakable audio/light conflict at crosswalk!)
+  // Steady two-lane evening cross-traffic during RED pedestrian light (unmistakable audio/headlight conflict!)
   const verticalCars = state.cars.filter((c) => c.axis === 'vertical');
   const canSpawnNextVertical =
     verticalCars.length === 0 ||
-    (verticalCars.length < 2 && verticalCars.every((c) => c.y > 220));
-  if (tl.phase === 'red' && canSpawnNextVertical && tl.timerSec > 1.2) {
-    const laneOffset = verticalCars.length % 2 === 0 ? 22 : 70;
+    (verticalCars.length < 3 && verticalCars.every((c) => c.y > 125));
+  if (tl.phase === 'red' && canSpawnNextVertical && tl.timerSec > 0.85) {
+    const laneOffset = state.nextCarId % 2 === 0 ? 16 : 68;
     state.cars.push({
       id: state.nextCarId++,
       axis: 'vertical',
       x: WORLD_CONFIG.CROSSWALK_X + laneOffset,
-      y: -75,
+      y: -78,
       vx: 0,
-      vy: 272,
-      w: 36,
-      h: 66,
+      vy: laneOffset < 40 ? 255 : 276,
+      w: 42,
+      h: 72,
       passedPlayer: false,
     });
   }
@@ -1059,7 +1061,7 @@ export function stepSimulation(
     const hitCar = resolveCircleRect(
       state.player.x,
       state.player.y,
-      WORLD_CONFIG.PLAYER_RADIUS + 6,
+      WORLD_CONFIG.PLAYER_RADIUS + 10,
       carRect,
     );
     if (hitCar.collided && state.player.bumpCooldown <= 0) {
@@ -1168,6 +1170,57 @@ export function stepSimulation(
       state.activeWhisper = tipLine;
       state.whisperTimer = 5.2;
       events.push({ type: 'kind-tip', line: tipLine, voiceId: 'kind-tip-fence-return' });
+    }
+  }
+
+  // Guaranteed dramatic silent-crosswalk traffic arrival on first approach (never wasted on an empty green!)
+  const approachingUnfixedCrosswalkEast =
+    state.challengeMode === 'full-300m' &&
+    state.player.x >= 756 &&
+    state.player.x < WORLD_CONFIG.CROSSWALK_X &&
+    prevX < 756;
+  const approachingUnfixedCrosswalkWest =
+    state.challengeMode === 'blind-return' &&
+    state.player.x <= 1012 &&
+    state.player.x > WORLD_CONFIG.CROSSWALK_X + WORLD_CONFIG.CROSSWALK_W &&
+    prevX > 1012;
+  if (
+    !state.remodel['silent-crosswalk'] &&
+    !state.storyMoments.crosswalkConflictTriggered &&
+    !state.guideAssist.active &&
+    (approachingUnfixedCrosswalkEast || approachingUnfixedCrosswalkWest)
+  ) {
+    state.storyMoments.crosswalkConflictTriggered = true;
+    if (state.trafficLight.phase !== 'red' || state.trafficLight.timerSec < 4.5) {
+      state.trafficLight.phase = 'red';
+      state.trafficLight.timerSec = 6.2;
+    }
+    const existingVert = state.cars.filter((c) => c.axis === 'vertical');
+    if (existingVert.length < 2) {
+      state.cars.push(
+        {
+          id: state.nextCarId++,
+          axis: 'vertical',
+          x: WORLD_CONFIG.CROSSWALK_X + 16,
+          y: 12,
+          vx: 0,
+          vy: 255,
+          w: 42,
+          h: 72,
+          passedPlayer: false,
+        },
+        {
+          id: state.nextCarId++,
+          axis: 'vertical',
+          x: WORLD_CONFIG.CROSSWALK_X + 68,
+          y: -115,
+          vx: 0,
+          vy: 276,
+          w: 42,
+          h: 72,
+          passedPlayer: false,
+        },
+      );
     }
   }
 
