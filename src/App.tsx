@@ -28,6 +28,7 @@ import {
   stepSimulation,
 } from './core/simulation';
 import {
+  computeAccessibilityConnectivity,
   countFixedBarriers,
   createAllFixedRemodelState,
   createInitialRemodelState,
@@ -1002,55 +1003,183 @@ export function App() {
     );
   }
 
+  const connectivity = computeAccessibilityConnectivity(remodel);
+  const fixedCount = countFixedBarriers(remodel);
+  const allRemodeled = fixedCount === ALL_BARRIER_IDS.length;
+
   return (
-    <div className="min-h-screen w-full bg-void text-ivory">
-      <div className="w-full border-b border-slate-800 bg-[#070B14]">
-        <div className="mx-auto max-w-7xl px-2 py-3 sm:px-6 sm:py-4">
-          <div className="relative aspect-[1600/640] w-full overflow-hidden rounded-2xl border border-slate-800 bg-void shadow-2xl">
+    <div className="relative min-h-screen w-full overflow-x-hidden bg-void text-ivory">
+      {/* Soft atmospheric nocturnal wash shifting from rainy slate-amber into warm lantern emerald at 100% */}
+      <div
+        className="pointer-events-none fixed inset-0 transition-opacity duration-700"
+        style={{
+          background: allRemodeled
+            ? 'radial-gradient(ellipse 85% 48% at 50% 0%, rgba(56, 201, 138, 0.11), transparent 62%), radial-gradient(ellipse 65% 40% at 85% 18%, rgba(244, 184, 58, 0.08), transparent 60%)'
+            : 'radial-gradient(ellipse 85% 48% at 50% 0%, rgba(60, 211, 224, 0.09), transparent 60%), radial-gradient(ellipse 65% 40% at 15% 18%, rgba(244, 184, 58, 0.07), transparent 58%)',
+        }}
+        aria-hidden="true"
+      />
+
+      {/* Unified Nocturnal Survey Header + Framed Architectural 2D Panorama Canvas */}
+      <div className="relative z-10 w-full border-b border-[#c8a258]/20 bg-[#060a13]/85 backdrop-blur-md">
+        <div className="mx-auto max-w-6xl px-4 pt-3.5 pb-4 sm:px-6 sm:pt-4 sm:pb-5">
+          {/* Top Exhibition Bar */}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="tactile-stripe-bar h-2 w-8 rounded-sm shadow-sm" aria-hidden="true" />
+              <div className="flex items-baseline gap-2.5">
+                <h1 className="font-art-serif text-base font-bold tracking-wider text-[#f4ecdd] sm:text-lg">
+                  看不见的 300 米
+                </h1>
+                <span className="hidden text-xs text-[#c8a258]/80 sm:inline">
+                  300 米街区无障碍勘察档案
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {/* Sleek Mode Toggle Pill */}
+              <div className="inline-flex rounded-full border border-[#c8a258]/25 bg-[#0a101d]/90 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    revealProgressRef.current = 1;
+                    setScreen('reveal');
+                  }}
+                  className={`rounded-full px-3.5 py-1.5 font-bold transition-all ${
+                    screen === 'reveal'
+                      ? 'bg-[#e8d8b7]/15 text-[#f6efe0] shadow-inner'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  轨迹复盘
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    revealProgressRef.current = 1;
+                    setScreen('remodel');
+                  }}
+                  className={`rounded-full px-3.5 py-1.5 font-bold transition-all ${
+                    screen === 'remodel'
+                      ? allRemodeled
+                        ? 'bg-clear/20 text-clear'
+                        : 'bg-tactile/20 text-tactile'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  街区整改
+                </button>
+              </div>
+
+              {/* Compact Live 4-Node Connectivity Pill */}
+              <div
+                className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold ${
+                  allRemodeled
+                    ? 'border-clear/40 bg-clear/12 text-clear'
+                    : 'border-[#c8a258]/30 bg-[#0a101d]/90 text-[#f4dfb0]'
+                }`}
+              >
+                <span className="text-[11px] font-medium opacity-80">连通度</span>
+                <span className="tabular-nums-strict font-mono">{connectivity}%</span>
+                <span className="flex items-center gap-1 pl-0.5" aria-hidden="true">
+                  {ALL_BARRIER_IDS.map((bid) => (
+                    <span
+                      key={bid}
+                      className={`h-1.5 w-1.5 rounded-full transition-colors ${
+                        remodel[bid]
+                          ? 'bg-clear shadow-[0_0_6px_#38c98a]'
+                          : 'bg-hazard/70'
+                      }`}
+                    />
+                  ))}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Architectural Panorama Frame */}
+          <div
+            className={`relative aspect-[1600/640] w-full overflow-hidden rounded-2xl border bg-[#060a12] shadow-[0_20px_60px_rgba(0,0,0,0.72)] transition-colors duration-500 ${
+              allRemodeled ? 'border-clear/35' : 'border-[#c8a258]/30'
+            }`}
+          >
             <canvas
               ref={canvas2dRef}
               onPointerDown={handle2DCanvasPointerDown}
               className="block h-full w-full cursor-pointer"
               aria-label="300 米街区全景与盲道改造地图"
             />
-            <div className="pointer-events-none absolute left-3 top-3 rounded-lg border border-slate-700/80 bg-void/85 px-3 py-1 text-[11px] font-bold text-slate-200 backdrop-blur">
-              {screen === 'remodel'
-                ? '改造模式：直接点击地图上的编号圆标即可整改该处盲道障碍'
-                : '全景回放：点击任意编号圆标可查看对应的现实危害与法条'}
+            {/* Top-left subtle interaction guide */}
+            <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-2 rounded-full border border-[#e9dfc9]/15 bg-[#070c16]/82 px-3 py-1 text-[11px] font-semibold text-[#efe6d5] backdrop-blur-md">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  allRemodeled
+                    ? 'bg-clear shadow-[0_0_8px_#38c98a]'
+                    : screen === 'remodel'
+                      ? 'bg-tactile shadow-[0_0_8px_#f4b83a]'
+                      : 'bg-sonar shadow-[0_0_8px_#3cd3e0]'
+                }`}
+              />
+              <span>
+                {screen === 'remodel'
+                  ? allRemodeled
+                    ? '300 米盲道已全线畅通 · 点击编号可复查整改细节'
+                    : '改造图纸：点击地图上的编号圆标即可整改该处盲道障碍'
+                  : '实测全景：点击地图任意编号圆标可查看现实痛点与国标法条'}
+              </span>
+            </div>
+
+            {/* Bottom-right architectural map legend */}
+            <div className="pointer-events-none absolute bottom-2.5 right-3 hidden items-center gap-3 rounded-full border border-[#e9dfc9]/12 bg-[#070c16]/80 px-3 py-1 text-[10px] font-medium text-slate-300 backdrop-blur-md sm:flex">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-0.5 w-3.5 rounded-full bg-sonar" />
+                盲道行走
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-0.5 w-3.5 rounded-full bg-hazard" />
+                被迫绕离
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-0.5 w-3.5 border-t border-dashed border-[#e8e0c8]/70" />
+                健全人路线
+              </span>
             </div>
           </div>
         </div>
       </div>
 
-      <RevealRemodelPanel
-        mode={screen}
-        report={report}
-        baselineReport={baselineReport}
-        remodel={remodel}
-        selectedBarrierId={selectedBarrierId}
-        onSelectBarrier={setSelectedBarrierId}
-        onToggleBarrier={handleToggleBarrier}
-        onFixAllBarriers={handleFixAllBarriers}
-        onEnterRemodel={() => {
-          revealProgressRef.current = 1;
-          setScreen('remodel');
-        }}
-        onPlayFinaleCinema={startTransformCg}
-        onRewalkInDarkness={() => {
-          clearAutoCgTimer();
-          startWalkRun(remodel, true);
-        }}
-        onOpenShareModal={() => setShareModalOpen(true)}
-        onResetOriginalWalk={() => {
-          const fresh = createInitialRemodelState();
-          stage1SnapshotRef.current = null;
-          visionModeRef.current = 'low-vision';
-          setVisionMode('low-vision');
-          setRemodel(fresh);
-          setBaselineReport(null);
-          startWalkRun(fresh, false, false, 'full-300m');
-        }}
-      />
+      <div className="relative z-10">
+        <RevealRemodelPanel
+          mode={screen}
+          report={report}
+          baselineReport={baselineReport}
+          remodel={remodel}
+          selectedBarrierId={selectedBarrierId}
+          onSelectBarrier={setSelectedBarrierId}
+          onToggleBarrier={handleToggleBarrier}
+          onFixAllBarriers={handleFixAllBarriers}
+          onEnterRemodel={() => {
+            revealProgressRef.current = 1;
+            setScreen('remodel');
+          }}
+          onPlayFinaleCinema={startTransformCg}
+          onRewalkInDarkness={() => {
+            clearAutoCgTimer();
+            startWalkRun(remodel, true);
+          }}
+          onOpenShareModal={() => setShareModalOpen(true)}
+          onResetOriginalWalk={() => {
+            const fresh = createInitialRemodelState();
+            stage1SnapshotRef.current = null;
+            visionModeRef.current = 'low-vision';
+            setVisionMode('low-vision');
+            setRemodel(fresh);
+            setBaselineReport(null);
+            startWalkRun(fresh, false, false, 'full-300m');
+          }}
+        />
+      </div>
 
       <ShareAndEtiquetteModal
         open={shareModalOpen}

@@ -3,11 +3,31 @@ import { SimulationState } from '../core/simulation';
 import { computeEchoAlpha } from '../core/sonar';
 import {
   BARRIER_PIN_POSITIONS,
+  countFixedBarriers,
   getActiveBlockingObstacles,
   getActiveTactileSegments,
+  RAIN_PUDDLE_RECT,
   RemodelState,
   WORLD_CONFIG,
 } from '../core/streetMap';
+
+function fillRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
+}
 
 export interface RenderViewportOptions {
   /** 0 = pitch-black acoustic sonar walk, 0..1 = theatrical dawn light-wipe reveal, 1 = full daylight street */
@@ -23,8 +43,9 @@ export interface RenderViewportOptions {
 }
 
 /**
- * Draw the complete vibrant daylight street map in world coordinates (1600 x 640).
- * Used behind the dawn light-wipe curtain on Reveal and interactively during Remodel!
+ * Draw the complete illuminated nocturnal urban survey diorama in world coordinates (1600 x 640).
+ * Transitions dynamically from damp midnight slate concrete into warm sandstone granite & lantern glow
+ * as barriers are remodeled to 100%!
  */
 export function drawDaylightStreetWorld(
   ctx: CanvasRenderingContext2D,
@@ -32,16 +53,33 @@ export function drawDaylightStreetWorld(
   opts: RenderViewportOptions,
 ): void {
   const { remodel, trafficLight, cars, metrics } = state;
+  const fixedCount = countFixedBarriers(remodel);
+  const allRemodeled = fixedCount === ALL_BARRIER_IDS.length;
 
-  // 1. Base Sidewalk Concrete
-  ctx.fillStyle = '#1E2736';
+  // 1. Base Backdrop & Sidewalk Surface (Rainy cool slate -> Warm sandstone granite on 4/4 remodel)
+  ctx.fillStyle = allRemodeled ? '#121821' : '#0E141F';
   ctx.fillRect(0, 0, WORLD_CONFIG.WIDTH, WORLD_CONFIG.HEIGHT);
 
-  ctx.fillStyle = '#2B3648';
-  ctx.fillRect(0, WORLD_CONFIG.SIDEWALK_TOP, WORLD_CONFIG.WIDTH, WORLD_CONFIG.SIDEWALK_BOTTOM - WORLD_CONFIG.SIDEWALK_TOP);
+  const swGrad = ctx.createLinearGradient(0, WORLD_CONFIG.SIDEWALK_TOP, 0, WORLD_CONFIG.SIDEWALK_BOTTOM);
+  if (allRemodeled) {
+    swGrad.addColorStop(0, '#363028');
+    swGrad.addColorStop(0.5, '#3E372E');
+    swGrad.addColorStop(1, '#2F2A24');
+  } else {
+    swGrad.addColorStop(0, '#222D3E');
+    swGrad.addColorStop(0.5, '#273447');
+    swGrad.addColorStop(1, '#1E2838');
+  }
+  ctx.fillStyle = swGrad;
+  ctx.fillRect(
+    0,
+    WORLD_CONFIG.SIDEWALK_TOP,
+    WORLD_CONFIG.WIDTH,
+    WORLD_CONFIG.SIDEWALK_BOTTOM - WORLD_CONFIG.SIDEWALK_TOP,
+  );
 
-  // Subtle paving stone joints on sidewalk
-  ctx.strokeStyle = 'rgba(255,255,255,0.045)';
+  // Subtle architectural paving stone joints (staggered warm sandstone blocks when remodeled)
+  ctx.strokeStyle = allRemodeled ? 'rgba(244, 214, 155, 0.085)' : 'rgba(203, 224, 255, 0.05)';
   ctx.lineWidth = 1;
   for (let gx = 40; gx < WORLD_CONFIG.WIDTH; gx += 48) {
     ctx.beginPath();
@@ -49,9 +87,43 @@ export function drawDaylightStreetWorld(
     ctx.lineTo(gx, WORLD_CONFIG.SIDEWALK_BOTTOM);
     ctx.stroke();
   }
+  for (let gy = WORLD_CONFIG.SIDEWALK_TOP + 40; gy < WORLD_CONFIG.SIDEWALK_BOTTOM; gy += 40) {
+    ctx.beginPath();
+    ctx.moveTo(0, gy);
+    ctx.lineTo(WORLD_CONFIG.WIDTH, gy);
+    ctx.stroke();
+  }
 
-  // 2. Upper Shopfronts Block & Labels
-  ctx.fillStyle = '#141B27';
+  // Subtle evening rainwater puddle (~95m breather) — dries out when all 4 barriers are remodeled!
+  if (!allRemodeled) {
+    const pr = RAIN_PUDDLE_RECT;
+    const pGrad = ctx.createRadialGradient(
+      pr.x + pr.w * 0.5,
+      pr.y + pr.h * 0.5,
+      4,
+      pr.x + pr.w * 0.5,
+      pr.y + pr.h * 0.5,
+      pr.h * 0.68,
+    );
+    pGrad.addColorStop(0, 'rgba(60, 211, 224, 0.24)');
+    pGrad.addColorStop(0.7, 'rgba(56, 146, 201, 0.14)');
+    pGrad.addColorStop(1, 'rgba(56, 146, 201, 0)');
+    ctx.fillStyle = pGrad;
+    ctx.beginPath();
+    ctx.ellipse(pr.x + pr.w * 0.5, pr.y + pr.h * 0.5, pr.w * 0.65, pr.h * 0.55, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Soft animated raindrop ripple
+    const ripR = 6 + ((state.timeSec * 14) % 16);
+    ctx.strokeStyle = `rgba(125, 229, 240, ${Math.max(0, 0.38 - ripR * 0.018)})`;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(pr.x + pr.w * 0.5, pr.y + pr.h * 0.45, ripR, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // 2. Upper Building Facades, Lit Warm Shopfront Glows & Labels
+  ctx.fillStyle = '#0D131E';
   ctx.fillRect(0, 0, WORLD_CONFIG.CROSSWALK_X, WORLD_CONFIG.SIDEWALK_TOP);
   ctx.fillRect(
     WORLD_CONFIG.CROSSWALK_X + WORLD_CONFIG.CROSSWALK_W,
@@ -59,7 +131,43 @@ export function drawDaylightStreetWorld(
     WORLD_CONFIG.WIDTH - (WORLD_CONFIG.CROSSWALK_X + WORLD_CONFIG.CROSSWALK_W),
     WORLD_CONFIG.SIDEWALK_TOP,
   );
-  ctx.strokeStyle = '#3B4A62';
+
+  const shops = [
+    { x: 34, w: 148, label: '小区大门 · 起点', accent: '#3CD3E0', glow: 'rgba(60, 211, 224, 0.12)' },
+    { x: 204, w: 162, label: '社区便利店', accent: '#D6BB80', glow: 'rgba(244, 184, 58, 0.11)' },
+    { x: 392, w: 162, label: '早点铺 / 报刊亭', accent: '#64748B', glow: 'rgba(148, 163, 184, 0.06)' },
+    { x: 580, w: 222, label: '老街行道树 / 电力井', accent: '#94A3B8', glow: 'rgba(148, 163, 184, 0.06)' },
+    { x: 994, w: 178, label: '深夜面馆 · 暖光', accent: '#F59E0B', glow: 'rgba(245, 158, 11, 0.22)' },
+    { x: 1196, w: 184, label: '社区街角绿带', accent: allRemodeled ? '#38C98A' : '#64748B', glow: allRemodeled ? 'rgba(56, 201, 138, 0.14)' : 'rgba(100, 116, 139, 0.06)' },
+    { x: 1406, w: 174, label: '24h 社区药店 · 终点', accent: '#38C98A', glow: 'rgba(56, 201, 138, 0.28)' },
+  ];
+
+  for (const s of shops) {
+    // Soft doorway light spill onto sidewalk
+    const spillGrad = ctx.createLinearGradient(0, WORLD_CONFIG.SIDEWALK_TOP, 0, WORLD_CONFIG.SIDEWALK_TOP + 54);
+    spillGrad.addColorStop(0, s.glow);
+    spillGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = spillGrad;
+    ctx.fillRect(s.x, WORLD_CONFIG.SIDEWALK_TOP, s.w, 54);
+
+    // Building rooftop card
+    fillRoundedRect(ctx, s.x, 18, s.w, 78, 8);
+    ctx.fillStyle = '#151E2E';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(232, 220, 194, 0.12)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Accent storefront awning strip
+    ctx.fillStyle = s.accent;
+    ctx.fillRect(s.x + 2, 90, s.w - 4, 5);
+
+    ctx.fillStyle = '#E8EEF5';
+    ctx.font = '600 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText(s.label, s.x + 12, 62);
+  }
+
+  ctx.strokeStyle = allRemodeled ? 'rgba(214, 187, 128, 0.45)' : '#3B4A62';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(0, WORLD_CONFIG.SIDEWALK_TOP);
@@ -68,123 +176,182 @@ export function drawDaylightStreetWorld(
   ctx.lineTo(WORLD_CONFIG.WIDTH, WORLD_CONFIG.SIDEWALK_TOP);
   ctx.stroke();
 
-  const shops = [
-    { x: 54, w: 140, label: '小区大门 · 起点', accent: '#3CD3E0' },
-    { x: 240, w: 180, label: '社区便利店', accent: '#64748B' },
-    { x: 460, w: 170, label: '早餐铺 / 报刊亭', accent: '#64748B' },
-    { x: 660, w: 140, label: '市政管网施工段', accent: '#EF5350' },
-    { x: 1005, w: 165, label: '临街餐饮商铺', accent: '#64748B' },
-    { x: 1190, w: 150, label: '街角咖啡外摆', accent: '#F4B83A' },
-    { x: 1410, w: 150, label: '24h 社区药店 · 终点', accent: '#38C98A' },
-  ];
-  for (const s of shops) {
-    ctx.fillStyle = '#1D2738';
-    ctx.fillRect(s.x, 18, s.w, 76);
-    ctx.fillStyle = s.accent;
-    ctx.fillRect(s.x, 88, s.w, 6);
-    ctx.fillStyle = '#E8EEF5';
-    ctx.font = '700 13px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText(s.label, s.x + 12, 62);
-  }
-
   // 3. Main Motor Road (South) & Vertical Crosswalk Intersection
-  ctx.fillStyle = '#111824';
+  const roadGrad = ctx.createLinearGradient(0, WORLD_CONFIG.MAIN_ROAD_TOP, 0, WORLD_CONFIG.HEIGHT);
+  roadGrad.addColorStop(0, '#0D131E');
+  roadGrad.addColorStop(0.5, '#111927');
+  roadGrad.addColorStop(1, '#090D16');
+  ctx.fillStyle = roadGrad;
   ctx.fillRect(0, WORLD_CONFIG.MAIN_ROAD_TOP, WORLD_CONFIG.WIDTH, WORLD_CONFIG.HEIGHT - WORLD_CONFIG.MAIN_ROAD_TOP);
   ctx.fillRect(WORLD_CONFIG.CROSSWALK_X, 0, WORLD_CONFIG.CROSSWALK_W, WORLD_CONFIG.HEIGHT);
 
-  // Curb stone edge
-  ctx.fillStyle = '#53627A';
-  ctx.fillRect(0, WORLD_CONFIG.SIDEWALK_BOTTOM - 6, WORLD_CONFIG.CROSSWALK_X, 8);
+  // Curb stone edge with subtle bevel
+  ctx.fillStyle = allRemodeled ? '#8C7D65' : '#52627A';
+  ctx.fillRect(0, WORLD_CONFIG.SIDEWALK_BOTTOM - 6, WORLD_CONFIG.CROSSWALK_X, 7);
   ctx.fillRect(
     WORLD_CONFIG.CROSSWALK_X + WORLD_CONFIG.CROSSWALK_W,
     WORLD_CONFIG.SIDEWALK_BOTTOM - 6,
     WORLD_CONFIG.WIDTH - (WORLD_CONFIG.CROSSWALK_X + WORLD_CONFIG.CROSSWALK_W),
-    8,
+    7,
   );
 
-  // Dashed lane lines on main road
+  // Dashed lane divider on main road
   ctx.save();
-  ctx.strokeStyle = 'rgba(244, 184, 58, 0.55)';
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(244, 184, 58, 0.48)';
+  ctx.lineWidth = 2.5;
   ctx.setLineDash([24, 18]);
   ctx.beginPath();
   ctx.moveTo(0, 514);
-  ctx.lineTo(WORLD_CONFIG.CROSSWALK_X - 10, 514);
-  ctx.moveTo(WORLD_CONFIG.CROSSWALK_X + WORLD_CONFIG.CROSSWALK_W + 10, 514);
+  ctx.lineTo(WORLD_CONFIG.CROSSWALK_X - 12, 514);
+  ctx.moveTo(WORLD_CONFIG.CROSSWALK_X + WORLD_CONFIG.CROSSWALK_W + 12, 514);
   ctx.lineTo(WORLD_CONFIG.WIDTH, 514);
   ctx.stroke();
   ctx.restore();
 
-  // Zebra Crossing Stripes
-  ctx.fillStyle = '#CBD5E1';
-  for (let zy = WORLD_CONFIG.SIDEWALK_TOP + 20; zy < WORLD_CONFIG.SIDEWALK_BOTTOM - 16; zy += 32) {
-    ctx.fillRect(WORLD_CONFIG.CROSSWALK_X + 14, zy, WORLD_CONFIG.CROSSWALK_W - 28, 16);
+  // Warm nocturnal streetlamp pools along the curb (brings immediate visual depth!)
+  const lampXs = [150, 460, 740, 1050, 1340, 1540];
+  for (const lx of lampXs) {
+    const lampR = allRemodeled ? 118 : 88;
+    const lampGrad = ctx.createRadialGradient(lx, WORLD_CONFIG.SIDEWALK_BOTTOM - 16, 4, lx, WORLD_CONFIG.SIDEWALK_BOTTOM - 16, lampR);
+    lampGrad.addColorStop(0, allRemodeled ? 'rgba(248, 198, 92, 0.24)' : 'rgba(244, 184, 58, 0.14)');
+    lampGrad.addColorStop(0.55, allRemodeled ? 'rgba(244, 184, 58, 0.08)' : 'rgba(244, 184, 58, 0.04)');
+    lampGrad.addColorStop(1, 'rgba(244, 184, 58, 0)');
+    ctx.fillStyle = lampGrad;
+    ctx.beginPath();
+    ctx.arc(lx, WORLD_CONFIG.SIDEWALK_BOTTOM - 16, lampR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tiny streetlamp head dot
+    ctx.fillStyle = allRemodeled ? '#FDE68A' : '#F4B83A';
+    ctx.beginPath();
+    ctx.arc(lx, WORLD_CONFIG.SIDEWALK_BOTTOM - 12, 3.2, 0, Math.PI * 2);
+    ctx.fill();
   }
 
-  // Traffic Signal Post & Status
+  // Zebra Crossing Stripes + Side Stop Bars
+  ctx.fillStyle = allRemodeled ? 'rgba(241, 245, 249, 0.92)' : 'rgba(203, 213, 225, 0.8)';
+  for (let zy = WORLD_CONFIG.SIDEWALK_TOP + 20; zy < WORLD_CONFIG.SIDEWALK_BOTTOM - 16; zy += 32) {
+    fillRoundedRect(ctx, WORLD_CONFIG.CROSSWALK_X + 14, zy, WORLD_CONFIG.CROSSWALK_W - 28, 15, 3);
+    ctx.fill();
+  }
+
+  // Traffic Signal Post & Dual Acoustic Crosswalk Pillars when Remodeled
   const tlX = WORLD_CONFIG.CROSSWALK_X + WORLD_CONFIG.CROSSWALK_W + 10;
-  const tlY = WORLD_CONFIG.SIDEWALK_TOP + 22;
+  const tlY = WORLD_CONFIG.SIDEWALK_TOP + 20;
+  fillRoundedRect(ctx, tlX, tlY, 26, 56, 6);
   ctx.fillStyle = '#0B111C';
-  ctx.fillRect(tlX, tlY, 26, 56);
-  ctx.strokeStyle = '#64748B';
+  ctx.fill();
+  ctx.strokeStyle = remodel['silent-crosswalk'] ? '#38C98A' : '#64748B';
   ctx.lineWidth = 1.5;
-  ctx.strokeRect(tlX, tlY, 26, 56);
+  ctx.stroke();
   ctx.fillStyle = trafficLight.phase === 'red' ? '#EF5350' : '#3F1D21';
   ctx.beginPath();
-  ctx.arc(tlX + 13, tlY + 17, 7, 0, Math.PI * 2);
+  ctx.arc(tlX + 13, tlY + 17, 6.5, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = trafficLight.phase === 'green' ? '#38C98A' : '#163529';
   ctx.beginPath();
-  ctx.arc(tlX + 13, tlY + 39, 7, 0, Math.PI * 2);
+  ctx.arc(tlX + 13, tlY + 39, 6.5, 0, Math.PI * 2);
   ctx.fill();
 
   if (remodel['silent-crosswalk']) {
-    // Audible speaker beacon badge!
-    ctx.strokeStyle = '#38C98A';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(tlX + 13, tlY + 39, 16 + (Math.sin(state.timeSec * 5) + 1) * 4, 0, Math.PI * 2);
-    ctx.stroke();
+    // Dual emerald acoustic speaker pillars flanking zebra crossing
+    const acousticPosts = [
+      { x: WORLD_CONFIG.CROSSWALK_X - 16, y: 222 },
+      { x: WORLD_CONFIG.CROSSWALK_X + WORLD_CONFIG.CROSSWALK_W + 16, y: 222 },
+    ];
+    for (const post of acousticPosts) {
+      const waveR = 12 + ((state.timeSec * 22) % 24);
+      const waveAlpha = Math.max(0, 0.72 - waveR * 0.02);
+      ctx.strokeStyle = `rgba(56, 201, 138, ${waveAlpha})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(post.x, post.y, waveR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#10B981';
+      ctx.beginPath();
+      ctx.arc(post.x, post.y, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   // 4. GB 50763 Yellow Tactile Paving Tiles (Line stripes + Warning dots!)
   const tactiles = getActiveTactileSegments(remodel);
   for (const seg of tactiles) {
     const r = seg.rect;
-    ctx.fillStyle = '#F4B83A';
+    ctx.fillStyle = allRemodeled ? '#F5BE41' : '#EAB030';
     ctx.fillRect(r.x, r.y, r.w, r.h);
 
-    ctx.fillStyle = '#B88214';
+    ctx.fillStyle = '#A8740F';
     if (seg.kind === 'line') {
       if (seg.orientation === 'horizontal') {
         for (let ry = r.y + 4; ry < r.y + r.h - 2; ry += 6) {
-          ctx.fillRect(r.x + 2, ry, r.w - 4, 2.5);
+          ctx.fillRect(r.x + 2, ry, r.w - 4, 2.2);
         }
       } else {
         for (let rx = r.x + 4; rx < r.x + r.w - 2; rx += 6) {
-          ctx.fillRect(rx, r.y + 2, 2.5, r.h - 4);
+          ctx.fillRect(rx, r.y + 2, 2.2, r.h - 4);
         }
       }
     } else {
-      // Warning dot bumps
       for (let dx = r.x + 6; dx < r.x + r.w - 3; dx += 8) {
         for (let dy = r.y + 6; dy < r.y + r.h - 3; dy += 8) {
           ctx.beginPath();
-          ctx.arc(dx, dy, 2.2, 0, Math.PI * 2);
+          ctx.arc(dx, dy, 2.1, 0, Math.PI * 2);
           ctx.fill();
         }
       }
     }
   }
 
-  // Remodeled neatly parked bike bay marker (visible when shared bikes are moved off tactile path!)
+  // 4b. Visibly Renovated Municipal Landmarks on the 2D Map!
   if (remodel['bike-cluster-1']) {
+    fillRoundedRect(ctx, 336, 126, 114, 52, 6);
+    ctx.fillStyle = 'rgba(56, 201, 138, 0.14)';
+    ctx.fill();
     ctx.strokeStyle = '#38C98A';
     ctx.lineWidth = 2;
-    ctx.strokeRect(342, 126, 92, 48);
-    ctx.fillStyle = '#38C98A';
-    ctx.font = '700 11px "PingFang SC", sans-serif';
-    ctx.fillText('规范单车框', 359, 154);
+    ctx.stroke();
+
+    // 5 tidy aligned bicycles parked neatly inside the bay
+    const tidyColors = ['#FACC15', '#38BDF8', '#4ADE80', '#FACC15', '#38BDF8'];
+    for (let i = 0; i < tidyColors.length; i += 1) {
+      const bx = 350 + i * 20;
+      ctx.strokeStyle = tidyColors[i];
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(bx, 136);
+      ctx.lineTo(bx, 162);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#A7F3D0';
+    ctx.font = '700 10px "PingFang SC", sans-serif';
+    ctx.fillText('规范单车停放区', 356, 174);
+  }
+
+  if (remodel['construction-fence']) {
+    // Warm wooden community benches + amber walkway bollards replacing the fence
+    for (const bx of [1232, 1296]) {
+      fillRoundedRect(ctx, bx, 136, 46, 18, 4);
+      ctx.fillStyle = '#9A6B3F';
+      ctx.fill();
+      ctx.strokeStyle = '#D6BB80';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+    for (const bollardX of [1222, 1272, 1324, 1356]) {
+      const bGlow = ctx.createRadialGradient(bollardX, 172, 1, bollardX, 172, 18);
+      bGlow.addColorStop(0, 'rgba(244, 184, 58, 0.55)');
+      bGlow.addColorStop(1, 'rgba(244, 184, 58, 0)');
+      ctx.fillStyle = bGlow;
+      ctx.beginPath();
+      ctx.arc(bollardX, 172, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FDE68A';
+      ctx.beginPath();
+      ctx.arc(bollardX, 172, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   // 5. Detailed Street Obstacles
@@ -194,9 +361,9 @@ export function drawDaylightStreetWorld(
     const r = obs.rect;
 
     if (obs.kind === 'bikes') {
-      // Cluster of tangled shared bikes (yellow/blue/green frames blocking blind path!)
+      fillRoundedRect(ctx, r.x - 4, r.y - 4, r.w + 8, r.h + 8, 8);
       ctx.fillStyle = 'rgba(239, 83, 80, 0.22)';
-      ctx.fillRect(r.x - 4, r.y - 4, r.w + 8, r.h + 8);
+      ctx.fill();
       ctx.strokeStyle = '#EF5350';
       ctx.lineWidth = 2;
       ctx.strokeRect(r.x, r.y, r.w, r.h);
@@ -210,7 +377,6 @@ export function drawDaylightStreetWorld(
         ctx.moveTo(r.x + 8, by + 6);
         ctx.lineTo(r.x + r.w - 8, by - 4);
         ctx.stroke();
-        // Wheels
         ctx.fillStyle = '#0F172A';
         ctx.beginPath();
         ctx.arc(r.x + 12, by + 5, 7, 0, Math.PI * 2);
@@ -218,18 +384,26 @@ export function drawDaylightStreetWorld(
         ctx.fill();
       }
     } else if (obs.kind === 'pole') {
-      // Concrete utility pole + square tree pit
-      ctx.fillStyle = '#475569';
-      ctx.fillRect(r.x, r.y, r.w, r.h);
-      ctx.strokeStyle = remodel['dead-end-pole'] ? '#38C98A' : '#EF5350';
-      ctx.lineWidth = 2.5;
-      ctx.strokeRect(r.x, r.y, r.w, r.h);
+      if (remodel['dead-end-pole']) {
+        // Landscaped timber & green shrub planter around the pole
+        fillRoundedRect(ctx, r.x - 4, r.y - 4, r.w + 8, r.h + 8, 6);
+        ctx.fillStyle = '#14532D';
+        ctx.fill();
+        ctx.strokeStyle = '#38C98A';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(r.x, r.y, r.w, r.h);
+        ctx.strokeStyle = '#EF5350';
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(r.x, r.y, r.w, r.h);
+      }
       ctx.fillStyle = '#CBD5E1';
       ctx.beginPath();
-      ctx.arc(r.x + r.w / 2, r.y + r.h / 2, 11, 0, Math.PI * 2);
+      ctx.arc(r.x + r.w / 2, r.y + r.h / 2, 10, 0, Math.PI * 2);
       ctx.fill();
     } else if (obs.kind === 'fence') {
-      // Red/white hazard striped construction barrier
       ctx.fillStyle = '#331A1D';
       ctx.fillRect(r.x, r.y, r.w, r.h);
       ctx.save();
@@ -254,7 +428,6 @@ export function drawDaylightStreetWorld(
       ctx.fillStyle = '#1E293B';
       ctx.fillRect(r.x + 6, r.y + 12, r.w - 12, 34);
       ctx.fillRect(r.x + 6, r.y + 56, r.w - 12, 34);
-      // Yellow delivery boxes!
       ctx.fillStyle = '#FACC15';
       ctx.fillRect(r.x + 12, r.y + 18, 20, 22);
       ctx.fillStyle = '#38BDF8';
@@ -268,7 +441,6 @@ export function drawDaylightStreetWorld(
       ctx.strokeStyle = '#EF5350';
       ctx.lineWidth = 2.5;
       ctx.strokeRect(r.x, r.y, r.w, r.h);
-      // Round outdoor tables
       ctx.fillStyle = '#E2E8F0';
       ctx.beginPath();
       ctx.arc(r.x + 30, r.y + 42, 16, 0, Math.PI * 2);
@@ -277,67 +449,201 @@ export function drawDaylightStreetWorld(
     }
   }
 
-  // 6. Goal Pharmacy Door Glow
-  ctx.fillStyle = 'rgba(56, 201, 138, 0.22)';
+  // 6. Start Beacon & Goal 24h Pharmacy Warm Emerald Glow
+  ctx.fillStyle = 'rgba(60, 211, 224, 0.18)';
   ctx.beginPath();
-  ctx.arc(WORLD_CONFIG.GOAL_POS.x, WORLD_CONFIG.GOAL_POS.y, 38, 0, Math.PI * 2);
+  ctx.arc(WORLD_CONFIG.START_POS.x, WORLD_CONFIG.START_POS.y, 24, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#3CD3E0';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(WORLD_CONFIG.START_POS.x, WORLD_CONFIG.START_POS.y, 14, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = '#E0F9FC';
+  ctx.font = '700 11px "PingFang SC", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('起点', WORLD_CONFIG.START_POS.x, WORLD_CONFIG.START_POS.y + 4);
+
+  const goalGrad = ctx.createRadialGradient(
+    WORLD_CONFIG.GOAL_POS.x,
+    WORLD_CONFIG.GOAL_POS.y,
+    6,
+    WORLD_CONFIG.GOAL_POS.x,
+    WORLD_CONFIG.GOAL_POS.y,
+    56,
+  );
+  goalGrad.addColorStop(0, 'rgba(56, 201, 138, 0.48)');
+  goalGrad.addColorStop(0.55, 'rgba(56, 201, 138, 0.14)');
+  goalGrad.addColorStop(1, 'rgba(56, 201, 138, 0)');
+  ctx.fillStyle = goalGrad;
+  ctx.beginPath();
+  ctx.arc(WORLD_CONFIG.GOAL_POS.x, WORLD_CONFIG.GOAL_POS.y, 56, 0, Math.PI * 2);
   ctx.fill();
   ctx.strokeStyle = '#38C98A';
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 2.5;
   ctx.beginPath();
-  ctx.arc(WORLD_CONFIG.GOAL_POS.x, WORLD_CONFIG.GOAL_POS.y, 26, 0, Math.PI * 2);
+  ctx.arc(WORLD_CONFIG.GOAL_POS.x, WORLD_CONFIG.GOAL_POS.y, 25, 0, Math.PI * 2);
   ctx.stroke();
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = '800 14px "PingFang SC", sans-serif';
-  ctx.fillText('药店', WORLD_CONFIG.GOAL_POS.x - 14, WORLD_CONFIG.GOAL_POS.y + 5);
+  ctx.font = '800 13px "PingFang SC", sans-serif';
+  ctx.fillText('药店', WORLD_CONFIG.GOAL_POS.x, WORLD_CONFIG.GOAL_POS.y + 5);
+  ctx.textAlign = 'left';
 
-  // 7. Moving Cars
+  // 7. Detailed Top-Down Moving Cars with Headlight Beams & Taillights
   for (const car of cars) {
-    ctx.fillStyle = car.axis === 'vertical' ? '#EF5350' : '#94A3B8';
-    ctx.fillRect(car.x, car.y, car.w, car.h);
-    ctx.fillStyle = '#0F172A';
-    ctx.fillRect(car.x + 6, car.y + 6, car.w - 12, car.h - 12);
+    const isVert = car.axis === 'vertical';
+    const cx = car.x + car.w * 0.5;
+    const cy = car.y + car.h * 0.5;
+
+    // Soft headlight cone pointing along travel velocity
+    ctx.save();
+    if (isVert) {
+      const dirY = car.vy >= 0 ? 1 : -1;
+      const frontY = dirY > 0 ? car.y + car.h : car.y;
+      const beamGrad = ctx.createLinearGradient(cx, frontY, cx, frontY + dirY * 68);
+      beamGrad.addColorStop(0, 'rgba(254, 240, 178, 0.36)');
+      beamGrad.addColorStop(1, 'rgba(254, 240, 178, 0)');
+      ctx.fillStyle = beamGrad;
+      ctx.beginPath();
+      ctx.moveTo(car.x + 5, frontY);
+      ctx.lineTo(car.x + car.w - 5, frontY);
+      ctx.lineTo(car.x + car.w + 18, frontY + dirY * 68);
+      ctx.lineTo(car.x - 18, frontY + dirY * 68);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      const dirX = car.vx >= 0 ? 1 : -1;
+      const frontX = dirX > 0 ? car.x + car.w : car.x;
+      const beamGrad = ctx.createLinearGradient(frontX, cy, frontX + dirX * 72, cy);
+      beamGrad.addColorStop(0, 'rgba(254, 240, 178, 0.3)');
+      beamGrad.addColorStop(1, 'rgba(254, 240, 178, 0)');
+      ctx.fillStyle = beamGrad;
+      ctx.beginPath();
+      ctx.moveTo(frontX, car.y + 4);
+      ctx.lineTo(frontX, car.y + car.h - 4);
+      ctx.lineTo(frontX + dirX * 72, car.y + car.h + 14);
+      ctx.lineTo(frontX + dirX * 72, car.y - 14);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Rounded car chassis
+    fillRoundedRect(ctx, car.x, car.y, car.w, car.h, 7);
+    ctx.fillStyle = isVert ? '#B93838' : '#334155';
+    ctx.fill();
+    ctx.strokeStyle = isVert ? 'rgba(254, 202, 202, 0.55)' : 'rgba(148, 163, 184, 0.45)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Tinted cabin roof / windshield
+    fillRoundedRect(ctx, car.x + 6, car.y + 8, car.w - 12, car.h - 16, 4);
+    ctx.fillStyle = '#0B1220';
+    ctx.fill();
+
+    // Subtle taillights + bright front lamps
+    if (isVert) {
+      const frontY = car.vy >= 0 ? car.y + car.h - 3 : car.y + 1;
+      const rearY = car.vy >= 0 ? car.y + 1 : car.y + car.h - 3;
+      ctx.fillStyle = '#FEF08A';
+      ctx.fillRect(car.x + 5, frontY, 6, 2.5);
+      ctx.fillRect(car.x + car.w - 11, frontY, 6, 2.5);
+      ctx.fillStyle = '#FF5A5F';
+      ctx.fillRect(car.x + 6, rearY, 6, 2.5);
+      ctx.fillRect(car.x + car.w - 12, rearY, 6, 2.5);
+    } else {
+      const frontX = car.vx >= 0 ? car.x + car.w - 3 : car.x + 1;
+      const rearX = car.vx >= 0 ? car.x + 1 : car.x + car.w - 3;
+      ctx.fillStyle = '#FEF08A';
+      ctx.fillRect(frontX, car.y + 4, 2.5, 5);
+      ctx.fillRect(frontX, car.y + car.h - 9, 2.5, 5);
+      ctx.fillStyle = '#FF5A5F';
+      ctx.fillRect(rearX, car.y + 5, 2.5, 5);
+      ctx.fillRect(rearX, car.y + car.h - 10, 2.5, 5);
+    }
   }
 
-  // 8. Reference Sighted Shortest Line vs Player's Actual Walk Trail!
+  // 8. Sighted Reference L-Path vs Luminous Player Walk Trail!
   if (opts.revealProgress > 0.15) {
-    // Sighted person's straight dashed 300m line
+    // Sighted person's clean straight avenue + 90-degree left turn into Pharmacy
     ctx.save();
-    ctx.strokeStyle = 'rgba(232, 238, 245, 0.35)';
-    ctx.lineWidth = 2.5;
-    ctx.setLineDash([8, 8]);
+    ctx.strokeStyle = 'rgba(232, 224, 200, 0.38)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([7, 7]);
     ctx.beginPath();
     ctx.moveTo(WORLD_CONFIG.START_POS.x, WORLD_CONFIG.START_POS.y);
+    ctx.lineTo(WORLD_CONFIG.GOAL_POS.x, WORLD_CONFIG.START_POS.y);
     ctx.lineTo(WORLD_CONFIG.GOAL_POS.x, WORLD_CONFIG.GOAL_POS.y);
     ctx.stroke();
     ctx.restore();
 
-    // Actual player trail (Cyan on tactile paving, Coral when forced off!)
+    // Actual player trail with soft luminous bloom + crisp core
     if (metrics.trail.length > 1) {
-      ctx.lineWidth = 5;
+      ctx.save();
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       for (let i = 1; i < metrics.trail.length; i += 1) {
         const prev = metrics.trail[i - 1];
         const curr = metrics.trail[i];
-        ctx.strokeStyle = curr.onTactile ? '#3CD3E0' : '#EF5350';
+        ctx.strokeStyle = curr.onTactile ? 'rgba(60, 211, 224, 0.24)' : 'rgba(239, 83, 80, 0.28)';
+        ctx.lineWidth = 10;
+        ctx.beginPath();
+        ctx.moveTo(prev.x, prev.y);
+        ctx.lineTo(curr.x, curr.y);
+        ctx.stroke();
+
+        ctx.strokeStyle = curr.onTactile ? '#3CD3E0' : '#FF6B6B';
+        ctx.lineWidth = 3.6;
         ctx.beginPath();
         ctx.moveTo(prev.x, prev.y);
         ctx.lineTo(curr.x, curr.y);
         ctx.stroke();
       }
+      ctx.restore();
     }
 
     // Bump X markers along trail
     for (const bump of metrics.bumps) {
+      ctx.fillStyle = 'rgba(239, 83, 80, 0.3)';
+      ctx.beginPath();
+      ctx.arc(bump.x, bump.y, 13, 0, Math.PI * 2);
+      ctx.fill();
+
       ctx.fillStyle = '#EF5350';
       ctx.beginPath();
-      ctx.arc(bump.x, bump.y, 9, 0, Math.PI * 2);
+      ctx.arc(bump.x, bump.y, 7.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.8;
       ctx.stroke();
     }
+  }
+
+  // 8b. Architectural Bottom Distance Scale Ruler (0m — 300m)
+  if (opts.panoramic) {
+    const rulerY = 612;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(214, 187, 128, 0.34)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(WORLD_CONFIG.START_POS.x, rulerY);
+    ctx.lineTo(WORLD_CONFIG.GOAL_POS.x, rulerY);
+    ctx.stroke();
+
+    const marks = [0, 60, 120, 170, 250, 300];
+    ctx.font = '600 11px ui-monospace, "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    for (const m of marks) {
+      const mx = WORLD_CONFIG.START_POS.x + m * WORLD_CONFIG.PIXELS_PER_METER;
+      ctx.strokeStyle = 'rgba(214, 187, 128, 0.55)';
+      ctx.beginPath();
+      ctx.moveTo(mx, rulerY - 5);
+      ctx.lineTo(mx, rulerY + 5);
+      ctx.stroke();
+      ctx.fillStyle = m === 0 || m === 300 ? '#F4DFB0' : 'rgba(203, 213, 225, 0.72)';
+      ctx.fillText(`${m}m`, mx, rulerY + 18);
+    }
+    ctx.restore();
   }
 
   // 9. Interactive Barrier Pins in Reveal / Remodel mode
@@ -350,19 +656,30 @@ export function drawDaylightStreetWorld(
 
       const pulse = opts.remodelMode && !fixed ? 4 * Math.sin(state.timeSec * 5 + idx) : 0;
 
+      // Soft outer glow halo
+      const haloColor = fixed
+        ? 'rgba(56, 201, 138, 0.2)'
+        : selected
+          ? 'rgba(60, 211, 224, 0.28)'
+          : 'rgba(239, 83, 80, 0.22)';
+      ctx.fillStyle = haloColor;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, 28 + pulse, 0, Math.PI * 2);
+      ctx.fill();
+
       // Halo ring
       ctx.strokeStyle = fixed ? '#38C98A' : selected ? '#3CD3E0' : '#EF5350';
-      ctx.lineWidth = selected ? 3.5 : 2;
+      ctx.lineWidth = selected ? 3 : 1.8;
       ctx.beginPath();
-      ctx.arc(pos.x, pos.y, 24 + pulse, 0, Math.PI * 2);
+      ctx.arc(pos.x, pos.y, 22 + pulse * 0.7, 0, Math.PI * 2);
       ctx.stroke();
 
       // Pin badge
-      ctx.fillStyle = fixed ? '#14532D' : hit ? '#7F1D1D' : '#1E293B';
+      ctx.fillStyle = fixed ? '#0F3D29' : hit ? '#7F1D1D' : '#182234';
       ctx.beginPath();
-      ctx.arc(pos.x, pos.y, 17, 0, Math.PI * 2);
+      ctx.arc(pos.x, pos.y, 16, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = fixed ? '#38C98A' : '#FFFFFF';
+      ctx.strokeStyle = fixed ? '#38C98A' : selected ? '#3CD3E0' : '#F8FAFC';
       ctx.lineWidth = 2;
       ctx.stroke();
 
@@ -371,18 +688,19 @@ export function drawDaylightStreetWorld(
       ctx.textAlign = 'center';
       ctx.fillText(fixed ? '✓' : `${idx + 1}`, pos.x, pos.y + 5);
 
-      // Compact pill tag above pin
+      // Rounded pill tag above pin
       const shortTag = BARRIER_CATALOG[id].shortTag;
       ctx.font = '700 12px "PingFang SC", sans-serif';
-      const tw = ctx.measureText(shortTag).width + 16;
-      const py = pos.y - 42;
-      ctx.fillStyle = fixed ? 'rgba(20, 83, 45, 0.92)' : 'rgba(3, 6, 12, 0.88)';
-      ctx.fillRect(pos.x - tw / 2, py, tw, 22);
-      ctx.strokeStyle = fixed ? '#38C98A' : selected ? '#3CD3E0' : 'rgba(239, 83, 80, 0.8)';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(pos.x - tw / 2, py, tw, 22);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(shortTag, pos.x, py + 15);
+      const tw = ctx.measureText(shortTag).width + 20;
+      const py = pos.y - 46;
+      fillRoundedRect(ctx, pos.x - tw / 2, py, tw, 24, 12);
+      ctx.fillStyle = fixed ? 'rgba(13, 52, 36, 0.94)' : 'rgba(8, 13, 24, 0.92)';
+      ctx.fill();
+      ctx.strokeStyle = fixed ? '#38C98A' : selected ? '#3CD3E0' : 'rgba(239, 83, 80, 0.85)';
+      ctx.lineWidth = selected ? 2 : 1.3;
+      ctx.stroke();
+      ctx.fillStyle = fixed ? '#D1FAE5' : '#F8FAFC';
+      ctx.fillText(shortTag, pos.x, py + 16);
       ctx.textAlign = 'left';
     });
   }
