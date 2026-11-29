@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   BLIND_ETIQUETTE_TIPS,
-  getPersonaByVisionMode,
-  STORY_PERSONAS,
+  COLLECTIVE_CHAPTERS,
+  getChapterByVisionMode,
   VISION_MODE_ORDER,
   VISION_MODES,
 } from '../visionModes';
@@ -30,15 +30,17 @@ describe('visionModes.ts real visual impairment definitions & blind etiquette', 
     expect(BLIND_ETIQUETTE_TIPS.some((t) => t.title.includes('共享单车'))).toBe(true);
   });
 
-  it('defines 3 distinct human story personas mapped cleanly to valid optical vision modes', () => {
-    expect(STORY_PERSONAS).toHaveLength(3);
-    const modes = new Set(STORY_PERSONAS.map((p) => p.visionMode));
-    expect(modes.size).toBe(3);
-    for (const p of STORY_PERSONAS) {
-      expect(VISION_MODES[p.visionMode]).toBeDefined();
-      expect(p.quote.length).toBeGreaterThan(10);
-      expect(p.openingWhisper.length).toBeGreaterThan(10);
-      expect(getPersonaByVisionMode(p.visionMode).id).toBe(p.id);
+  it('defines 2 anonymous collective chapters mapped to total blindness and severe low vision', () => {
+    expect(COLLECTIVE_CHAPTERS).toHaveLength(2);
+    const modes = COLLECTIVE_CHAPTERS.map((c) => c.visionMode);
+    expect(modes).toEqual(['light-perception', 'low-vision']);
+    for (const ch of COLLECTIVE_CHAPTERS) {
+      expect(VISION_MODES[ch.visionMode]).toBeDefined();
+      expect(ch.crowdLine.length).toBeGreaterThan(15);
+      expect(ch.scienceNote.length).toBeGreaterThan(15);
+      expect(ch.prologueHeadline.length).toBeGreaterThan(6);
+      expect(ch.prologueSubline.length).toBeGreaterThan(6);
+      expect(getChapterByVisionMode(ch.visionMode).id).toBe(ch.id);
     }
   });
 });

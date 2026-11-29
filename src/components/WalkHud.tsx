@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { SimulationState } from '../core/simulation';
 import { pxToMeters, SurfaceType, WORLD_CONFIG } from '../core/streetMap';
-import { getPersonaByVisionMode, VisionModeId } from '../core/visionModes';
+import { getChapterByVisionMode, VisionModeId } from '../core/visionModes';
 
 interface WalkHudProps {
   simState: SimulationState;
@@ -109,7 +109,7 @@ export function WalkHud({
   onTriggerReveal,
   onFpPad,
 }: WalkHudProps) {
-  const persona = getPersonaByVisionMode(visionMode);
+  const chapter = getChapterByVisionMode(visionMode);
   const progressMeters = Math.min(
     300,
     Math.max(0, Math.round(pxToMeters(simState.player.x - WORLD_CONFIG.START_POS.x))),
@@ -175,7 +175,7 @@ export function WalkHud({
               </span>
             ) : (
               <span className="hidden rounded border border-slate-700/80 bg-slate-900/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-300 sm:inline">
-                {persona.name}视角
+                {chapter.shortLabel}
               </span>
             )}
           </div>

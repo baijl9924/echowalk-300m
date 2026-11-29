@@ -5,6 +5,7 @@ import {
   hitTestBarrierPin,
   renderEchoWalkFrame,
 } from './canvas/streetRenderer';
+import { PrologueTransition } from './components/PrologueTransition';
 import { RevealRemodelPanel } from './components/RevealRemodelPanel';
 import { ShareAndEtiquetteModal } from './components/ShareAndEtiquetteModal';
 import { TitleScreen } from './components/TitleScreen';
@@ -22,10 +23,10 @@ import {
   Point,
   RemodelState,
 } from './core/streetMap';
-import { getPersonaByVisionMode, VisionModeId } from './core/visionModes';
+import { getChapterByVisionMode, VisionModeId } from './core/visionModes';
 import { FirstPersonSonarWorld } from './three/firstPersonWorld';
 
-type ScreenMode = 'title' | 'walk' | 'reveal' | 'remodel';
+type ScreenMode = 'title' | 'prologue' | 'walk' | 'reveal' | 'remodel';
 
 export function App() {
   const [screen, setScreen] = useState<ScreenMode>('title');
@@ -97,12 +98,12 @@ export function App() {
     (nextRemodel: RemodelState, isRemodeledRun: boolean, startAtCrosswalk = false) => {
       soundEngine.unlock();
       soundEngine.resumeUrbanAmbience();
-      const activePersona = getPersonaByVisionMode(visionModeRef.current);
+      const activeChapter = getChapterByVisionMode(visionModeRef.current);
       const fresh = createSimulationState(
         nextRemodel,
         isRemodeledRun,
         startAtCrosswalk,
-        activePersona.openingWhisper,
+        activeChapter.openingWhisper,
       );
       simRef.current = fresh;
       walkTarget2DRef.current = null;
@@ -262,7 +263,7 @@ export function App() {
 
   // Master 60fps Loop
   useEffect(() => {
-    if (screen === 'title') return;
+    if (screen === 'title' || screen === 'prologue') return;
 
     let rafId = 0;
     let lastTime = performance.now();
@@ -593,9 +594,11 @@ export function App() {
         selectedVisionMode={visionMode}
         onSelectVisionMode={setVisionMode}
         onStartWalk={() => {
+          soundEngine.unlock();
+          soundEngine.resumeUrbanAmbience();
           const initial = createInitialRemodelState();
           setRemodel(initial);
-          startWalkRun(initial, false, false);
+          setScreen('prologue');
         }}
         onStartCrosswalkHighlight={() => {
           const initial = createInitialRemodelState();
@@ -611,6 +614,17 @@ export function App() {
           soundEngine.unlock();
           soundEngine.playRevealDawn();
           setScreen('reveal');
+        }}
+      />
+    );
+  }
+
+  if (screen === 'prologue') {
+    return (
+      <PrologueTransition
+        chapter={getChapterByVisionMode(visionMode)}
+        onComplete={() => {
+          startWalkRun(remodel, false, false);
         }}
       />
     );

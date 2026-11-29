@@ -69,63 +69,71 @@ export const VISION_MODE_ORDER: readonly VisionModeId[] = [
   'light-perception',
 ] as const;
 
-export interface StoryPersona {
-  id: 'chen-shu' | 'lin-wan' | 'zhou-nainai';
-  name: string;
-  ageRole: string;
+export interface CollectiveChapter {
+  id: 'vol-blind' | 'vol-low-vision';
+  volumeTag: string;
+  sealChar: string;
   visionMode: VisionModeId;
-  visionBadge: string;
-  quote: string;
-  sightNote: string;
+  title: string;
+  shortLabel: string;
+  tabLabel: string;
+  crowdLine: string;
+  scienceNote: string;
+  prologueHeadline: string;
+  prologueSubline: string;
+  prologueFootnote: string;
   openingWhisper: string;
   ctaLabel: string;
 }
 
 /**
- * Three grounded everyday Chinese neighbors walking the exact same 300m evening street
- * to the 24h community pharmacy — replacing cold clinical filter tabs with human empathy.
+ * Anonymous collective documentary chapters ("无名群像", zero named fictional characters).
+ * Focused strictly on the 2 primary optical experiences: Total Blindness (Light Perception)
+ * and Severe Low Vision (Heavy Glare/Blur).
  */
-export const STORY_PERSONAS: readonly StoryPersona[] = [
+export const COLLECTIVE_CHAPTERS: readonly CollectiveChapter[] = [
   {
-    id: 'chen-shu',
-    name: '陈叔',
-    ageRole: '58 岁 · 盲人按摩师',
+    id: 'vol-blind',
+    volumeTag: '卷壹',
+    sealChar: '盲',
     visionMode: 'light-perception',
-    visionBadge: '真实全盲 · 仅微弱光感',
-    quote: '“后天失明十年。傍晚收工下着雨，只想去 300 米外药店给老伴买盒降压药。”',
-    sightNote: '眼前几乎沉入黑暗，仅能察觉扫过的车灯光晕与盲杖脚前近身触感。',
+    title: '真实全盲 · 仅存微弱光感',
+    shortLabel: '真实全盲视角',
+    tabLabel: '卷壹 · 真实全盲',
+    crowdLine:
+      '傍晚收工后独自归家的人群里，眼前的街巷沉入昏暗，只剩路口扫过的微弱车灯光晕，与盲杖探在脚前两米的触感。',
+    scienceNote:
+      '全国约有 1731 万视力残疾人。对重度失明者而言，脚下 4 毫米凸起的盲道，是连接家门与外部世界最细的一条线。',
+    prologueHeadline: '拦住他们的，往往不是黑暗',
+    prologueSubline: '而是盲道上被随手占用的最后半米',
+    prologueFootnote: '全国约 1731 万视障者 · 每一回停步，都发生在我们习以为常的街头',
     openingWhisper:
-      '陈叔推开小区铁门，微雨落在脸上。敲击盲杖，听车流与脚下盲道，去 300 米外的药店买药。',
-    ctaLabel: '以陈叔的视角，拿起盲杖出发',
+      '傍晚微雨落下。眼前一片昏暗，按空格或轻点画面敲击盲杖，听车流与脚下盲道，走完这 300 米去药店的路。',
+    ctaLabel: '翻过这一页，走入雨夜 300 米',
   },
   {
-    id: 'lin-wan',
-    name: '林晚',
-    ageRole: '22 岁 · 高校在读生',
+    id: 'vol-low-vision',
+    volumeTag: '卷贰',
+    sealChar: '雾',
     visionMode: 'low-vision',
-    visionBadge: '极度低视力 · 重度眩光',
-    quote: '“高度近视眼底病变。一到雨夜，所有车灯和路灯都会晕成一片刺眼白雾。”',
-    sightNote: '重度散景模糊与畏光白雾，隐约可见脚下黄线，却难辨阴影与单车。',
+    title: '极度低视力 · 雨夜重度眩光',
+    shortLabel: '极度低视力视角',
+    tabLabel: '卷贰 · 极度低视力',
+    crowdLine:
+      '更多人的世界并非一片纯黑——一到雨夜，车灯与路灯会在眼前晕成刺眼白雾，隐约可见脚下黄线，却分不清阴影与占道单车。',
+    scienceNote:
+      'WHO《世界视力报告》指出，超过八成视障人士并非眼前全黑，而是长期生活在高度失焦、低对比与夜间强畏光之中。',
+    prologueHeadline: '超过八成视障者的世界，并非一片纯黑',
+    prologueSubline: '而是一场被车灯冲散、却少有人停步的模糊雨夜',
+    prologueFootnote: 'WHO《世界视力报告》 · 低视力与强畏光占视障群体绝大多数',
     openingWhisper:
-      '林晚走出社区大门，雨夜的车灯晕成一片白雾。顺着脚下模糊的黄线，去 300 米外的药店。',
-    ctaLabel: '以林晚的视角，拿起盲杖出发',
-  },
-  {
-    id: 'zhou-nainai',
-    name: '周奶奶',
-    ageRole: '71 岁 · 退休小学教师',
-    visionMode: 'tunnel-vision',
-    visionBadge: '青光眼 · 14° 管状视野',
-    quote: '“视野一年比一年窄，像隔着细管看世界——最怕路边斜冲出来的车把和来车。”',
-    sightNote: '四周 85% 视野被暗影吞没，仅剩正前方窄小孔洞，侧面风险毫无征兆。',
-    openingWhisper:
-      '周奶奶攥紧盲杖，四周已被暗影吞没，只剩正前方一小块视野。小心脚下与侧面来车，去 300 米外的药店。',
-    ctaLabel: '以周奶奶的视角，拿起盲杖出发',
+      '傍晚微雨落下。雨夜车灯在眼前晕成一片白雾，顺着脚下模糊的黄线，走完这 300 米去药店的路。',
+    ctaLabel: '翻过这一页，走进雨雾 300 米',
   },
 ] as const;
 
-export function getPersonaByVisionMode(mode: VisionModeId): StoryPersona {
-  return STORY_PERSONAS.find((p) => p.visionMode === mode) ?? STORY_PERSONAS[0];
+export function getChapterByVisionMode(mode: VisionModeId): CollectiveChapter {
+  return COLLECTIVE_CHAPTERS.find((c) => c.visionMode === mode) ?? COLLECTIVE_CHAPTERS[0];
 }
 
 export interface EtiquetteTip {

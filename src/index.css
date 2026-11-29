@@ -21,6 +21,20 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Zero-latency offline Chinese artistic calligraphy & editorial serif stacks (WeChat & offline safe) */
+.font-art-calligraphy {
+  font-family: 'STKaiti', 'Kaiti SC', 'KaiTi', 'BiauKai', 'FangSong', 'STSong', 'Songti SC', Georgia, serif;
+}
+
+.font-art-serif {
+  font-family: 'Songti SC', 'STSong', 'Noto Serif SC', 'FangSong', 'SimSun', Georgia, serif;
+}
+
+.vertical-seal {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+}
+
 /* Tactile paving subtle stripe pattern used intentionally on title & report accents */
 .tactile-stripe-bar {
   background-image: repeating-linear-gradient(
@@ -32,17 +46,124 @@
   );
 }
 
-/* Subtle CRT / acoustic scanline texture for the pitch-black sonar stage */
+/* Subtle atmospheric vignette */
 .sonar-vignette {
   background: radial-gradient(
     ellipse at center,
-    transparent 52%,
-    rgba(3, 6, 12, 0.72) 100%
+    transparent 50%,
+    rgba(3, 6, 12, 0.78) 100%
   );
+}
+
+/* Dark nocturnal rice-paper notebook surface (subtle organic grain + warm ink border) */
+.ink-paper-surface {
+  background-color: #0a0f18;
+  background-image:
+    radial-gradient(circle at 20% 15%, rgba(235, 224, 198, 0.035), transparent 48%),
+    radial-gradient(circle at 82% 85%, rgba(244, 184, 58, 0.03), transparent 45%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.012) 0px,
+      rgba(255, 255, 255, 0.012) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+}
+
+.book-spine-left {
+  box-shadow: inset -24px 0 36px -18px rgba(0, 0, 0, 0.85);
+}
+
+.book-spine-right {
+  box-shadow: inset 24px 0 36px -18px rgba(0, 0, 0, 0.85);
+}
+
+/* 3D nocturnal notebook page-turn unfold */
+@keyframes pageTurnUnfold {
+  0% {
+    opacity: 0.25;
+    transform: perspective(1400px) rotateY(-10deg) translateX(8px);
+    filter: blur(2px);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1400px) rotateY(0deg) translateX(0);
+    filter: blur(0px);
+  }
+}
+
+.page-turn-enter {
+  transform-origin: left center;
+  animation: pageTurnUnfold 0.62s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Beat 1: Subtle ink-bloom fade-in for in-book science lines */
+@keyframes inkBloomIn {
+  0% {
+    opacity: 0;
+    letter-spacing: 0.14em;
+    filter: blur(5px);
+    transform: translateY(5px);
+  }
+  100% {
+    opacity: 1;
+    letter-spacing: 0.04em;
+    filter: blur(0px);
+    transform: translateY(0);
+  }
+}
+
+.ink-fade-in {
+  animation: inkBloomIn 1.05s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Beat 2: 2.8s cinematic mist-dissolve interlude before entering the 3D rainy street */
+@keyframes inkMistDissolve {
+  0% {
+    opacity: 0;
+    letter-spacing: 0.06em;
+    filter: blur(7px);
+    transform: translateY(8px) scale(0.985);
+  }
+  26% {
+    opacity: 1;
+    letter-spacing: 0.1em;
+    filter: blur(0px);
+    transform: translateY(0) scale(1);
+  }
+  68% {
+    opacity: 0.96;
+    letter-spacing: 0.14em;
+    filter: blur(0px);
+    transform: translateY(-2px) scale(1.005);
+  }
+  100% {
+    opacity: 0;
+    letter-spacing: 0.22em;
+    filter: blur(9px);
+    transform: translateY(-8px) scale(1.02);
+  }
+}
+
+.ink-dissolve-prologue {
+  animation: inkMistDissolve 2.85s cubic-bezier(0.35, 0, 0.25, 1) forwards;
+}
+
+.ink-dissolve-prologue-delay {
+  animation: inkMistDissolve 2.65s cubic-bezier(0.35, 0, 0.25, 1) 0.2s both;
 }
 
 @media (prefers-reduced-motion: reduce) {
   * {
     scroll-behavior: auto !important;
+  }
+  .page-turn-enter,
+  .ink-fade-in,
+  .ink-dissolve-prologue,
+  .ink-dissolve-prologue-delay {
+    animation: none !important;
+    filter: none !important;
+    transform: none !important;
+    opacity: 1 !important;
   }
 }
