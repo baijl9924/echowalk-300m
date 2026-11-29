@@ -656,9 +656,9 @@ class EchoSoundEngine {
       return;
     }
 
-    if (material === 'metal-bike' || material === 'ebike') {
+    if (material === 'metal-bike') {
       // Muted hollow metallic bike frame knock (quiet, cold, realistic)
-      const freqs = material === 'metal-bike' ? [430, 685, 1080] : [235, 390, 650];
+      const freqs = [430, 685, 1080];
       freqs.forEach((f, idx) => {
         const osc = ctx.createOscillator();
         const filter = ctx.createBiquadFilter();
@@ -815,6 +815,53 @@ class EchoSoundEngine {
         // ignore
       }
     }
+  }
+
+  /**
+   * Realistic wet rainwater puddle splash ("啪嗒") when stepping into the ~95m dip.
+   */
+  public playPuddleSplash(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1450, now);
+    filter.frequency.exponentialRampToValueAtTime(420, now + 0.32);
+    filter.Q.setValueAtTime(1.1, now);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.001, now);
+    env.gain.linearRampToValueAtTime(0.26, now + 0.02);
+    env.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    src.connect(filter);
+    filter.connect(env);
+    env.connect(ctx.destination);
+    src.start(now, Math.random() * 1.5, 0.4);
+  }
+
+  /**
+   * Crisp, warm 24h community pharmacy automatic sliding-door bell ("叮咚") on arrival.
+   */
+  public playPharmacyDoorChime(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [783.99, 659.25].forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = 'sine';
+      const t = now + idx * 0.22;
+      osc.frequency.setValueAtTime(f, t);
+      env.gain.setValueAtTime(0.001, t);
+      env.gain.linearRampToValueAtTime(0.14, t + 0.02);
+      env.gain.exponentialRampToValueAtTime(0.001, t + 0.85);
+      osc.connect(env);
+      env.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.9);
+    });
   }
 
   public playRemodelChime(): void {

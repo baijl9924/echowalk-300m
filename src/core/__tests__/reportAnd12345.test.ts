@@ -74,8 +74,8 @@ describe('reportBuilder.ts real walk analytics and 12345 legal feedback generato
     expect(text).toContain('早晚高峰车流量大');
   });
 
-  it('cites Article 28 for illegal bike/ebike/construction occupation barriers', () => {
-    for (const id of ['bike-cluster-1', 'construction-fence', 'ebike-block', 'bike-cluster-2'] as const) {
+  it('cites Article 28 for illegal bike & construction occupation barriers', () => {
+    for (const id of ['bike-cluster-1', 'construction-fence'] as const) {
       const text = build12345FeedbackText({
         cityOrDistrict: '上海市杨浦区',
         streetLocation: '大学路南侧人行道',
@@ -86,16 +86,14 @@ describe('reportBuilder.ts real walk analytics and 12345 legal feedback generato
     }
   });
 
-  it('cites GB 50763-2012 for dead-end pole and broken tactile barriers', () => {
-    for (const id of ['dead-end-pole', 'broken-tactile'] as const) {
-      const text = build12345FeedbackText({
-        cityOrDistrict: '北京市海淀区',
-        streetLocation: '中关村南大街',
-        barrierId: id,
-        extraNote: '',
-      });
-      expect(text).toContain('GB 50763-2012');
-    }
+  it('cites GB 50763-2012 for dead-end pole barrier', () => {
+    const text = build12345FeedbackText({
+      cityOrDistrict: '北京市海淀区',
+      streetLocation: '中关村南大街',
+      barrierId: 'dead-end-pole',
+      extraNote: '',
+    });
+    expect(text).toContain('GB 50763-2012');
   });
 
   it('provides helpful placeholder prompts when user leaves location fields blank', () => {

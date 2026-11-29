@@ -275,7 +275,7 @@ export function RevealRemodelPanel({
         </section>
       )}
 
-      {/* 7 Iconic Urban Barriers Interactive Grid */}
+      {/* 4 Iconic Urban Barriers Interactive Grid */}
       <section className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
         {ALL_BARRIER_IDS.map((id, idx) => {
           const meta = BARRIER_CATALOG[id];
@@ -326,16 +326,18 @@ export function RevealRemodelPanel({
             </button>
           );
         })}
+      </section>
 
+      <div className="flex justify-end">
         <button
           type="button"
           onClick={onResetOriginalWalk}
-          className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-700 bg-void/50 p-3.5 text-center text-slate-300 transition-colors hover:border-sonar hover:text-white"
+          className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-dashed border-slate-700 bg-void/50 px-4 py-2 text-xs font-bold text-slate-300 transition-colors hover:border-sonar hover:text-white"
         >
-          <RotateCcw className="h-5 w-5 text-sonar" />
-          <span className="text-xs font-bold">重新体验原始 300m</span>
+          <RotateCcw className="h-4 w-4 text-sonar" />
+          <span>重新体验原始 300m</span>
         </button>
-      </section>
+      </div>
     </div>
   );
 }

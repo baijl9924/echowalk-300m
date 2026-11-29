@@ -5,6 +5,7 @@ import {
   hitTestBarrierPin,
   renderEchoWalkFrame,
 } from './canvas/streetRenderer';
+import { ArrivalEndingOverlay } from './components/ArrivalEndingOverlay';
 import { PrologueTransition } from './components/PrologueTransition';
 import { RevealRemodelPanel } from './components/RevealRemodelPanel';
 import { ShareAndEtiquetteModal } from './components/ShareAndEtiquetteModal';
@@ -26,7 +27,7 @@ import {
 import { getChapterByVisionMode, VisionModeId } from './core/visionModes';
 import { FirstPersonSonarWorld } from './three/firstPersonWorld';
 
-type ScreenMode = 'title' | 'prologue' | 'walk' | 'reveal' | 'remodel';
+type ScreenMode = 'title' | 'prologue' | 'walk' | 'arriving' | 'reveal' | 'remodel';
 
 export function App() {
   const [screen, setScreen] = useState<ScreenMode>('title');
@@ -229,7 +230,9 @@ export function App() {
     };
   }, [screen]);
 
-  const is3DStage = (screen === 'title' || screen === 'prologue' || screen === 'walk') && view3D;
+  const is3DStage =
+    (screen === 'title' || screen === 'prologue' || screen === 'walk' || screen === 'arriving') &&
+    view3D;
 
   // Mount & dispose Three.js PBR 3D World cleanly across Title -> Prologue -> Walk with ZERO reload blink!
   useEffect(() => {
@@ -459,6 +462,17 @@ export function App() {
             soundEngine.playCarWhoosh(ev.pan);
             const dir = ev.pan < -0.22 ? '左前方' : ev.pan > 0.22 ? '右前方' : '正前方';
             nextCaption = { text: `湿滑车流从${dir}呼啸驶过`, tone: 'traffic' };
+          } else if (ev.type === 'puddle-splash') {
+            soundEngine.playPuddleSplash();
+            nextCaption = { text: '鞋尖踩进冰凉的路面积水', tone: 'ambient' };
+            forceHudSync = true;
+          } else if (ev.type === 'warm-shop') {
+            nextCaption = { text: '左手边飘来面馆热气与微弱琴声', tone: 'ambient' };
+            forceHudSync = true;
+          } else if (ev.type === 'kind-tip') {
+            soundEngine.playKindStrangerHelp(ev.line);
+            nextCaption = { text: '擦肩路人放慢脚步，轻声提醒前方有施工围挡', tone: 'clear' };
+            forceHudSync = true;
           } else if (ev.type === 'help-started') {
             soundEngine.playKindStrangerHelp(ev.line);
             nextCaption = { text: '有位路人停下撑伞，伸出手肘轻声为你引路', tone: 'clear' };
@@ -468,7 +482,12 @@ export function App() {
             nextCaption = { text: '路人轻轻松开手肘，你已安全回到盲道上', tone: 'clear' };
             forceHudSync = true;
           } else if (ev.type === 'arrived') {
-            triggerRevealTransition();
+            soundEngine.stopSpeech();
+            soundEngine.playPharmacyDoorChime();
+            walkTarget2DRef.current = null;
+            setPeekingClear(false);
+            setHudSnapshot(nextState);
+            setScreen('arriving');
             forceHudSync = true;
           }
         }
@@ -516,6 +535,18 @@ export function App() {
               walkTarget: walkTarget2DRef.current,
             });
           }
+        }
+      } else if (screen === 'arriving') {
+        // Keep the rainy night pharmacy door gently breathing in 3D behind the 1.95s ending card
+        simRef.current.timeSec += realDt;
+        if (view3D && world3dRef.current) {
+          world3dRef.current.render(
+            simRef.current,
+            pitchRadRef.current,
+            realDt,
+            visionModeRef.current,
+            clarityAnimRef.current,
+          );
         }
       } else {
         if (revealProgressRef.current < 1) {
@@ -637,7 +668,7 @@ export function App() {
 
   const report = useMemo(() => buildWalkReport(hudSnapshot), [hudSnapshot]);
 
-  if (screen === 'title' || screen === 'prologue' || screen === 'walk') {
+  if (screen === 'title' || screen === 'prologue' || screen === 'walk' || screen === 'arriving') {
     return (
       <div className="relative h-screen w-screen overflow-hidden bg-void select-none">
         {view3D ? (
@@ -740,6 +771,12 @@ export function App() {
               soundEngine.unlock();
               fpPadRef.current = { forward, turn };
             }}
+          />
+        )}
+        {screen === 'arriving' && (
+          <ArrivalEndingOverlay
+            isRemodeledRun={hudSnapshot.isRemodeledRun}
+            onComplete={triggerRevealTransition}
           />
         )}
       </div>

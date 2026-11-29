@@ -134,7 +134,9 @@ export function WalkHud({
     simState.activeWhisper.includes('手肘') ||
     simState.activeWhisper.includes('一把伞') ||
     simState.activeWhisper.includes('慢点走') ||
-    simState.activeWhisper.includes('绿灯亮了');
+    simState.activeWhisper.includes('绿灯亮了') ||
+    simState.activeWhisper.includes('擦肩') ||
+    simState.activeWhisper.includes('绕开点');
 
   const isHazardWhisper =
     simState.activeWhisper.includes('磕到了') ||

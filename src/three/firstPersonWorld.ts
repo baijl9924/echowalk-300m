@@ -3,6 +3,7 @@ import { SimulationState } from '../core/simulation';
 import {
   getActiveBlockingObstacles,
   getActiveTactileSegments,
+  RAIN_PUDDLE_RECT,
   RemodelState,
   WORLD_CONFIG,
 } from '../core/streetMap';
@@ -471,6 +472,27 @@ export class FirstPersonSonarWorld {
     this.scene.add(swMesh);
 
     // 2. Damp Evening Asphalt Road (lowered 14cm curb, subtle wet sheen catching streetlamps & headlights)
+    // Also add a dark glistening rainwater puddle at ~95m (non-blocking atmospheric micro-moment!)
+    const puddleMat = new THREE.MeshStandardMaterial({
+      color: 0x0b1626,
+      roughness: 0.08,
+      metalness: 0.72,
+      transparent: true,
+      opacity: 0.78,
+    });
+    const puddleMesh = new THREE.Mesh(
+      new THREE.CircleGeometry(toM(RAIN_PUDDLE_RECT.h) * 0.55, 24),
+      puddleMat,
+    );
+    puddleMesh.rotation.x = -Math.PI / 2;
+    puddleMesh.scale.set(0.75, 1.15, 1);
+    puddleMesh.position.set(
+      toM(RAIN_PUDDLE_RECT.x + RAIN_PUDDLE_RECT.w / 2),
+      0.048,
+      toM(RAIN_PUDDLE_RECT.y + RAIN_PUDDLE_RECT.h / 2),
+    );
+    this.scene.add(puddleMesh);
+
     const roadTex = createAsphaltTexture(34, 4);
     const roadMat = new THREE.MeshStandardMaterial({
       map: roadTex,
@@ -1166,9 +1188,9 @@ export class FirstPersonSonarWorld {
     this.helperStranger.visible = false;
     this.groundEchoRing.visible = false;
 
-    // Gentle cinematic dolly gliding slowly along the yellow tactile path toward the 11 tangled bikes!
+    // Gentle cinematic dolly gliding slowly along the yellow tactile path toward the 11 tangled bikes (~75m -> x=356px)!
     const cycle = (timeSec * 0.055) % 1;
-    const camX = 25 + Math.sin(cycle * Math.PI) * 26; // cruises 25m -> 51m -> 25m smoothly
+    const camX = 42 + Math.sin(cycle * Math.PI) * 24; // cruises 42m -> 66m -> 42m smoothly facing the 11 bikes!
     const camZ = toM(274) + Math.sin(timeSec * 0.32) * 1.1;
     const camY = 1.95 + Math.sin(timeSec * 0.5) * 0.08;
 

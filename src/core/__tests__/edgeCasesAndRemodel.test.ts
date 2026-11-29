@@ -61,12 +61,12 @@ describe('Comprehensive barrier-by-barrier remodel & physics matrix (45+ boundar
   it.each([
     { x: 90, y: 274, expected: 'tactile-dot' },
     { x: 180, y: 274, expected: 'tactile-line' },
-    { x: 470, y: 274, expected: 'tactile-line' },
+    { x: 540, y: 274, expected: 'tactile-line' },
     { x: 815, y: 274, expected: 'tactile-dot' },
     { x: 890, y: 274, expected: 'crosswalk' },
     { x: 975, y: 274, expected: 'tactile-dot' },
     { x: 1050, y: 274, expected: 'tactile-line' },
-    { x: 1240, y: 274, expected: 'asphalt' },
+    { x: 1240, y: 274, expected: 'tactile-line' },
     { x: 1400, y: 274, expected: 'tactile-line' },
     { x: 1500, y: 274, expected: 'tactile-dot' },
     { x: 300, y: 140, expected: 'asphalt' },
@@ -76,15 +76,15 @@ describe('Comprehensive barrier-by-barrier remodel & physics matrix (45+ boundar
   });
 
   it.each([
-    { x: 465, y: 274, expected: 'tactile-dot' },
-    { x: 465, y: 315, expected: 'tactile-line' },
-    { x: 465, y: 364, expected: 'tactile-dot' },
-    { x: 525, y: 364, expected: 'tactile-line' },
-    { x: 585, y: 364, expected: 'tactile-dot' },
-    { x: 585, y: 315, expected: 'tactile-line' },
-    { x: 585, y: 274, expected: 'tactile-dot' },
+    { x: 618, y: 274, expected: 'tactile-dot' },
+    { x: 618, y: 315, expected: 'tactile-line' },
+    { x: 618, y: 364, expected: 'tactile-dot' },
+    { x: 679, y: 364, expected: 'tactile-line' },
+    { x: 740, y: 364, expected: 'tactile-dot' },
+    { x: 740, y: 315, expected: 'tactile-line' },
+    { x: 740, y: 274, expected: 'tactile-dot' },
     { x: 1240, y: 274, expected: 'tactile-line' },
-  ] as const)('identifies remodeled bypass & restored tile at ($x, $y) as $expected', ({ x, y, expected }) => {
+  ] as const)('identifies remodeled bypass & continuous tile at ($x, $y) as $expected', ({ x, y, expected }) => {
     expect(getSurfaceAt(x, y, createAllFixedRemodelState())).toBe(expected);
   });
 

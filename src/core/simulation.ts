@@ -11,6 +11,8 @@ import {
   getActiveTactileSegments,
   getSurfaceAt,
   Point,
+  pointInRect,
+  RAIN_PUDDLE_RECT,
   Rect,
   RemodelState,
   SurfaceType,
@@ -126,14 +128,24 @@ export type SimEvent =
   | { type: 'near-miss'; x: number; y: number; whisper: string }
   | { type: 'crosswalk-chirp'; x: number; y: number }
   | { type: 'car-pass'; pan: number }
+  | { type: 'puddle-splash'; x: number; y: number }
+  | { type: 'warm-shop'; line: string }
+  | { type: 'kind-tip'; line: string }
   | { type: 'help-started'; line: string }
   | { type: 'help-finished'; line: string }
   | { type: 'arrived' };
+
+export interface StoryMomentsState {
+  puddleTriggered: boolean;
+  warmShopTriggered: boolean;
+  kindTipTriggered: boolean;
+}
 
 export interface SimulationState {
   remodel: RemodelState;
   isRemodeledRun: boolean;
   guideAssist: GuideAssistState;
+  storyMoments: StoryMomentsState;
   player: {
     x: number;
     y: number;
@@ -287,6 +299,11 @@ export function createSimulationState(
       helperX: start.x + 28,
       helperY: start.y - 18,
     },
+    storyMoments: {
+      puddleTriggered: startAtCrosswalk,
+      warmShopTriggered: false,
+      kindTipTriggered: false,
+    },
     player: {
       x: start.x,
       y: start.y,
@@ -409,20 +426,20 @@ function buildPasserbyGuidePlan(state: SimulationState): {
     };
   }
 
-  // 2. Active street obstacles ahead or beside player — guide cleanly around south open corridor back to y=274
-  if (!r['bike-cluster-1'] && px < 368) {
-    const entryX = px < 260 ? Math.max(px, 245) : Math.min(px, 260);
+  // 2. Barrier #1 (~62m): Shared bikes (x = 356..420)
+  if (!r['bike-cluster-1'] && px < 440) {
+    const entryX = px < 330 ? Math.max(px, 315) : Math.min(px, 330);
     return {
       waypoints:
         py > 344
           ? [
-              { x: 382, y: 368 },
-              { x: 392, y: 274 },
+              { x: 452, y: 368 },
+              { x: 462, y: 274 },
             ]
           : [
               { x: entryX, y: 368 },
-              { x: 382, y: 368 },
-              { x: 392, y: 274 },
+              { x: 452, y: 368 },
+              { x: 462, y: 274 },
             ],
       startLine:
         '身后一把伞停了下来：“请问需要帮忙吗？前面共享单车把盲道堵死了，你轻轻搭着我的手肘，我带你往右绕过去。”',
@@ -431,72 +448,32 @@ function buildPasserbyGuidePlan(state: SimulationState): {
     };
   }
 
-  if (px >= 368 && px < 562) {
+  // 3. Barrier #2 (~124m): Dead-end utility pole (x = 660..694)
+  if (px >= 440 && px < 745) {
     return {
       waypoints: [
-        { x: Math.min(px, 476), y: 356 },
-        { x: 580, y: 356 },
-        { x: 590, y: 274 },
+        { x: Math.min(px, 628), y: 356 },
+        { x: 736, y: 356 },
+        { x: 748, y: 274 },
       ],
       startLine:
         '身后有人放慢了脚步：“小心，前面这段盲道直对着一根电线杆。来，轻搭我手肘上方，我带你绕开树池。”',
-      finishLine: '“绕过电线杆了，脚下又回到盲道上，慢慢往前走。”',
+      finishLine: '“绕过电线杆了——前面不远就是斑马线圆点警示砖，过马路千万小心。”',
       isCrosswalk: false,
     };
   }
 
-  if (!r['construction-fence'] && px >= 562 && px < 745) {
+  // 4. Barrier #4 (~248m): Construction fence (x = 1236..1310)
+  if (!r['construction-fence'] && px >= 1120 && px < 1340) {
     return {
       waypoints: [
-        { x: Math.min(px, 634), y: 378 },
-        { x: 760, y: 378 },
-        { x: 770, y: 274 },
+        { x: Math.min(px, 1210), y: 378 },
+        { x: 1336, y: 378 },
+        { x: 1348, y: 274 },
       ],
       startLine:
         '一位路人轻拍你的手背：“前面施工围挡把盲道截断了，来，搭着我手肘，我带你从右侧边上绕过去。”',
-      finishLine: '“绕过围挡了——前面就是斑马线圆点警示砖，过马路千万小心。”',
-      isCrosswalk: false,
-    };
-  }
-
-  if (!r['ebike-block'] && px >= 965 && px < 1134) {
-    return {
-      waypoints: [
-        { x: Math.min(px, 1026), y: 370 },
-        { x: 1148, y: 370 },
-        { x: 1158, y: 274 },
-      ],
-      startLine:
-        '一位路人停下来轻声问：“前面盲道停了一排外卖电动车，搭着我的手肘，我带你从右边绕过去吧。”',
-      finishLine: '“过去啦，脚下又踩回黄线了，药店就在前面不远。”',
-      isCrosswalk: false,
-    };
-  }
-
-  if (!r['broken-tactile'] && px >= 1134 && px < 1314) {
-    return {
-      waypoints: [
-        { x: Math.min(px, 1170), y: 368 },
-        { x: 1326, y: 368 },
-        { x: 1336, y: 274 },
-      ],
-      startLine:
-        '身后传来温和的声音：“前面盲道断了，旁边都是咖啡店外摆桌椅。轻轻搭我手肘，我带你绕过去。”',
-      finishLine: '“好了，又回到盲道上了，前面不到 50 米就是 24 小时药店。”',
-      isCrosswalk: false,
-    };
-  }
-
-  if (!r['bike-cluster-2'] && px >= 1314 && px < 1444) {
-    return {
-      waypoints: [
-        { x: Math.min(px, 1344), y: 370 },
-        { x: 1456, y: 370 },
-        { x: 1468, y: 274 },
-      ],
-      startLine:
-        '有位路人停下撑着伞：“药店门口停满单车挡路了，搭稳我的手肘，我直接送你到药店门口。”',
-      finishLine: '“到了，药店亮着灯的门就在你正前方 12 点方向，往前两步就是。”',
+      finishLine: '“绕过围挡啦，前面最后几十米就是 24 小时药店，一直顺着盲道走就到了。”',
       isCrosswalk: false,
     };
   }
@@ -529,6 +506,7 @@ export function stepSimulation(
       ...prevState.guideAssist,
       waypoints: prevState.guideAssist.waypoints.map((p) => ({ ...p })),
     },
+    storyMoments: { ...prevState.storyMoments },
     player: { ...prevState.player },
     trafficLight: { ...prevState.trafficLight },
     cars: prevState.cars.map((c) => ({ ...c })),
@@ -1050,6 +1028,47 @@ export function stepSimulation(
         onTactile: surface !== 'asphalt',
       });
     }
+  }
+
+  // Contextual micro-moments along the quiet breathing stretches (zero blocking, pure documentary immersion!)
+  // 1) ~95m Rainwater puddle splash
+  if (
+    !state.storyMoments.puddleTriggered &&
+    pointInRect(state.player.x, state.player.y, RAIN_PUDDLE_RECT, 6)
+  ) {
+    state.storyMoments.puddleTriggered = true;
+    if (!state.guideAssist.active) {
+      state.activeWhisper = '鞋尖灌进了冰凉的积水——晴天时，这只是个不起眼的小坑。';
+      state.whisperTimer = 4.2;
+    }
+    events.push({ type: 'puddle-splash', x: state.player.x, y: state.player.y });
+  }
+
+  // 2) ~204m Warm noodle shop & café sensory contrast after crossing the street
+  if (!state.storyMoments.warmShopTriggered && state.player.x >= 1052 && prevX < 1052) {
+    state.storyMoments.warmShopTriggered = true;
+    const warmLine = '左手边飘来热腾腾的面香和模糊琴声——门里很暖，门外还下着雨。';
+    if (!state.guideAssist.active) {
+      state.activeWhisper = warmLine;
+      state.whisperTimer = 4.5;
+    }
+    events.push({ type: 'warm-shop', line: warmLine });
+  }
+
+  // 3) ~225m Proactive kind passing stranger warning ahead of the final construction fence (no control hijack!)
+  if (
+    !state.storyMoments.kindTipTriggered &&
+    !state.remodel['construction-fence'] &&
+    !state.guideAssist.active &&
+    state.player.x >= 1150 &&
+    prevX < 1150
+  ) {
+    state.storyMoments.kindTipTriggered = true;
+    const tipLine =
+      '一位路人擦肩放慢脚步：“前面二十来米有段施工围挡占了盲道，记得提前往右边绕开点啊。”';
+    state.activeWhisper = tipLine;
+    state.whisperTimer = 5.2;
+    events.push({ type: 'kind-tip', line: tipLine });
   }
 
   // Contextual curb-approach whisper right as player steps onto the warning dot pad before the crosswalk!

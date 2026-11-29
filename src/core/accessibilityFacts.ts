@@ -7,13 +7,10 @@
 export type BarrierId =
   | 'bike-cluster-1'
   | 'dead-end-pole'
-  | 'construction-fence'
   | 'silent-crosswalk'
-  | 'ebike-block'
-  | 'broken-tactile'
-  | 'bike-cluster-2';
+  | 'construction-fence';
 
-export type BumpMaterial = 'metal-bike' | 'concrete-pole' | 'fence' | 'ebike' | 'car-horn';
+export type BumpMaterial = 'metal-bike' | 'concrete-pole' | 'fence' | 'car-horn';
 
 export interface BarrierMeta {
   id: BarrierId;
@@ -64,7 +61,7 @@ export const LAW_ARTICLES = {
 } as const;
 
 /**
- * 7 处典型现实城市盲道微障碍档案
+ * 4 处最具代表性的城市盲道现实痛点（3 处典型障碍 + 1 处无声过街路口，张弛有度）
  */
 export const BARRIER_CATALOG: Record<BarrierId, BarrierMeta> = {
   'bike-cluster-1': {
@@ -72,7 +69,7 @@ export const BARRIER_CATALOG: Record<BarrierId, BarrierMeta> = {
     title: '违停共享单车群占道',
     shortTag: '占道共享单车',
     material: 'metal-bike',
-    collisionWhisper: '盲杖磕到了冰凉的车轮。三辆共享单车并排停在黄线上，街上没有人回头。',
+    collisionWhisper: '盲杖磕到了冰凉的车轮。一排共享单车横七竖八压在黄线上，街上没有人回头。',
     realityNote: '最常见的人为占道障碍：随手多推进半米的车轮，就能把整条盲道彻底锁死。',
     lawReference: LAW_ARTICLES.LAW_ART_28.title,
     remodelActionLabel: '挪入路边规范停车框',
@@ -91,18 +88,6 @@ export const BARRIER_CATALOG: Record<BarrierId, BarrierMeta> = {
     remodelResultNote: '按国标铺设转角提示圆点砖，顺畅引导绕过电线杆。',
     reportCategory: '盲道断头或直通电线杆/树穴',
   },
-  'construction-fence': {
-    id: 'construction-fence',
-    title: '无替代通道的施工围挡',
-    shortTag: '占道施工围挡',
-    material: 'fence',
-    collisionWhisper: '硬质施工围挡拦住了整条人行道，没有临时替代盲道，耳边只有车流轰鸣。',
-    realityNote: '《无障碍环境建设法》第 28 条规定：临时占用必须公告、设护栏并采取替代措施。',
-    lawReference: LAW_ARTICLES.LAW_ART_28.title,
-    remodelActionLabel: '移开围挡并恢复净宽',
-    remodelResultNote: '施工围挡收缩至合规边界，盲道连续畅通。',
-    reportCategory: '占道施工未设置无障碍替代通道',
-  },
   'silent-crosswalk': {
     id: 'silent-crosswalk',
     title: '缺少过街音响的无声红绿灯',
@@ -115,52 +100,25 @@ export const BARRIER_CATALOG: Record<BarrierId, BarrierMeta> = {
     remodelResultNote: '绿灯响起清脆双频节拍提示音，黑暗中也能安心确认放行时机。',
     reportCategory: '人行横道缺少过街音响提示装置',
   },
-  'ebike-block': {
-    id: 'ebike-block',
-    title: '横占斑马线出口的外卖电动车',
-    shortTag: '占道电动车',
-    material: 'ebike',
-    collisionWhisper: '刚迈出斑马线，盲杖就碰上了横停在坡道出口的外卖电动车，身后车声还在逼近。',
-    realityNote: '路口缘石坡道与盲道衔接处一旦被电动车堵死，视障者极易滞留在车流边缘。',
-    lawReference: LAW_ARTICLES.LAW_ART_28.title,
-    remodelActionLabel: '清理路口斜坡违停车辆',
-    remodelResultNote: '路口缘石坡道与盲道无缝衔接，安全步入人行道。',
-    reportCategory: '电动车占用路口盲道或缘石坡道',
-  },
-  'broken-tactile': {
-    id: 'broken-tactile',
-    title: '断裂缺失盲道与外摆占道',
-    shortTag: '盲道断裂/外摆',
+  'construction-fence': {
+    id: 'construction-fence',
+    title: '无替代通道的施工围挡',
+    shortTag: '占道施工围挡',
     material: 'fence',
-    collisionWhisper: '脚下突然变成一片陌生的平地。盲道消失了，商铺外摆围栏挡住了去路。',
-    realityNote: '整段盲道缺失或被商铺外摆桌椅覆盖，会让视障者在几十米内彻底失去方向参照。',
-    lawReference: LAW_ARTICLES.GB_50763_TACTILE.title,
-    remodelActionLabel: '撤除占道外摆并补全盲道',
-    remodelResultNote: '重新铺设 4mm 凸起条形行进盲道，连续通往前方街口。',
-    reportCategory: '盲道破损缺失或商铺外摆占道',
-  },
-  'bike-cluster-2': {
-    id: 'bike-cluster-2',
-    title: '药店门口最后一排违停单车',
-    shortTag: '门口违停单车',
-    material: 'metal-bike',
-    collisionWhisper: '离药店暖光只剩最后 20 米，又是一排把无障碍入口堵住的共享单车。',
-    realityNote: '“最后 20 米”往往最容易功亏一篑——公共服务场所出入口的盲道必须与市政盲道顺畅衔接。',
-    lawReference: LAW_ARTICLES.GB_50763_TACTILE.title,
-    remodelActionLabel: '清空药店无障碍入口',
-    remodelResultNote: '药店出入口圆点提示盲道清晰畅通，一路直达门前。',
-    reportCategory: '公共场所出入口盲道被车辆堵塞',
+    collisionWhisper: '离药店只剩最后几十米，硬质施工围挡却拦住了整条人行道，没有临时替代盲道。',
+    realityNote: '《无障碍环境建设法》第 28 条规定：临时占用必须公告、设护栏并采取替代措施。',
+    lawReference: LAW_ARTICLES.LAW_ART_28.title,
+    remodelActionLabel: '移开围挡并恢复净宽',
+    remodelResultNote: '施工围挡收缩至合规边界，盲道连续畅通直抵药店门前。',
+    reportCategory: '占道施工未设置无障碍替代通道',
   },
 } as const;
 
 export const ALL_BARRIER_IDS: readonly BarrierId[] = [
   'bike-cluster-1',
   'dead-end-pole',
-  'construction-fence',
   'silent-crosswalk',
-  'ebike-block',
-  'broken-tactile',
-  'bike-cluster-2',
+  'construction-fence',
 ] as const;
 
 export const HONEST_BOUNDARIES = {

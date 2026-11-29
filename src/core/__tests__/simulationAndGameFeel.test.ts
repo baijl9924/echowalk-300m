@@ -63,7 +63,7 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
   it('collides with bike-cluster-1 when walking straight along unfixed tactile paving', () => {
     let state = createSimulationState(createInitialRemodelState(), false);
     let bumpedBike = false;
-    for (let i = 0; i < 180; i += 1) {
+    for (let i = 0; i < 240; i += 1) {
       const res = stepSimulation(state, { ...IDLE_INPUT, moveX: 1 }, 1 / 60);
       state = res.state;
       if (res.events.some((e) => e.type === 'bump' && e.barrierId === 'bike-cluster-1')) {
@@ -185,18 +185,18 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
     expect(res.state.juice.trauma).toBeGreaterThanOrEqual(0.7);
   });
 
-  it('allows zero-bump arrival at 24h Pharmacy after remodeling all 7 barriers and following bypass around pole', () => {
+  it('allows zero-bump arrival at 24h Pharmacy after remodeling all 4 barriers and following bypass around pole', () => {
     let state = createSimulationState(createAllFixedRemodelState(), true);
     state.trafficLight.phase = 'green';
     state.trafficLight.timerSec = 30;
     state.cars = [];
 
-    // Follow the compliant tactile paving: east to x=465, south around pole to y=364, east to x=588, north to y=274, east to goal!
+    // Follow the compliant tactile paving: east to x=618, south around pole to y=364, east to x=740, north to y=274, east to goal!
     const waypoints = [
-      { x: 465, y: 274 },
-      { x: 465, y: 364 },
-      { x: 588, y: 364 },
-      { x: 588, y: 274 },
+      { x: 618, y: 274 },
+      { x: 618, y: 364 },
+      { x: 740, y: 364 },
+      { x: 740, y: 274 },
       { x: WORLD_CONFIG.GOAL_POS.x, y: WORLD_CONFIG.GOAL_POS.y },
     ];
     let wpIdx = 0;
@@ -241,7 +241,7 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
 
   it('guides player cleanly around bike-cluster-1 and back onto the tactile path when requesting passerby help', () => {
     let state = createSimulationState(createInitialRemodelState(), false);
-    state.player.x = 260;
+    state.player.x = 330;
     state.player.y = 274;
     let started = false;
     let finished = false;
@@ -264,9 +264,68 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
     expect(started).toBe(true);
     expect(finished).toBe(true);
     expect(state.guideAssist.active).toBe(false);
-    expect(state.player.x).toBeGreaterThan(370);
+    expect(state.player.x).toBeGreaterThan(440);
     expect(Math.abs(state.player.y - 274)).toBeLessThan(18);
     expect(state.metrics.bumps).toHaveLength(0);
+  });
+
+  it('triggers non-blocking rainy-night puddle splash once at ~95m without counting as a bump', () => {
+    let state = createSimulationState(createInitialRemodelState(), false);
+    state.player.x = 516;
+    state.player.y = 274;
+    let splashCount = 0;
+    for (let i = 0; i < 60; i += 1) {
+      const res = stepSimulation(state, { ...IDLE_INPUT, moveX: 1 }, 1 / 60);
+      state = res.state;
+      splashCount += res.events.filter((e) => e.type === 'puddle-splash').length;
+    }
+    expect(splashCount).toBe(1);
+    expect(state.storyMoments.puddleTriggered).toBe(true);
+    expect(state.metrics.bumps).toHaveLength(0);
+    expect(state.activeWhisper).toContain('积水');
+  });
+
+  it('triggers warm noodle shop / cafe sensory contrast whisper once at ~204m', () => {
+    let state = createSimulationState(createInitialRemodelState(), false);
+    state.player.x = 1044;
+    state.player.y = 274;
+    let warmCount = 0;
+    for (let i = 0; i < 30; i += 1) {
+      const res = stepSimulation(state, { ...IDLE_INPUT, moveX: 1 }, 1 / 60);
+      state = res.state;
+      warmCount += res.events.filter((e) => e.type === 'warm-shop').length;
+    }
+    expect(warmCount).toBe(1);
+    expect(state.storyMoments.warmShopTriggered).toBe(true);
+    expect(state.activeWhisper).toContain('面香');
+  });
+
+  it('triggers proactive kind stranger warning ahead of unremodeled construction fence without hijacking controls', () => {
+    let state = createSimulationState(createInitialRemodelState(), false);
+    state.player.x = 1142;
+    state.player.y = 274;
+    let kindTipCount = 0;
+    for (let i = 0; i < 30; i += 1) {
+      const res = stepSimulation(state, { ...IDLE_INPUT, moveX: 1 }, 1 / 60);
+      state = res.state;
+      kindTipCount += res.events.filter((e) => e.type === 'kind-tip').length;
+    }
+    expect(kindTipCount).toBe(1);
+    expect(state.storyMoments.kindTipTriggered).toBe(true);
+    expect(state.guideAssist.active).toBe(false);
+    expect(state.activeWhisper).toContain('施工围挡');
+
+    // Should NOT trigger when construction fence has already been remodeled!
+    let fixedState = createSimulationState(createAllFixedRemodelState(), true);
+    fixedState.player.x = 1142;
+    fixedState.player.y = 274;
+    let fixedTipCount = 0;
+    for (let i = 0; i < 30; i += 1) {
+      const res = stepSimulation(fixedState, { ...IDLE_INPUT, moveX: 1 }, 1 / 60);
+      fixedState = res.state;
+      fixedTipCount += res.events.filter((e) => e.type === 'kind-tip').length;
+    }
+    expect(fixedTipCount).toBe(0);
   });
 
   it('gently aligns slight heading drift along 4mm raised tactile grooves when walking forward on tactile-line', () => {

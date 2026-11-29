@@ -177,22 +177,14 @@ export function drawDaylightStreetWorld(
     }
   }
 
-  // Remodeled neatly parked bike bay markers (visible when bikes are moved out of tactile path!)
+  // Remodeled neatly parked bike bay marker (visible when shared bikes are moved off tactile path!)
   if (remodel['bike-cluster-1']) {
     ctx.strokeStyle = '#38C98A';
     ctx.lineWidth = 2;
-    ctx.strokeRect(272, 126, 92, 48);
+    ctx.strokeRect(342, 126, 92, 48);
     ctx.fillStyle = '#38C98A';
     ctx.font = '700 11px "PingFang SC", sans-serif';
-    ctx.fillText('规范单车框', 289, 154);
-  }
-  if (remodel['bike-cluster-2']) {
-    ctx.strokeStyle = '#38C98A';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(1352, 126, 86, 48);
-    ctx.fillStyle = '#38C98A';
-    ctx.font = '700 11px "PingFang SC", sans-serif';
-    ctx.fillText('规范停车框', 1367, 154);
+    ctx.fillText('规范单车框', 359, 154);
   }
 
   // 5. Detailed Street Obstacles

@@ -17,6 +17,7 @@ import {
   getSurfaceAt,
   pointInRect,
   pxToMeters,
+  RAIN_PUDDLE_RECT,
   WORLD_CONFIG,
 } from '../streetMap';
 
@@ -38,8 +39,8 @@ describe('accessibilityFacts.ts verified stats & legal citations', () => {
     expect(LAW_ARTICLES.GB_50763_TACTILE.summary).toContain('提示盲道');
   });
 
-  it('defines complete metadata for all 7 city blind-path barriers', () => {
-    expect(ALL_BARRIER_IDS).toHaveLength(7);
+  it('defines complete metadata for all 4 core city blind-path barriers (3 obstacles + 1 silent crosswalk)', () => {
+    expect(ALL_BARRIER_IDS).toHaveLength(4);
     for (const id of ALL_BARRIER_IDS) {
       const meta = BARRIER_CATALOG[id];
       expect(meta.id).toBe(id);
@@ -73,20 +74,18 @@ describe('streetMap.ts topology, GB 50763 tactile tiles & remodel state', () => 
       expect(next).toBeGreaterThan(prev);
       prev = next;
     }
-    expect(countFixedBarriers(remodel)).toBe(7);
+    expect(countFixedBarriers(remodel)).toBe(4);
     expect(prev).toBe(100);
     expect(computeAccessibilityConnectivity(createAllFixedRemodelState())).toBe(100);
   });
 
-  it('removes blocking shared bikes, fence, ebike, cafe & door bikes when remodeled', () => {
+  it('removes blocking shared bikes & construction fence when remodeled while keeping physical pole', () => {
     const initialObs = getActiveBlockingObstacles(createInitialRemodelState());
     const fixedObs = getActiveBlockingObstacles(createAllFixedRemodelState());
 
     expect(initialObs.some((o) => o.barrierId === 'bike-cluster-1')).toBe(true);
+    expect(initialObs.some((o) => o.barrierId === 'dead-end-pole')).toBe(true);
     expect(initialObs.some((o) => o.barrierId === 'construction-fence')).toBe(true);
-    expect(initialObs.some((o) => o.barrierId === 'ebike-block')).toBe(true);
-    expect(initialObs.some((o) => o.barrierId === 'broken-tactile')).toBe(true);
-    expect(initialObs.some((o) => o.barrierId === 'bike-cluster-2')).toBe(true);
 
     expect(fixedObs.filter((o) => o.barrierId !== undefined)).toHaveLength(0);
     // The physical pole still exists as a non-hazard object once tactile paving routes around it
@@ -116,11 +115,11 @@ describe('streetMap.ts topology, GB 50763 tactile tiles & remodel state', () => 
     expect(fixedSegs.filter((s) => s.id.startsWith('tactile-pole-dot-'))).toHaveLength(4);
   });
 
-  it('restores missing tactile stretch at x=1240 once broken-tactile is fixed', () => {
-    const unfixed = createInitialRemodelState();
-    const fixed = createAllFixedRemodelState();
-    expect(getSurfaceAt(1240, 274, unfixed)).toBe('asphalt');
-    expect(getSurfaceAt(1240, 274, fixed)).toBe('tactile-line');
+  it('places the non-blocking rainy-night puddle cleanly along the tactile stretch between bikes and pole', () => {
+    expect(RAIN_PUDDLE_RECT.x).toBeGreaterThan(420);
+    expect(RAIN_PUDDLE_RECT.x + RAIN_PUDDLE_RECT.w).toBeLessThan(650);
+    expect(pointInRect(RAIN_PUDDLE_RECT.x + 10, 274, RAIN_PUDDLE_RECT)).toBe(true);
+    expect(getSurfaceAt(1240, 274, createInitialRemodelState())).toBe('tactile-line');
   });
 
   it('classifies start dot pad, main tactile line, crosswalk, and plain asphalt accurately', () => {
@@ -132,7 +131,7 @@ describe('streetMap.ts topology, GB 50763 tactile tiles & remodel state', () => 
     expect(getSurfaceAt(1500, 274, remodel)).toBe('tactile-dot');
   });
 
-  it('places all 7 remodel pin positions strictly inside world bounds', () => {
+  it('places all 4 remodel pin positions strictly inside world bounds', () => {
     for (const id of ALL_BARRIER_IDS) {
       const p = BARRIER_PIN_POSITIONS[id];
       expect(p.x).toBeGreaterThan(32);
