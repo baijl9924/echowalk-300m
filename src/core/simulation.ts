@@ -313,8 +313,8 @@ export function createSimulationState(
       y: 500,
       vx: -240,
       vy: 0,
-      w: 68,
-      h: 32,
+      w: 28,
+      h: 16,
       passedPlayer: false,
     },
   ];
@@ -323,12 +323,12 @@ export function createSimulationState(
     initialCars.push({
       id: 2,
       axis: 'vertical',
-      x: WORLD_CONFIG.CROSSWALK_X + 26,
+      x: WORLD_CONFIG.CROSSWALK_X + 34,
       y: -30,
       vx: 0,
       vy: 272,
-      w: 36,
-      h: 66,
+      w: 16,
+      h: 28,
       passedPlayer: false,
     });
   }
@@ -735,28 +735,28 @@ export function stepSimulation(
       y: 494,
       vx: -255,
       vy: 0,
-      w: 70,
-      h: 34,
+      w: 28,
+      h: 16,
       passedPlayer: false,
     });
   }
 
-  // Steady two-lane evening cross-traffic during RED pedestrian light (unmistakable audio/headlight conflict!)
+  // Steady two-lane evening cross-traffic during RED pedestrian light (tightened hitbox matches real 3D sedan!)
   const verticalCars = state.cars.filter((c) => c.axis === 'vertical');
   const canSpawnNextVertical =
     verticalCars.length === 0 ||
     (verticalCars.length < 3 && verticalCars.every((c) => c.y > 125));
   if (tl.phase === 'red' && canSpawnNextVertical && tl.timerSec > 0.85) {
-    const laneOffset = state.nextCarId % 2 === 0 ? 16 : 68;
+    const laneOffset = state.nextCarId % 2 === 0 ? 28 : 80;
     state.cars.push({
       id: state.nextCarId++,
       axis: 'vertical',
       x: WORLD_CONFIG.CROSSWALK_X + laneOffset,
-      y: -78,
+      y: -60,
       vx: 0,
-      vy: laneOffset < 40 ? 255 : 276,
-      w: 42,
-      h: 72,
+      vy: laneOffset < 50 ? 255 : 276,
+      w: 16,
+      h: 28,
       passedPlayer: false,
     });
   }
@@ -1120,7 +1120,7 @@ export function stepSimulation(
     const hitCar = resolveCircleRect(
       state.player.x,
       state.player.y,
-      WORLD_CONFIG.PLAYER_RADIUS + 10,
+      WORLD_CONFIG.PLAYER_RADIUS + 3,
       carRect,
     );
     if (hitCar.collided && state.player.bumpCooldown <= 0) {
@@ -1324,23 +1324,23 @@ export function stepSimulation(
         {
           id: state.nextCarId++,
           axis: 'vertical',
-          x: WORLD_CONFIG.CROSSWALK_X + 16,
+          x: WORLD_CONFIG.CROSSWALK_X + 28,
           y: 12,
           vx: 0,
           vy: 255,
-          w: 42,
-          h: 72,
+          w: 16,
+          h: 28,
           passedPlayer: false,
         },
         {
           id: state.nextCarId++,
           axis: 'vertical',
-          x: WORLD_CONFIG.CROSSWALK_X + 68,
+          x: WORLD_CONFIG.CROSSWALK_X + 80,
           y: -115,
           vx: 0,
           vy: 276,
-          w: 42,
-          h: 72,
+          w: 16,
+          h: 28,
           passedPlayer: false,
         },
       );

@@ -41,7 +41,7 @@ export function PrologueTransition({ chapter, onComplete }: PrologueTransitionPr
       tabIndex={0}
       aria-label="序章过场，轻点或按空格跳过直接进入街道"
       onClick={finishOnce}
-      className="fixed inset-0 z-20 flex min-h-screen w-full cursor-pointer flex-col items-center justify-center overflow-hidden bg-[#03060c]/74 px-6 text-center backdrop-blur-[2px] select-none"
+      className="fixed inset-0 z-20 flex min-h-screen w-full cursor-pointer flex-col items-center justify-center overflow-hidden bg-gradient-to-b from-[#03060c]/50 via-[#03060c]/25 to-[#03060c]/60 px-6 text-center select-none"
     >
       <div className="relative z-10 max-w-2xl space-y-6">
         <div className="ink-dissolve-prologue flex flex-col items-center gap-3">

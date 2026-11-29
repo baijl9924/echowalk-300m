@@ -1114,6 +1114,50 @@ class EchoSoundEngine {
       osc.stop(t + 1.9);
     });
   }
+
+  /**
+   * Soft cinematic air-swell whoosh accompanying 3D chapter dives & scene fly-through warps ("穿越感").
+   */
+  public playSceneWarpWhoosh(intensity = 0.65): void {
+    const ctx = this.getReadyContext();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const amp = Math.max(0.03, Math.min(0.14, 0.095 * intensity));
+
+    // Silky bandpass air-stream sweep
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.setValueAtTime(1.1, now);
+    bp.frequency.setValueAtTime(190, now);
+    bp.frequency.exponentialRampToValueAtTime(640, now + 0.28);
+    bp.frequency.exponentialRampToValueAtTime(210, now + 0.72);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.001, now);
+    env.gain.linearRampToValueAtTime(amp, now + 0.22);
+    env.gain.exponentialRampToValueAtTime(0.001, now + 0.78);
+
+    src.connect(bp);
+    bp.connect(env);
+    env.connect(ctx.destination);
+    src.start(now, Math.random() * 2.5, 0.85);
+
+    // Subtle deep warm glass-resonance undertone
+    const osc = ctx.createOscillator();
+    const oEnv = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(146.83, now); // D3
+    osc.frequency.exponentialRampToValueAtTime(220, now + 0.34); // A3
+    oEnv.gain.setValueAtTime(0.001, now);
+    oEnv.gain.linearRampToValueAtTime(0.028 * intensity, now + 0.16);
+    oEnv.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
+    osc.connect(oEnv);
+    oEnv.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.72);
+  }
 }
 
 export const soundEngine = new EchoSoundEngine();

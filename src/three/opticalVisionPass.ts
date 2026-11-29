@@ -36,6 +36,8 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
   uniform float uCaneStrike;
   /** Soft coral vignette on collision */
   uniform float uImpactAlpha;
+  /** Cinematic radial motion-warp intensity [0..1] during chapter dive-in & scene fly-through transitions */
+  uniform float uWarp;
 
   varying vec2 vUv;
 
@@ -81,7 +83,7 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
     float clarity = clamp(uClarity, 0.0, 1.0);
 
     // Fast path: skip multi-tap optical blur entirely when in clear sighted / inspection / finale / role-swap view!
-    if (clarity >= 0.995 && uImpactAlpha <= 0.005) {
+    if (clarity >= 0.995 && uImpactAlpha <= 0.005 && uWarp <= 0.005) {
       gl_FragColor = vec4(sharp, 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -202,7 +204,25 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
     impaired += (noise - 0.5) * 0.012;
 
     // Smooth clarity blend (0 = impaired blind vision, 1 = clear sighted street on Reveal!)
-    vec3 finalCol = mix(impaired, sharp, clamp(uClarity, 0.0, 1.0));
+    vec3 finalCol = mix(impaired, sharp, clarity);
+
+    // Cinematic radial "穿越" fly-through optical warp (smooth zoom-streaks + subtle peripheral lens focus pull)
+    if (uWarp > 0.005) {
+      vec2 toCenter = vec2(0.5) - vUv;
+      float edgeMask = smoothstep(0.08, 0.72, distCenter);
+      float streakScale = uWarp * edgeMask * 0.095;
+      vec3 streak = finalCol * 0.34;
+      streak += texture(tScene, clamp(vUv + toCenter * streakScale * 0.35, vec2(0.002), vec2(0.998))).rgb * 0.24;
+      streak += texture(tScene, clamp(vUv + toCenter * streakScale * 0.72, vec2(0.002), vec2(0.998))).rgb * 0.22;
+      streak += texture(tScene, clamp(vUv + toCenter * streakScale * 1.15, vec2(0.002), vec2(0.998))).rgb * 0.20;
+      // Subtle peripheral warm/cool optical refraction tint + gentle tunnel focus framing
+      vec2 chromaOff = toCenter * uWarp * edgeMask * 0.014;
+      float rCh = texture(tScene, clamp(vUv + chromaOff, vec2(0.002), vec2(0.998))).r;
+      float bCh = texture(tScene, clamp(vUv - chromaOff, vec2(0.002), vec2(0.998))).b;
+      vec3 warpedCol = mix(streak, vec3(rCh, streak.g, bCh), 0.38);
+      finalCol = mix(finalCol, warpedCol, clamp(uWarp * 0.92, 0.0, 0.92));
+      finalCol *= 1.0 - edgeMask * uWarp * 0.32;
+    }
 
     // Restrained breath-tightening muted slate-crimson vignette on stumble (melancholic, not arcade flash!)
     if (uImpactAlpha > 0.005) {
@@ -245,6 +265,7 @@ export class OpticalVisionPass {
         uCanePulse: { value: 0 },
         uCaneStrike: { value: 0 },
         uImpactAlpha: { value: 0 },
+        uWarp: { value: 0 },
       },
       vertexShader: QUAD_VERTEX,
       fragmentShader: OPTICAL_VISION_FRAGMENT,
@@ -276,6 +297,7 @@ export class OpticalVisionPass {
       canePulse: number;
       caneStrike?: number;
       impactAlpha: number;
+      warp?: number;
     },
   ): void {
     this.material.uniforms.uTime.value = params.time;
@@ -284,6 +306,7 @@ export class OpticalVisionPass {
     this.material.uniforms.uCanePulse.value = params.canePulse;
     this.material.uniforms.uCaneStrike.value = params.caneStrike ?? 0;
     this.material.uniforms.uImpactAlpha.value = params.impactAlpha;
+    this.material.uniforms.uWarp.value = params.warp ?? 0;
 
     renderer.setRenderTarget(null);
     renderer.render(this.postScene, this.postCamera);

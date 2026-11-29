@@ -88,6 +88,7 @@ export function App() {
   const roleSwapDoneRef = useRef<boolean>(false);
   const soundCaptionRemainingRef = useRef<number>(0);
   const attractTimeRef = useRef<number>(0);
+  const prologueTimeRef = useRef<number>(0);
   const transformCgTimeRef = useRef<number>(0);
   const finaleTimeRef = useRef<number>(0);
   const autoCgTimerRef = useRef<number | null>(null);
@@ -216,6 +217,17 @@ export function App() {
   const selectInspectionBarrier = useCallback(
     (id: BarrierId) => {
       clearAutoCgTimer();
+      if (id !== activeBarrierRef.current) {
+        soundEngine.unlock();
+        soundEngine.playSceneWarpWhoosh(0.45);
+        world3dRef.current?.beginSceneWarp({
+          duration: 0.92,
+          arcHeight: 1.3,
+          fovKick: 8.5,
+          warpPeak: 0.52,
+          reducedMotion: !shakeEnabledRef.current,
+        });
+      }
       activeBarrierRef.current = id;
       setActiveBarrierId(id);
       inspectDragYawRef.current = 0;
@@ -229,6 +241,14 @@ export function App() {
     soundEngine.stopUrbanAmbience();
     soundEngine.stopFinaleWarmPad();
     soundEngine.stopSpeech();
+    soundEngine.playSceneWarpWhoosh(0.75);
+    world3dRef.current?.beginSceneWarp({
+      duration: 0.95,
+      arcHeight: 1.8,
+      fovKick: 12,
+      warpPeak: 0.68,
+      reducedMotion: !shakeEnabledRef.current,
+    });
     transformCgTimeRef.current = 0;
     setTransformCgElapsedSec(0);
     setPeekingClear(false);
@@ -241,6 +261,14 @@ export function App() {
     soundEngine.stopUrbanAmbience();
     soundEngine.stopSpeech();
     soundEngine.startFinaleWarmPad();
+    soundEngine.playSceneWarpWhoosh(0.7);
+    world3dRef.current?.beginSceneWarp({
+      duration: 1.25,
+      arcHeight: 2.0,
+      fovKick: 11,
+      warpPeak: 0.64,
+      reducedMotion: !shakeEnabledRef.current,
+    });
     finaleTimeRef.current = 0;
     setFinaleElapsedSec(0);
     setPeekingClear(false);
@@ -254,6 +282,16 @@ export function App() {
       soundEngine.stopUrbanAmbience();
       soundEngine.stopSpeech();
       soundEngine.startFinaleWarmPad();
+      if (showIntro) {
+        soundEngine.playSceneWarpWhoosh(0.65);
+        world3dRef.current?.beginSceneWarp({
+          duration: 1.2,
+          arcHeight: 1.7,
+          fovKick: 10,
+          warpPeak: 0.6,
+          reducedMotion: !shakeEnabledRef.current,
+        });
+      }
       const fresh = createRoleSwapState();
       roleSwapRef.current = fresh;
       setRoleSwap(fresh);
@@ -275,6 +313,14 @@ export function App() {
     soundEngine.stopUrbanAmbience();
     soundEngine.stopSpeech();
     soundEngine.startFinaleWarmPad();
+    soundEngine.playSceneWarpWhoosh(0.55);
+    world3dRef.current?.beginSceneWarp({
+      duration: 1.15,
+      arcHeight: 1.6,
+      fovKick: 9,
+      warpPeak: 0.55,
+      reducedMotion: !shakeEnabledRef.current,
+    });
     setPeekingClear(false);
     setScreen('epilogue');
   }, []);
@@ -360,6 +406,14 @@ export function App() {
     activeBarrierRef.current = firstUnfixed;
     setActiveBarrierId(firstUnfixed);
     inspectDragYawRef.current = 0;
+    soundEngine.playSceneWarpWhoosh(0.75);
+    world3dRef.current?.beginSceneWarp({
+      duration: 1.15,
+      arcHeight: 1.9,
+      fovKick: 12,
+      warpPeak: 0.72,
+      reducedMotion: !shakeEnabledRef.current,
+    });
     world3dRef.current?.resetInspectionCamera(firstUnfixed);
     setScreen('survey');
   }, [clearAutoCgTimer]);
@@ -398,6 +452,14 @@ export function App() {
           if (nextId) {
             autoCgTimerRef.current = window.setTimeout(() => {
               autoCgTimerRef.current = null;
+              soundEngine.playSceneWarpWhoosh(0.45);
+              world3dRef.current?.beginSceneWarp({
+                duration: 0.95,
+                arcHeight: 1.35,
+                fovKick: 8.5,
+                warpPeak: 0.52,
+                reducedMotion: !shakeEnabledRef.current,
+              });
               activeBarrierRef.current = nextId;
               setActiveBarrierId(nextId);
               inspectDragYawRef.current = 0;
@@ -545,14 +607,12 @@ export function App() {
       const realDt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
-      if (screen === 'title' || screen === 'prologue') {
+      if (screen === 'title') {
         attractTimeRef.current += realDt;
         const t = attractTimeRef.current;
 
         let targetClarity = 0;
-        if (screen === 'prologue') {
-          targetClarity = 0;
-        } else if (peekingClearRef.current) {
+        if (peekingClearRef.current) {
           targetClarity = 1;
         } else {
           // Showcase the crisp rainy 3D Chinese street for most of the Title Screen,
@@ -584,7 +644,7 @@ export function App() {
         }
 
         hudSyncAccum += realDt;
-        if (screen === 'title' && hudSyncAccum >= 0.35) {
+        if (hudSyncAccum >= 0.35) {
           hudSyncAccum = 0;
           const ch = getChapterByVisionMode(visionModeRef.current);
           setTitleClarityLabel(
@@ -593,6 +653,20 @@ export function App() {
               : clarityAnimRef.current < 0.25
                 ? `正在渐入 · ${ch.shortLabel}`
                 : '视界正在沉入暗夜…',
+          );
+        }
+      } else if (screen === 'prologue') {
+        attractTimeRef.current += realDt;
+        prologueTimeRef.current += realDt;
+        const diveProgress = Math.min(1, prologueTimeRef.current / 2.85);
+        if (is3DStage && world3dRef.current) {
+          world3dRef.current.renderPrologueDiveIn(
+            simRef.current.remodel,
+            diveProgress,
+            attractTimeRef.current,
+            realDt,
+            visionModeRef.current,
+            !shakeEnabledRef.current,
           );
         }
       } else if (screen === 'walk') {
@@ -707,10 +781,19 @@ export function App() {
             }
           } else if (ev.type === 'bump') {
             soundEngine.playBump(ev.material);
+            world3dRef.current?.triggerObstacleImpact(
+              ev.barrierId === 'bike-cluster-1'
+                ? 'bike'
+                : ev.barrierId === 'dead-end-pole'
+                  ? 'pole'
+                  : 'fence',
+              shakeEnabledRef.current,
+            );
             walkTarget2DRef.current = null;
             forceHudSync = true;
           } else if (ev.type === 'near-miss') {
             soundEngine.playBump('car-horn');
+            world3dRef.current?.triggerObstacleImpact('near-miss', shakeEnabledRef.current);
             nextCaption = { text: '急刹车声 · 轮胎划过湿柏油贴身刹停', tone: 'traffic' };
             walkTarget2DRef.current = null;
             forceHudSync = true;
@@ -1018,19 +1101,34 @@ export function App() {
           peekingClear={peekingClear}
           liveClarityLabel={titleClarityLabel}
           onSelectVisionMode={(mode) => {
+            soundEngine.unlock();
             setVisionMode(mode);
-            attractTimeRef.current = 5.2;
+            attractTimeRef.current = 0.6;
+            soundEngine.playSceneWarpWhoosh(0.58);
+            world3dRef.current?.triggerChapterWarp(mode, !shakeEnabledRef.current);
           }}
           onSetPeekingClear={setPeekingClear}
           onStartWalk={() => {
             soundEngine.unlock();
             soundEngine.resumeUrbanAmbience();
+            soundEngine.playSceneWarpWhoosh(0.92);
             setPeekingClear(false);
             const initial = createInitialRemodelState();
             setRemodel(initial);
+            prologueTimeRef.current = 0;
+            world3dRef.current?.capturePrologueStart();
             setScreen('prologue');
           }}
           onStartCrosswalkHighlight={() => {
+            soundEngine.unlock();
+            soundEngine.playSceneWarpWhoosh(0.85);
+            world3dRef.current?.beginSceneWarp({
+              duration: 1.15,
+              arcHeight: 2.2,
+              fovKick: 14,
+              warpPeak: 0.78,
+              reducedMotion: !shakeEnabledRef.current,
+            });
             setPeekingClear(false);
             const initial = createInitialRemodelState();
             setRemodel(initial);
@@ -1045,10 +1143,18 @@ export function App() {
             activeBarrierRef.current = 'bike-cluster-1';
             setActiveBarrierId('bike-cluster-1');
             inspectDragYawRef.current = 0;
-            world3dRef.current?.resetInspectionCamera('bike-cluster-1');
             soundEngine.unlock();
             soundEngine.stopUrbanAmbience();
             soundEngine.playRevealDawn();
+            soundEngine.playSceneWarpWhoosh(0.75);
+            world3dRef.current?.beginSceneWarp({
+              duration: 1.1,
+              arcHeight: 1.8,
+              fovKick: 12,
+              warpPeak: 0.7,
+              reducedMotion: !shakeEnabledRef.current,
+            });
+            world3dRef.current?.resetInspectionCamera('bike-cluster-1');
             setScreen('survey');
           }}
         />
@@ -1058,6 +1164,15 @@ export function App() {
         <PrologueTransition
           chapter={getChapterByVisionMode(visionMode)}
           onComplete={() => {
+            if (prologueTimeRef.current < 2.4) {
+              world3dRef.current?.beginSceneWarp({
+                duration: 0.65,
+                arcHeight: 0.55,
+                fovKick: 8,
+                warpPeak: 0.45,
+                reducedMotion: !shakeEnabledRef.current,
+              });
+            }
             startWalkRun(remodel, false, false);
           }}
         />
@@ -1117,10 +1232,26 @@ export function App() {
           onPlayFinaleCinema={startFinaleCinema}
           onRewalkInDarkness={() => {
             clearAutoCgTimer();
+            soundEngine.playSceneWarpWhoosh(0.8);
+            world3dRef.current?.beginSceneWarp({
+              duration: 1.1,
+              arcHeight: 1.9,
+              fovKick: 12,
+              warpPeak: 0.7,
+              reducedMotion: !shakeEnabledRef.current,
+            });
             startWalkRun(remodel, true);
           }}
           onOpenShareModal={() => setShareModalOpen(true)}
           onResetOriginalWalk={() => {
+            soundEngine.playSceneWarpWhoosh(0.8);
+            world3dRef.current?.beginSceneWarp({
+              duration: 1.1,
+              arcHeight: 1.9,
+              fovKick: 12,
+              warpPeak: 0.7,
+              reducedMotion: !shakeEnabledRef.current,
+            });
             const fresh = createInitialRemodelState();
             stage1SnapshotRef.current = null;
             roleSwapDoneRef.current = false;
@@ -1172,9 +1303,25 @@ export function App() {
           onToggleMute={() => setMuted((m) => !m)}
           onOpenShareModal={() => setShareModalOpen(true)}
           onRewalkManually={() => {
+            soundEngine.playSceneWarpWhoosh(0.85);
+            world3dRef.current?.beginSceneWarp({
+              duration: 1.15,
+              arcHeight: 2.1,
+              fovKick: 13,
+              warpPeak: 0.74,
+              reducedMotion: !shakeEnabledRef.current,
+            });
             startWalkRun(remodel, true, false, 'full-300m');
           }}
           onStartBlindReturn={() => {
+            soundEngine.playSceneWarpWhoosh(0.88);
+            world3dRef.current?.beginSceneWarp({
+              duration: 1.15,
+              arcHeight: 2.0,
+              fovKick: 14,
+              warpPeak: 0.78,
+              reducedMotion: !shakeEnabledRef.current,
+            });
             visionModeRef.current = 'light-perception';
             setVisionMode('light-perception');
             startWalkRun(createInitialRemodelState(), false, false, 'blind-return');

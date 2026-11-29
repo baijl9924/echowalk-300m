@@ -50,7 +50,7 @@ export const WORLD_CONFIG = {
   START_POS: { x: 90, y: 274 } as Point,
   GOAL_POS: { x: 1510, y: 170 } as Point,
   GOAL_RADIUS: 42,
-  PLAYER_RADIUS: 14,
+  PLAYER_RADIUS: 7,
   PIXELS_PER_METER: 1420 / 300, // 4.7333... px per real meter
 } as const;
 
@@ -165,25 +165,25 @@ export function getActiveBlockingObstacles(remodel: RemodelState): BlockingObsta
     },
   ];
 
-  // Barrier 1 (~62m): Shared bikes blocking the tactile line at x=356..420 (gives calm opening breather!)
+  // Barrier 1 (~62m): Shared bikes blocking the tactile line (tightened to match 3D bike rows so zero invisible air-wall!)
   if (!remodel['bike-cluster-1']) {
     obstacles.push({
       id: 'obs-bike-cluster-1',
       barrierId: 'bike-cluster-1',
       kind: 'bikes',
       label: '违停共享单车群',
-      rect: { x: 356, y: 214, w: 64, h: 116 },
+      rect: { x: 368, y: 218, w: 38, h: 108 },
     });
   }
 
-  // Barrier 2 (~124m): Concrete utility pole right on the unfixed tactile line.
+  // Barrier 2 (~124m): Concrete utility pole right on the unfixed tactile line (tightly wraps the pole & stone curb).
   // Even after remodel, the pole physically remains — tactile paving properly detours around it (GB 50763)!
   obstacles.push({
     id: 'obs-dead-end-pole',
     barrierId: remodel['dead-end-pole'] ? undefined : 'dead-end-pole',
     kind: 'pole',
     label: remodel['dead-end-pole'] ? '已做盲道绕行的电线杆' : '断头盲道直撞电线杆',
-    rect: { x: 660, y: 252, w: 34, h: 48 },
+    rect: { x: 666, y: 258, w: 22, h: 32 },
   });
 
   // Barrier 4 (~248m, after crosswalk + warm shop + kind passerby tip): Construction fence blocking upper/center sidewalk
@@ -282,7 +282,7 @@ export function getActiveTactileSegments(remodel: RemodelState): TactileSegment[
       id: 'tactile-dead-end-into-pole',
       kind: 'line',
       orientation: 'horizontal',
-      rect: { x: 604, y, w: 56, h },
+      rect: { x: 604, y, w: 62, h },
     });
   }
 

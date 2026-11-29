@@ -495,4 +495,37 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
     }
     expect(sawRefound).toBe(true);
   });
+
+  it('tightened obstacle & car hitboxes eliminate premature invisible air-walls before bikes and cars', () => {
+    // Player should be able to walk right up to x >= 358 (within ~1.5m of front bike row at x=368) without stopping early
+    let state = createSimulationState(createInitialRemodelState(), false);
+    state.player.x = 340;
+    state.player.y = 274;
+    for (let i = 0; i < 40; i += 1) {
+      const res = stepSimulation(state, { ...IDLE_INPUT, moveX: 1 }, 1 / 60);
+      state = res.state;
+      if (res.events.some((e) => e.type === 'bump')) break;
+    }
+    expect(state.player.x).toBeGreaterThanOrEqual(358);
+
+    // Crosswalk car ~28px away from player should NOT trigger premature invisible near-miss
+    const carState = createSimulationState();
+    carState.player.x = WORLD_CONFIG.CROSSWALK_X + 10;
+    carState.player.y = 274;
+    carState.cars = [
+      {
+        id: 101,
+        axis: 'vertical',
+        x: WORLD_CONFIG.CROSSWALK_X + 46,
+        y: 260,
+        vx: 0,
+        vy: 255,
+        w: 16,
+        h: 28,
+        passedPlayer: false,
+      },
+    ];
+    const farRes = stepSimulation(carState, IDLE_INPUT, 1 / 60);
+    expect(farRes.events.some((e) => e.type === 'near-miss')).toBe(false);
+  });
 });

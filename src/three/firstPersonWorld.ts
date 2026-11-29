@@ -50,46 +50,59 @@ function buildRealisticBike(frameColorHex: number): THREE.Group {
   });
   const seatMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
 
-  // Wheels + silver hubs
+  // Wheels resting cleanly on y = 0 (outer radius = 0.35 + 0.048 = 0.398m -> zero ground clipping!)
+  const wheelY = 0.398;
   const tireGeo = new THREE.TorusGeometry(0.35, 0.048, 10, 22);
-  const hubGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.08, 10);
-  for (const wx of [-0.58, 0.58]) {
+  const hubGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.08, 10);
+  for (const wx of [-0.56, 0.56]) {
     const tire = new THREE.Mesh(tireGeo, tireMat);
-    tire.position.set(wx, 0.36, 0);
+    tire.position.set(wx, wheelY, 0);
     const hub = new THREE.Mesh(hubGeo, rimMat);
     hub.rotation.x = Math.PI / 2;
-    hub.position.set(wx, 0.36, 0);
+    hub.position.set(wx, wheelY, 0);
     bike.add(tire, hub);
   }
 
-  // Frame tubes
-  const tube1 = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1.18, 8), frameMat);
-  tube1.rotation.z = Math.PI / 2;
-  tube1.position.set(0, 0.78, 0);
+  // Clean joined diamond frame (no protruding tubes or clipping basket)
+  const topTube = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.66, 8), frameMat);
+  topTube.rotation.z = Math.PI / 2 - 0.06;
+  topTube.position.set(0.04, 0.86, 0);
 
-  const tube2 = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.88, 8), frameMat);
-  tube2.rotation.z = 0.74;
-  tube2.position.set(0.16, 0.56, 0);
+  const downTube = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.72, 8), frameMat);
+  downTube.rotation.z = 0.82;
+  downTube.position.set(0.11, 0.65, 0);
 
-  const seatPost = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.82, 8), frameMat);
+  const chainStay = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.46, 8), frameMat);
+  chainStay.rotation.z = Math.PI / 2;
+  chainStay.position.set(-0.34, 0.41, 0);
+
+  const seatStay = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.54, 8), frameMat);
+  seatStay.rotation.z = -0.58;
+  seatStay.position.set(-0.42, 0.64, 0);
+
+  const seatPost = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.026, 0.66, 8), frameMat);
   seatPost.rotation.z = -0.22;
-  seatPost.position.set(-0.26, 0.68, 0);
+  seatPost.position.set(-0.23, 0.72, 0);
 
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.07, 0.16), seatMat);
-  seat.position.set(-0.34, 1.07, 0);
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.065, 0.15), seatMat);
+  seat.position.set(-0.32, 1.05, 0);
 
-  const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.86, 8), frameMat);
-  fork.rotation.z = 0.24;
-  fork.position.set(0.49, 0.7, 0);
+  const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.024, 0.68, 8), frameMat);
+  fork.rotation.z = 0.28;
+  fork.position.set(0.46, 0.71, 0);
 
-  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.64, 8), rimMat);
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.14, 8), rimMat);
+  stem.position.set(0.36, 1.04, 0);
+
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.6, 8), rimMat);
   handle.rotation.x = Math.PI / 2;
-  handle.position.set(0.42, 1.08, 0);
+  handle.position.set(0.36, 1.1, 0);
 
-  const basket = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.28, 0.44), frameMat);
-  basket.position.set(0.58, 0.94, 0);
+  // Basket mounted cleanly ahead of the headtube (zero fork intersection)
+  const basket = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.36), frameMat);
+  basket.position.set(0.56, 0.94, 0);
 
-  bike.add(tube1, tube2, seatPost, seat, fork, handle, basket);
+  bike.add(topTube, downTube, chainStay, seatStay, seatPost, seat, fork, stem, handle, basket);
   return bike;
 }
 
@@ -188,16 +201,25 @@ function buildRealisticCar(axis: 'horizontal' | 'vertical', bodyColorHex: number
   const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.68, 1.66), glassMat);
   cabin.position.set(-0.18, 1.32, 0);
 
-  // 4 tires
+  // 4 rotating wheels with silver rims (exposed in userData.wheels for velocity-driven spin!)
   const wheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.24, 14);
+  const spokeMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.75 });
+  const spokeGeo = new THREE.BoxGeometry(0.46, 0.25, 0.08);
+  const wheelGroups: THREE.Group[] = [];
   for (const wx of [-1.35, 1.35]) {
     for (const wz of [-0.94, 0.94]) {
+      const wg = new THREE.Group();
+      wg.position.set(wx, 0.36, wz);
       const wheel = new THREE.Mesh(wheelGeo, tireMat);
       wheel.rotation.x = Math.PI / 2;
-      wheel.position.set(wx, 0.36, wz);
-      car.add(wheel);
+      const spoke = new THREE.Mesh(spokeGeo, spokeMat);
+      spoke.rotation.x = Math.PI / 2;
+      wg.add(wheel, spoke);
+      car.add(wg);
+      wheelGroups.push(wg);
     }
   }
+  car.userData.wheels = wheelGroups;
 
   // Twin bright headlights (+X front) + volumetric headlight cones!
   const beamGeo = new THREE.ConeGeometry(1.75, 10.5, 14, 1, true);
@@ -221,6 +243,7 @@ function buildRealisticCar(axis: 'horizontal' | 'vertical', bodyColorHex: number
   }
 
   car.add(lower, cabin);
+  car.scale.setScalar(1.16);
 
   // Horizontal cars travel West (-X); vertical crosswalk cars travel South (+Z)
   if (axis === 'horizontal') {
@@ -246,10 +269,19 @@ function buildUmbrellaPedestrian(umbrellaHex: number, coatHex: number, hasPhoneG
     side: THREE.DoubleSide,
   });
 
+  // Hip-pivoted legs so pedestrians walk with natural alternating stride instead of gliding stiffly!
+  const legLPivot = new THREE.Group();
+  legLPivot.position.set(-0.085, 0.78, 0);
   const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.78, 8), pantsMat);
-  legL.position.set(-0.08, 0.39, 0);
+  legL.position.set(0, -0.39, 0);
+  legLPivot.add(legL);
+
+  const legRPivot = new THREE.Group();
+  legRPivot.position.set(0.085, 0.78, 0);
   const legR = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.78, 8), pantsMat);
-  legR.position.set(0.08, 0.39, 0);
+  legR.position.set(0, -0.39, 0);
+  legRPivot.add(legR);
+
   const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.23, 0.76, 10), coatMat);
   torso.position.set(0, 1.12, 0);
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), skinMat);
@@ -269,8 +301,11 @@ function buildUmbrellaPedestrian(umbrellaHex: number, coatHex: number, hasPhoneG
   canopy.position.set(0.12, 1.56, 0.04);
   umbrella.add(shaft, canopy);
 
-  person.add(legL, legR, torso, head, umbrella);
+  person.add(legLPivot, legRPivot, torso, head, umbrella);
   person.userData.umbrella = umbrella;
+  person.userData.legL = legLPivot;
+  person.userData.legR = legRPivot;
+  person.userData.torso = torso;
 
   // Subtle glowing smartphone screen held by indifferent commuter
   if (hasPhoneGlow) {
@@ -452,6 +487,36 @@ export class FirstPersonSonarWorld {
   private readonly dioramaTrailGroup = new THREE.Group();
   private readonly dioramaMarkers = new Map<BarrierId, DioramaMarkerRig>();
   private readonly shockwaves: ShockwaveFx[] = [];
+  private readonly bikeObstacleMeshes: THREE.Group[] = [];
+  private readonly remodelPopGroups = new Map<BarrierId, THREE.Group>();
+  private readonly activeRemodelPops: Array<{ id: BarrierId; age: number; duration: number }> = [];
+  private bikeRattleTimer = 0;
+  private impactRoll = 0;
+  private impactPitch = 0;
+  private impactFov = 0;
+  private chapterBlend = 0;
+  private chapterTarget = 0;
+  private chapterWarpAge = 99;
+  private chapterWarpDuration = 0.88;
+  private chapterWarpReduced = false;
+  private readonly sceneBridge = {
+    active: false,
+    elapsed: 0,
+    duration: 1.05,
+    fromPos: new THREE.Vector3(),
+    fromQuat: new THREE.Quaternion(),
+    fromFov: 66,
+    arcHeight: 1.8,
+    fovKick: 12,
+    warpPeak: 0.72,
+  };
+  private readonly prologueDiveFrom = {
+    pos: new THREE.Vector3(62, 1.72, 65.5),
+    quat: new THREE.Quaternion(),
+    fov: 66,
+  };
+  private readonly tmpPos = new THREE.Vector3();
+  private readonly tmpQuat = new THREE.Quaternion();
   private dioramaCamPos = new THREE.Vector3(175, 68, 148);
   private dioramaLookAt = new THREE.Vector3(175, 2, 52);
   private dioramaInitialized = false;
@@ -1276,16 +1341,16 @@ export class FirstPersonSonarWorld {
     adLight.position.set(busStopX, 2.1, swBot - 2.0);
     this.scene.add(roof, adPanel, adLight);
 
-    // Decorative parked bicycles along north shopfront walls (makes street feel genuinely lived-in!)
+    // Decorative parked bicycles neatly perpendicular along north shopfront walls (zero pair overlap!)
     const wallBikeColors = [0xfacc15, 0x38bdf8, 0x22c55e, 0xe2e8f0];
     for (let i = 0; i < 12; i += 1) {
       const bx = 28 + i * 25;
       if (bx > cwX - 6 && bx < cwX + cwW + 6) continue;
       for (let j = 0; j < 2; j += 1) {
         const b = buildRealisticBike(wallBikeColors[(i + j) % wallBikeColors.length]);
-        b.position.set(bx + j * 1.4, 0, swTop + 1.8 + (j % 2) * 0.4);
-        b.rotation.y = (j === 0 ? 0.18 : -0.22);
-        b.scale.setScalar(1.22);
+        b.position.set(bx + j * 1.75, 0, swTop + 2.35 + (j % 2) * 0.18);
+        b.rotation.y = Math.PI / 2 + (j === 0 ? 0.14 : -0.16);
+        b.scale.setScalar(1.08);
         this.scene.add(b);
       }
     }
@@ -1399,6 +1464,8 @@ export class FirstPersonSonarWorld {
       this.dynamicGroup.remove(this.dynamicGroup.children[0]);
     }
     this.blinkingCones.length = 0;
+    this.bikeObstacleMeshes.length = 0;
+    this.remodelPopGroups.clear();
 
     // Swap sidewalk surface dynamically to newly repaved warm sandstone granite once barriers are renovated!
     const allRenovated =
@@ -1488,6 +1555,7 @@ export class FirstPersonSonarWorld {
 
     // #1 Remodeled Shared Bike Parking Bay + Municipal Signboard
     if (remodel['bike-cluster-1']) {
+      const grp = new THREE.Group();
       const bayX = toM(388);
       const bayZ = toM(178);
       const bayW = toM(88);
@@ -1511,7 +1579,7 @@ export class FirstPersonSonarWorld {
       leftBar.position.set(bayX - bayW / 2, 0.025, bayZ);
       const rightBar = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.035, bayD), bayBorderMat);
       rightBar.position.set(bayX + bayW / 2, 0.025, bayZ);
-      this.dynamicGroup.add(bayFloor, topBar, botBar, leftBar, rightBar);
+      grp.add(bayFloor, topBar, botBar, leftBar, rightBar);
 
       // Standing illuminated municipal sign right beside the bike bay ("非机动车规范停放区")
       const signPost = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 2.55, 8), metalPostMat);
@@ -1527,7 +1595,7 @@ export class FirstPersonSonarWorld {
       );
       signBoard.position.set(bayX - bayW / 2 - 0.8, 2.35, bayZ + bayD / 2 - 0.3);
       signBoard.rotation.y = -0.35;
-      this.dynamicGroup.add(signPost, signBoard);
+      grp.add(signPost, signBoard);
 
       const neatColors = [0xfacc15, 0x38bdf8, 0x22c55e, 0xfacc15, 0x38bdf8, 0x22c55e];
       for (let i = 0; i < 6; i += 1) {
@@ -1535,34 +1603,40 @@ export class FirstPersonSonarWorld {
         const bike = buildRealisticBike(neatColors[i]);
         bike.position.set(bx, 0, bayZ);
         bike.rotation.y = Math.PI / 2;
-        bike.scale.setScalar(1.22);
-        this.dynamicGroup.add(bike);
+        bike.scale.setScalar(1.12);
+        grp.add(bike);
       }
+      this.remodelPopGroups.set('bike-cluster-1', grp);
+      this.dynamicGroup.add(grp);
     }
 
-    // #2 Remodeled Utility Pole Landscaped Green Planter
+    // #2 Remodeled Utility Pole Landscaped Green Planter (matches tightened pole curb footprint cleanly)
     if (remodel['dead-end-pole']) {
+      const grp = new THREE.Group();
       const px = toM(677);
-      const pz = toM(276);
+      const pz = toM(274);
       const timberBorderMat = new THREE.MeshStandardMaterial({ color: 0xa16207, roughness: 0.75 });
       const shrubMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.85 });
-      const planterFrame = new THREE.Mesh(new THREE.BoxGeometry(toM(42), 0.38, toM(56)), timberBorderMat);
+      const planterFrame = new THREE.Mesh(new THREE.BoxGeometry(toM(28), 0.38, toM(38)), timberBorderMat);
       planterFrame.position.set(px, 0.19, pz);
-      this.dynamicGroup.add(planterFrame);
+      grp.add(planterFrame);
       for (const [ox, oz] of [
-        [-2.2, -3.4],
-        [2.2, -3.4],
-        [-2.2, 3.4],
-        [2.2, 3.4],
+        [-1.35, -2.15],
+        [1.35, -2.15],
+        [-1.35, 2.15],
+        [1.35, 2.15],
       ]) {
-        const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 1), shrubMat);
-        bush.position.set(px + ox, 0.75, pz + oz);
-        this.dynamicGroup.add(bush);
+        const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.82, 1), shrubMat);
+        bush.position.set(px + ox, 0.72, pz + oz);
+        grp.add(bush);
       }
+      this.remodelPopGroups.set('dead-end-pole', grp);
+      this.dynamicGroup.add(grp);
     }
 
     // #3 Remodeled Audible Crosswalk Tactile Acoustic Pillars on Both Curbs ("过街音响提示柱")
     if (remodel['silent-crosswalk']) {
+      const grp = new THREE.Group();
       const emeraldGlowMat = new THREE.MeshBasicMaterial({ color: 0x38c98a });
       const darkHousingMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.38, metalness: 0.55 });
       for (const postWorldX of [818, 978]) {
@@ -1584,12 +1658,15 @@ export class FirstPersonSonarWorld {
         plaque.position.set(ax, 1.72, az - 0.1);
         const wash = new THREE.PointLight(0x38c98a, 14, 16, 1.5);
         wash.position.set(ax, 2.6, az + 1.5);
-        this.dynamicGroup.add(pillar, speakerCap, plaque, wash);
+        grp.add(pillar, speakerCap, plaque, wash);
       }
+      this.remodelPopGroups.set('silent-crosswalk', grp);
+      this.dynamicGroup.add(grp);
     }
 
     // #4 Remodeled Construction Zone: Warm Illuminated Walkway Bollards & Tidy Benches
     if (remodel['construction-fence']) {
+      const grp = new THREE.Group();
       const benchWoodMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.72 });
       const bollardBodyMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.6 });
       const bollardGlowMat = new THREE.MeshBasicMaterial({ color: 0xfde68a });
@@ -1600,19 +1677,21 @@ export class FirstPersonSonarWorld {
         body.position.set(bx, 0.46, bz);
         const lampHead = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.22, 10), bollardGlowMat);
         lampHead.position.set(bx, 0.96, bz);
-        this.dynamicGroup.add(body, lampHead);
+        grp.add(body, lampHead);
       }
       const warmStripLight = new THREE.PointLight(0xfde68a, 24, 24, 1.4);
       warmStripLight.position.set(toM(1276), 2.4, toM(226));
-      this.dynamicGroup.add(warmStripLight);
+      grp.add(warmStripLight);
 
       for (const benchX of [1248, 1304]) {
         const seat = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.16, 1.0), benchWoodMat);
         seat.position.set(toM(benchX), 0.56, toM(182));
         const back = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.55, 0.14), benchWoodMat);
         back.position.set(toM(benchX), 0.92, toM(178));
-        this.dynamicGroup.add(seat, back);
+        grp.add(seat, back);
       }
+      this.remodelPopGroups.set('construction-fence', grp);
+      this.dynamicGroup.add(grp);
     }
 
     // 2. Realistic Sculpted 3D Street Obstacles
@@ -1635,24 +1714,42 @@ export class FirstPersonSonarWorld {
       const d = toM(obs.rect.h);
 
       if (obs.kind === 'bikes') {
-        // Dense, chaotic tangle of 11 shared bikes choking the yellow blind path (no lonely 3-bike gaps!)
-        const bikeColors = [0xfacc15, 0x38bdf8, 0x22c55e, 0xfacc15, 0x38bdf8];
-        const count = 11;
-        for (let idx = 0; idx < count; idx += 1) {
-          const frac = idx / (count - 1) - 0.5; // -0.5 .. +0.5 across full collision width
-          const dz = frac * d * 0.92;
-          const dx = ((idx % 3) - 1) * 1.15 + Math.sin(idx * 2.1) * 0.45;
-          const bike = buildRealisticBike(bikeColors[idx % bikeColors.length]);
-          bike.position.set(cx + dx, 0, cz + dz);
-          bike.rotation.y = Math.PI / 2 + Math.sin(idx * 1.9) * 0.55;
-          // Realistic messy sideways lean (rotation.x tilts laterally without pitching wheels underground!)
-          if (idx === 5) {
-            bike.rotation.x = 0.78;
-            bike.position.y = 0.14;
-          } else if (idx % 3 === 0) {
-            bike.rotation.x = idx % 2 === 0 ? 0.22 : -0.18;
-          }
-          bike.scale.setScalar(1.36);
+        // Two staggered, non-overlapping rows of shared bikes spanning the exact collision footprint
+        // (guaranteed >= 3.0m spacing between neighbors -> ZERO wheel-through-wheel or ground clipping,
+        // and front row lines up right against the tightened hitbox so there is ZERO invisible air wall!)
+        const bikeSpecs: Array<{
+          dx: number;
+          dz: number;
+          yaw: number;
+          leanX: number;
+          y: number;
+          color: number;
+        }> = [
+          // Front row (west edge, x ≈ cx - 2.35m, directly facing the approaching walker)
+          { dx: -2.45, dz: -9.2, yaw: 1.32, leanX: 0.08, y: 0, color: 0xfacc15 },
+          { dx: -2.15, dz: -5.1, yaw: 1.78, leanX: -0.07, y: 0, color: 0x38bdf8 },
+          { dx: -2.55, dz: -0.9, yaw: 1.44, leanX: 0.09, y: 0, color: 0x22c55e },
+          { dx: -2.25, dz: 3.3, yaw: 1.88, leanX: -0.08, y: 0, color: 0xfacc15 },
+          { dx: -2.40, dz: 7.5, yaw: 1.26, leanX: 0.07, y: 0, color: 0x38bdf8 },
+          // Back row (east edge, x ≈ cx + 2.25m, offset halfway along Z)
+          { dx: 2.15, dz: -7.2, yaw: 1.66, leanX: -0.08, y: 0, color: 0x22c55e },
+          { dx: 2.45, dz: -3.0, yaw: 1.24, leanX: 0.08, y: 0, color: 0xfacc15 },
+          { dx: 2.20, dz: 1.2, yaw: 1.84, leanX: -0.09, y: 0, color: 0x38bdf8 },
+          { dx: 2.45, dz: 5.4, yaw: 1.42, leanX: 0.07, y: 0, color: 0x22c55e },
+          { dx: 2.10, dz: 9.4, yaw: 1.72, leanX: -0.07, y: 0, color: 0xfacc15 },
+          // One knocked-over shared bike lying flat on its side cleanly in the middle gap right on the yellow line!
+          { dx: -0.15, dz: -0.1, yaw: 0.34, leanX: Math.PI / 2, y: 0.24, color: 0xfacc15 },
+        ];
+        for (const spec of bikeSpecs) {
+          const bike = buildRealisticBike(spec.color);
+          bike.position.set(cx + spec.dx, spec.y, cz + spec.dz);
+          bike.rotation.y = spec.yaw;
+          bike.rotation.x = spec.leanX;
+          bike.scale.setScalar(1.12);
+          bike.userData.baseLeanX = spec.leanX;
+          bike.userData.baseYaw = spec.yaw;
+          bike.userData.isFallen = spec.leanX > 1.0;
+          this.bikeObstacleMeshes.push(bike);
           this.dynamicGroup.add(bike);
         }
       } else if (obs.kind === 'pole') {
@@ -1758,6 +1855,216 @@ export class FirstPersonSonarWorld {
     this.groundEchoMat.color.setHex(struckObstacle ? 0xf97316 : 0xf4b83a);
   }
 
+  /**
+   * Title-screen chapter switch warp ("卷壹 ↔ 卷贰 穿越感"):
+   * smoothly sweeps the camera angle between chapters with a brief dolly-zoom FOV breath & radial optical warp.
+   */
+  public triggerChapterWarp(mode: VisionModeId, reducedMotion = false): void {
+    this.chapterTarget = mode === 'light-perception' ? 1 : 0;
+    this.chapterWarpAge = 0;
+    this.chapterWarpDuration = reducedMotion ? 0.38 : 0.88;
+    this.chapterWarpReduced = reducedMotion;
+  }
+
+  /**
+   * Snapshot the exact live 3D camera pose before a screen switch so the next scene
+   * seamlessly flies in along an arched Steadicam path with subtle FOV surge & radial speed-warp ("穿越感").
+   */
+  public beginSceneWarp(opts?: {
+    duration?: number;
+    arcHeight?: number;
+    fovKick?: number;
+    warpPeak?: number;
+    reducedMotion?: boolean;
+  }): void {
+    const reduced = opts?.reducedMotion ?? false;
+    this.sceneBridge.active = true;
+    this.sceneBridge.elapsed = 0;
+    this.sceneBridge.duration = reduced ? 0.35 : (opts?.duration ?? 1.05);
+    this.sceneBridge.fromPos.copy(this.camera.position);
+    this.sceneBridge.fromQuat.copy(this.camera.quaternion);
+    this.sceneBridge.fromFov = this.camera.fov;
+    this.sceneBridge.arcHeight = reduced ? 0.2 : (opts?.arcHeight ?? 1.85);
+    this.sceneBridge.fovKick = reduced ? 0 : (opts?.fovKick ?? 11);
+    this.sceneBridge.warpPeak = reduced ? 0.15 : (opts?.warpPeak ?? 0.68);
+  }
+
+  /** Snapshot current Title Screen pose right as user clicks Start so Prologue flies smoothly into their eyes! */
+  public capturePrologueStart(): void {
+    this.sceneBridge.active = false;
+    this.prologueDiveFrom.pos.copy(this.camera.position);
+    this.prologueDiveFrom.quat.copy(this.camera.quaternion);
+    this.prologueDiveFrom.fov = this.camera.fov;
+  }
+
+  /**
+   * Game-feel Medium/Large-tier 3D physical impact feedback (camera roll kick, stumble pitch dip,
+   * FOV recoil & shared-bike harmonic metal rattle; always damps cleanly back to exact 0).
+   */
+  public triggerObstacleImpact(
+    kind: 'bike' | 'pole' | 'fence' | 'near-miss',
+    shakeEnabled = true,
+  ): void {
+    if (kind === 'bike') {
+      this.bikeRattleTimer = 0.72;
+    }
+    if (!shakeEnabled) return;
+    const sign = this.caneSweepDir >= 0 ? 1 : -1;
+    if (kind === 'near-miss') {
+      this.impactRoll = sign * 0.068;
+      this.impactPitch = -0.052;
+      this.impactFov = 8.5;
+    } else if (kind === 'bike') {
+      this.impactRoll = sign * 0.036;
+      this.impactPitch = -0.042;
+      this.impactFov = 3.2;
+    } else {
+      this.impactRoll = sign * 0.044;
+      this.impactPitch = -0.046;
+      this.impactFov = 4.2;
+    }
+  }
+
+  private animatePedestrianMesh(
+    mesh: THREE.Group,
+    timeSec: number,
+    walking: boolean,
+    phase: number,
+  ): void {
+    const legL = mesh.userData.legL as THREE.Object3D | undefined;
+    const legR = mesh.userData.legR as THREE.Object3D | undefined;
+    const torso = mesh.userData.torso as THREE.Object3D | undefined;
+    const umb = mesh.userData.umbrella as THREE.Object3D | undefined;
+    if (walking) {
+      const cycle = timeSec * 5.6 + phase;
+      const stride = Math.sin(cycle) * 0.44;
+      if (legL) legL.rotation.x = stride;
+      if (legR) legR.rotation.x = -stride;
+      if (torso) torso.rotation.y = Math.sin(cycle) * 0.08;
+      if (umb) umb.rotation.z = Math.sin(cycle * 0.5) * 0.045;
+      mesh.position.y = Math.abs(Math.sin(cycle)) * 0.048;
+    } else {
+      if (legL) legL.rotation.x *= 0.85;
+      if (legR) legR.rotation.x *= 0.85;
+      if (torso) torso.rotation.y *= 0.85;
+      mesh.position.y = 0;
+    }
+  }
+
+  private spinCarWheels(mesh: THREE.Group, speedMps: number, dt: number): void {
+    const wheels = mesh.userData.wheels as THREE.Group[] | undefined;
+    if (!wheels) return;
+    const dAngle = (Math.abs(speedMps) / 0.36) * dt;
+    for (const w of wheels) {
+      w.rotation.z -= dAngle;
+    }
+  }
+
+  private animateLivingStreet(timeSec: number, dt: number, speedScale = 1): void {
+    const sDt = dt * speedScale;
+    for (const ac of this.ambientCars) {
+      ac.mesh.position.x += ac.speedMps * sDt;
+      if (ac.speedMps < 0 && ac.mesh.position.x < ac.minX) ac.mesh.position.x = ac.maxX;
+      if (ac.speedMps > 0 && ac.mesh.position.x > ac.maxX) ac.mesh.position.x = ac.minX;
+      ac.mesh.position.y = -0.14 + Math.sin(timeSec * 14 + ac.mesh.position.x * 0.4) * 0.012;
+      this.spinCarWheels(ac.mesh, ac.speedMps, sDt);
+    }
+    for (const ped of this.pedestrians) {
+      ped.mesh.position.x += ped.speedMps * sDt;
+      if (ped.speedMps < 0 && ped.mesh.position.x < ped.minX) ped.mesh.position.x = ped.maxX;
+      if (ped.speedMps > 0 && ped.mesh.position.x > ped.maxX) ped.mesh.position.x = ped.minX;
+      this.animatePedestrianMesh(ped.mesh, timeSec * speedScale, true, ped.phase);
+    }
+  }
+
+  /**
+   * Step procedural juice animations (remodel easeOutBack spring pops, bike bump rattle, impact damping)
+   * and blend any active 3D scene-switch Steadicam warp bridge cleanly onto `this.camera`.
+   * Returns radial optical warp intensity [0..1] for `OpticalVisionPass`.
+   */
+  private applySceneBridgeAndStepFx(realDt: number, baseFov = 66, extraWarp = 0): number {
+    const dt = Math.min(0.05, Math.max(0.001, realDt));
+
+    // 1. Live Remodel easeOutBack pop-in (game-feel squash/stretch overshoot, snaps cleanly to (1,1,1)!)
+    for (let i = this.activeRemodelPops.length - 1; i >= 0; i -= 1) {
+      const pop = this.activeRemodelPops[i];
+      pop.age += dt;
+      const grp = this.remodelPopGroups.get(pop.id);
+      if (pop.age >= pop.duration) {
+        if (grp) grp.scale.set(1, 1, 1);
+        this.activeRemodelPops.splice(i, 1);
+        continue;
+      }
+      if (grp) {
+        const p = Math.min(1, pop.age / pop.duration);
+        const c1 = 1.70158;
+        const c3 = c1 + 1;
+        const easeBack = 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2);
+        const sy = Math.max(0.05, easeBack);
+        const sxz = 1 + (1 - sy) * 0.12;
+        grp.scale.set(sxz, sy, sxz);
+      }
+    }
+
+    // 2. Shared-bike damped harmonic rattle when bumped in Walk mode
+    if (this.bikeRattleTimer > 0) {
+      this.bikeRattleTimer = Math.max(0, this.bikeRattleTimer - dt);
+      const decay = this.bikeRattleTimer / 0.72;
+      for (let i = 0; i < this.bikeObstacleMeshes.length; i += 1) {
+        const bike = this.bikeObstacleMeshes[i];
+        const baseLean = (bike.userData.baseLeanX as number) ?? 0;
+        const isFallen = Boolean(bike.userData.isFallen);
+        if (this.bikeRattleTimer === 0) {
+          bike.rotation.x = baseLean;
+        } else if (!isFallen) {
+          bike.rotation.x = baseLean + Math.sin(this.bikeRattleTimer * 34 + i * 1.1) * decay * decay * 0.16;
+        }
+      }
+    }
+
+    // 3. Smooth frame-rate-independent damping of impact roll/pitch/FOV back to exact 0
+    this.impactRoll = THREE.MathUtils.damp(this.impactRoll, 0, 9.5, dt);
+    this.impactPitch = THREE.MathUtils.damp(this.impactPitch, 0, 9.0, dt);
+    this.impactFov = THREE.MathUtils.damp(this.impactFov, 0, 8.5, dt);
+    if (Math.abs(this.impactRoll) < 1e-4) this.impactRoll = 0;
+    if (Math.abs(this.impactPitch) < 1e-4) this.impactPitch = 0;
+    if (Math.abs(this.impactFov) < 1e-3) this.impactFov = 0;
+
+    let desiredFov = baseFov + this.impactFov;
+    let warpOut = extraWarp;
+
+    // 4. Unified 3D Scene-Switch Steadicam Fly-Through Bridge ("穿越感")
+    if (this.sceneBridge.active) {
+      this.sceneBridge.elapsed += dt;
+      const raw = Math.min(1, this.sceneBridge.elapsed / Math.max(0.1, this.sceneBridge.duration));
+      // Smooth easeInOutCubic spline for cinematic acceleration + soft landing
+      const t = raw < 0.5 ? 4 * raw * raw * raw : 1 - Math.pow(-2 * raw + 2, 3) / 2;
+      const bell = Math.sin(raw * Math.PI);
+
+      this.tmpPos.copy(this.camera.position);
+      this.tmpQuat.copy(this.camera.quaternion);
+
+      this.camera.position.lerpVectors(this.sceneBridge.fromPos, this.tmpPos, t);
+      this.camera.position.y += bell * this.sceneBridge.arcHeight;
+      this.camera.quaternion.slerpQuaternions(this.sceneBridge.fromQuat, this.tmpQuat, t);
+
+      desiredFov =
+        THREE.MathUtils.lerp(this.sceneBridge.fromFov, desiredFov, t) +
+        bell * this.sceneBridge.fovKick;
+      warpOut = Math.max(warpOut, Math.pow(bell, 1.35) * this.sceneBridge.warpPeak);
+
+      if (raw >= 1) {
+        this.sceneBridge.active = false;
+      }
+    }
+
+    if (Math.abs(this.camera.fov - desiredFov) > 0.015) {
+      this.camera.fov = desiredFov;
+      this.camera.updateProjectionMatrix();
+    }
+    return Math.min(1, warpOut);
+  }
+
   public resize(width: number, height: number): void {
     if (width <= 0 || height <= 0) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -1799,10 +2106,14 @@ export class FirstPersonSonarWorld {
     this.camera.position.set(px + shakeLat, EYE_HEIGHT_M + bobY + shakeVert, pz);
 
     const lookDist = 12;
+    const effPitch = pitchRad + this.impactPitch;
     const lx = px + Math.cos(state.player.angle) * lookDist;
     const lz = pz + Math.sin(state.player.angle) * lookDist;
-    const ly = EYE_HEIGHT_M + bobY + Math.sin(pitchRad) * lookDist + shakeVert * 0.5;
+    const ly = EYE_HEIGHT_M + bobY + Math.sin(effPitch) * lookDist + shakeVert * 0.5;
     this.camera.lookAt(lx, ly, lz);
+    if (this.impactRoll !== 0) {
+      this.camera.rotateZ(this.impactRoll);
+    }
 
     // 2. Animate 3D White Cane with Realistic Left-Right Orientation & Mobility Arc Sweep + Contact Recoil
     if (this.caneTapAnim > 0) {
@@ -1870,33 +2181,25 @@ export class FirstPersonSonarWorld {
     }
     posAttr.needsUpdate = true;
 
-    // Animate continuously streaming ambient main-road cars & indifferent umbrella pedestrians
-    for (const ac of this.ambientCars) {
-      ac.mesh.position.x += ac.speedMps * realDt;
-      if (ac.speedMps < 0 && ac.mesh.position.x < ac.minX) ac.mesh.position.x = ac.maxX;
-      if (ac.speedMps > 0 && ac.mesh.position.x > ac.maxX) ac.mesh.position.x = ac.minX;
-    }
-    for (const ped of this.pedestrians) {
-      ped.mesh.position.x += ped.speedMps * realDt;
-      if (ped.speedMps < 0 && ped.mesh.position.x < ped.minX) ped.mesh.position.x = ped.maxX;
-      if (ped.speedMps > 0 && ped.mesh.position.x > ped.maxX) ped.mesh.position.x = ped.minX;
-      ped.mesh.position.y = Math.abs(Math.sin(state.timeSec * 5.2 + ped.phase)) * 0.05;
-    }
+    // Animate continuously streaming ambient main-road cars (spinning wheels!) & striding umbrella pedestrians
+    this.animateLivingStreet(state.timeSec, realDt, 1.0);
 
-    // Sync Helpful Stranger guiding you half a step ahead during "向路人求助"
+    // Sync Helpful Stranger guiding you half a step ahead during "向路人求助" with real leg stride
     if (state.guideAssist.active) {
       this.helperStranger.visible = true;
+      const helperWalking = state.guideAssist.stage === 'escorting';
       this.helperStranger.position.set(
         toM(state.guideAssist.helperX),
-        Math.abs(Math.sin(state.timeSec * 5.8)) * 0.045,
+        0,
         toM(state.guideAssist.helperY),
       );
       this.helperStranger.rotation.y = -state.player.angle + Math.PI / 2;
+      this.animatePedestrianMesh(this.helperStranger, state.timeSec, helperWalking, 0.7);
     } else {
       this.helperStranger.visible = false;
     }
 
-    // 3. Sync 3D Moving Sedans with Headlight Beams
+    // 3. Sync 3D Moving Sedans with Headlight Beams & Velocity-Driven Spinning Wheels
     const activeIds = new Set<number>();
     for (const car of state.cars) {
       activeIds.add(car.id);
@@ -1908,6 +2211,8 @@ export class FirstPersonSonarWorld {
         this.carMeshes.set(car.id, mesh);
       }
       mesh.position.set(toM(car.x + car.w / 2), 0, toM(car.y + car.h / 2));
+      const carSpeedMps = Math.hypot(car.vx, car.vy) * PX_TO_M;
+      this.spinCarWheels(mesh, carSpeedMps, realDt);
     }
     for (const [id, mesh] of this.carMeshes.entries()) {
       if (!activeIds.has(id)) {
@@ -1928,6 +2233,8 @@ export class FirstPersonSonarWorld {
       this.audibleBeaconRing.visible = false;
     }
 
+    const warp = this.applySceneBridgeAndStepFx(realDt, 66);
+
     // 5. Two-Pass Render:
     // Pass 1 -> Render rich PBR 3D Chinese street into linear HalfFloat offscreen RenderTarget
     const prevTM = this.renderer.toneMapping;
@@ -1944,13 +2251,14 @@ export class FirstPersonSonarWorld {
       canePulse: this.canePulse,
       caneStrike: this.caneStruck,
       impactAlpha: state.juice.impactTintAlpha,
+      warp,
     });
   }
 
   /**
-   * Full-bleed 100vw x 100vh opening cinema camera for the Title Screen & Prologue:
-   * glides down the living rainy Chinese evening street past lit high-rises, walking umbrellas,
-   * sweeping headlights, and the chaotic wall of 11 shared bikes choking the yellow tactile path!
+   * Full-bleed 100vw x 100vh opening cinema camera for the Title Screen:
+   * smoothly sweeps between Chapter 1 (卷壹 · warm wet street & tangled bikes) and Chapter 2 (卷贰 · deeper
+   * nocturnal silhouette corridor) with a tactile dolly-zoom FOV & radial warp pulse whenever you switch tabs!
    */
   public renderAttractCinema(
     remodel: RemodelState,
@@ -1973,21 +2281,56 @@ export class FirstPersonSonarWorld {
     this.homeboundBeacon.visible = false;
     this.groundEchoRing.visible = false;
 
-    // Cinematic 3/4 street-level establishing dolly:
-    // Positioned slightly south-right of the wet blind path looking diagonally northeast across
-    // the glistening yellow tactile tiles, the 11 tangled shared bikes bathed in golden rain-cone light,
-    // glowing 3D shop awnings + vertical Chinese neon sign blades, umbrella commuters & night skyline —
-    // keeping the entire visual hero cleanly framed in the right 65% of the viewport beside the Title Card!
+    const dt = Math.min(0.05, Math.max(0.001, realDt));
+    this.chapterBlend = THREE.MathUtils.damp(this.chapterBlend, this.chapterTarget, 4.2, dt);
+
+    // Chapter tab click "穿越" dolly-zoom FOV breath & radial optical pulse
+    let chapterFovKick = 0;
+    let chapterWarp = 0;
+    let chapterPush = 0;
+    if (this.chapterWarpAge < this.chapterWarpDuration) {
+      this.chapterWarpAge = Math.min(this.chapterWarpDuration, this.chapterWarpAge + dt);
+      const u = this.chapterWarpAge / this.chapterWarpDuration;
+      const bell = Math.sin(u * Math.PI);
+      if (!this.chapterWarpReduced) {
+        chapterFovKick = bell * 10.5;
+        chapterWarp = Math.pow(bell, 1.25) * 0.68;
+        chapterPush = bell * 3.4;
+      } else {
+        chapterWarp = bell * 0.2;
+      }
+    }
+
+    // Chapter 1 (卷壹): warm 3/4 street framing showing wet granite sheen, tactile strip, bikes & shopfronts.
+    // Chapter 2 (卷贰): glides deeper along the corridor into the shadowy silent-crosswalk horizon.
     const cycle = (timeSec * 0.045) % 1;
     const drift = Math.sin(cycle * Math.PI);
-    const camX = 58.0 + drift * 11.5;
-    const camZ = 66.2 - drift * 2.2 + Math.sin(timeSec * 0.28) * 0.65;
-    const camY = 1.72 + Math.sin(timeSec * 0.45) * 0.05;
+    const ch1X = 58.0 + drift * 11.5;
+    const ch1Z = 66.2 - drift * 2.2 + Math.sin(timeSec * 0.28) * 0.65;
+    const ch1Y = 1.72 + Math.sin(timeSec * 0.45) * 0.05;
+    const ch1LookX = 84.5 + drift * 6.0;
+    const ch1LookY = 2.35;
+    const ch1LookZ = 48.0 + Math.cos(timeSec * 0.22) * 0.8;
+
+    const ch2X = 96.0 + drift * 14.0;
+    const ch2Z = 63.0 + Math.sin(timeSec * 0.24) * 0.9;
+    const ch2Y = 1.62 + Math.sin(timeSec * 0.4) * 0.04;
+    const ch2LookX = 148.0 + drift * 8.0;
+    const ch2LookY = 1.95;
+    const ch2LookZ = 56.5 + Math.cos(timeSec * 0.2) * 0.7;
+
+    const b = this.chapterBlend;
+    const camX = THREE.MathUtils.lerp(ch1X, ch2X, b) + chapterPush;
+    const camY = THREE.MathUtils.lerp(ch1Y, ch2Y, b) + (chapterPush > 0 ? chapterPush * 0.14 : 0);
+    const camZ = THREE.MathUtils.lerp(ch1Z, ch2Z, b);
+    const lookX = THREE.MathUtils.lerp(ch1LookX, ch2LookX, b);
+    const lookY = THREE.MathUtils.lerp(ch1LookY, ch2LookY, b);
+    const lookZ = THREE.MathUtils.lerp(ch1LookZ, ch2LookZ, b);
 
     this.camera.position.set(camX, camY, camZ);
-    this.camera.lookAt(84.5 + drift * 6.0, 2.35, 48.0 + Math.cos(timeSec * 0.22) * 0.8);
+    this.camera.lookAt(lookX, lookY, lookZ);
 
-    // Keep construction beacons, rain streaks, streaming cars & umbrella pedestrians alive at 60fps!
+    // Keep construction beacons, rain streaks, streaming cars & striding pedestrians alive at 60fps!
     const blinkOn = Math.sin(timeSec * 4.0) > 0;
     for (const m of this.blinkingCones) {
       m.color.setHex(blinkOn ? 0xffbb22 : 0x5c3700);
@@ -2011,18 +2354,8 @@ export class FirstPersonSonarWorld {
     }
     posAttr.needsUpdate = true;
 
-    for (const ac of this.ambientCars) {
-      ac.mesh.position.x += ac.speedMps * realDt;
-      if (ac.speedMps < 0 && ac.mesh.position.x < ac.minX) ac.mesh.position.x = ac.maxX;
-      if (ac.speedMps > 0 && ac.mesh.position.x > ac.maxX) ac.mesh.position.x = ac.minX;
-    }
-    for (const ped of this.pedestrians) {
-      ped.mesh.position.x += ped.speedMps * realDt;
-      if (ped.speedMps < 0 && ped.mesh.position.x < ped.minX) ped.mesh.position.x = ped.maxX;
-      if (ped.speedMps > 0 && ped.mesh.position.x > ped.maxX) ped.mesh.position.x = ped.minX;
-      ped.mesh.position.y = Math.abs(Math.sin(timeSec * 5.2 + ped.phase)) * 0.05;
-    }
-
+    this.animateLivingStreet(timeSec, realDt, 1.0);
+    const warp = this.applySceneBridgeAndStepFx(realDt, 66 + chapterFovKick, chapterWarp);
     const softPulse = Math.max(0, 1 - ((timeSec * 0.35) % 1) * 1.4);
 
     const prevTM = this.renderer.toneMapping;
@@ -2037,6 +2370,104 @@ export class FirstPersonSonarWorld {
       clarity: clarityFactor,
       canePulse: softPulse * 0.7,
       impactAlpha: 0,
+      warp,
+    });
+  }
+
+  /**
+   * Prologue First-Person "穿越入戏" Dive-In:
+   * physically flies the camera from the Title Screen's establishing street shot along a sweeping
+   * elevated rain-street arc with dynamic FOV surge & radial optical speed-warp straight into the
+   * player's eyes at the start of the 300m blind path — ZERO hard cut into Walk!
+   */
+  public renderPrologueDiveIn(
+    remodel: RemodelState,
+    progress01: number,
+    timeSec: number,
+    realDt: number,
+    visionMode: VisionModeId,
+    reducedMotion = false,
+  ): void {
+    const remodelKey = Object.values(remodel)
+      .map((v) => (v ? '1' : '0'))
+      .join('');
+    if (remodelKey !== this.currentRemodelKey) {
+      this.currentRemodelKey = remodelKey;
+      this.rebuildDynamicStreet(remodel);
+    }
+
+    this.setAtmosphereMode(false);
+    this.canePivot.visible = progress01 > 0.72;
+    this.helperStranger.visible = false;
+    this.homeboundBeacon.visible = false;
+    this.groundEchoRing.visible = false;
+
+    const u = Math.max(0, Math.min(1, progress01));
+    // EaseInOutCubic spatial flight curve
+    const t = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+    const bell = Math.sin(u * Math.PI);
+
+    // Exact landing pose matching frame 0 of Walk (START_POS facing east at natural eye pitch -0.055)
+    const endX = toM(WORLD_CONFIG.START_POS.x);
+    const endY = EYE_HEIGHT_M;
+    const endZ = toM(WORLD_CONFIG.START_POS.y);
+    this.camera.position.set(endX, endY, endZ);
+    this.camera.lookAt(endX + 12, endY + Math.sin(-0.055) * 12, endZ);
+    this.tmpQuat.copy(this.camera.quaternion);
+    this.tmpPos.set(endX, endY, endZ);
+
+    // Arc gracefully over the wet neon street and swoop straight into the walker's eyes!
+    this.camera.position.lerpVectors(this.prologueDiveFrom.pos, this.tmpPos, t);
+    if (!reducedMotion) {
+      this.camera.position.y += bell * 2.4;
+      this.camera.position.z += bell * 2.2;
+    }
+    this.camera.quaternion.slerpQuaternions(this.prologueDiveFrom.quat, this.tmpQuat, t);
+
+    const fov = reducedMotion ? 66 : 66 + bell * 16.5;
+    const warp = reducedMotion ? bell * 0.18 : Math.pow(bell, 1.2) * 0.85;
+    // Stay crisp through the first 35% of the dive, then gently sink into the chosen visual perspective!
+    const diveClarity = Math.max(0, Math.min(1, 1 - Math.max(0, (u - 0.34) / 0.56)));
+
+    if (this.canePivot.visible) {
+      const caneRise = Math.min(1, (u - 0.72) / 0.28);
+      this.canePivot.rotation.set(-(1 - caneRise) * 0.45, 0, 0);
+    }
+
+    const posAttr = this.drizzleGeo.getAttribute('position') as THREE.BufferAttribute;
+    const arr = posAttr.array as Float32Array;
+    const dropCount = this.drizzleOffsets.length / 3;
+    for (let i = 0; i < dropCount; i += 1) {
+      let y = this.drizzleOffsets[i * 3 + 1] - realDt * 13.5;
+      if (y < 0.1) y += 14.0;
+      this.drizzleOffsets[i * 3 + 1] = y;
+      const x = this.camera.position.x + this.drizzleOffsets[i * 3];
+      const z = this.camera.position.z + this.drizzleOffsets[i * 3 + 2];
+      arr[i * 6] = x;
+      arr[i * 6 + 1] = y;
+      arr[i * 6 + 2] = z;
+      arr[i * 6 + 3] = x - 0.08;
+      arr[i * 6 + 4] = y - 0.52;
+      arr[i * 6 + 5] = z;
+    }
+    posAttr.needsUpdate = true;
+
+    this.animateLivingStreet(timeSec, realDt, 1.0);
+    const finalWarp = this.applySceneBridgeAndStepFx(realDt, fov, warp);
+
+    const prevTM = this.renderer.toneMapping;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.setRenderTarget(this.opticalPass.getTarget());
+    this.renderer.render(this.scene, this.camera);
+
+    this.renderer.toneMapping = prevTM;
+    this.opticalPass.renderToScreen(this.renderer, {
+      time: timeSec,
+      visionModeCode: VISION_MODES[visionMode].shaderCode,
+      clarity: diveClarity,
+      canePulse: u > 0.78 ? (u - 0.78) * 2.5 : 0,
+      impactAlpha: 0,
+      warp: finalWarp,
     });
   }
 
@@ -2122,18 +2553,9 @@ export class FirstPersonSonarWorld {
     this.camera.position.set(camX, EYE_HEIGHT_M + 0.14 + bob, camZ);
     this.camera.lookAt(camX + ldx, 1.52 + bob * 0.5, camZ + ldz);
 
-    // Keep distant main-road cars & evening pedestrians gently alive
-    for (const ac of this.ambientCars) {
-      ac.mesh.position.x += ac.speedMps * realDt * 0.75;
-      if (ac.speedMps < 0 && ac.mesh.position.x < ac.minX) ac.mesh.position.x = ac.maxX;
-      if (ac.speedMps > 0 && ac.mesh.position.x > ac.maxX) ac.mesh.position.x = ac.minX;
-    }
-    for (const ped of this.pedestrians) {
-      ped.mesh.position.x += ped.speedMps * realDt * 0.7;
-      if (ped.speedMps < 0 && ped.mesh.position.x < ped.minX) ped.mesh.position.x = ped.maxX;
-      if (ped.speedMps > 0 && ped.mesh.position.x > ped.maxX) ped.mesh.position.x = ped.minX;
-      ped.mesh.position.y = Math.abs(Math.sin(elapsedSec * 4.2 + ped.phase)) * 0.04;
-    }
+    // Keep distant main-road cars & evening pedestrians gently alive with spinning wheels & stride
+    this.animateLivingStreet(elapsedSec, realDt, 0.72);
+    const warp = this.applySceneBridgeAndStepFx(realDt, 66);
 
     const prevTM = this.renderer.toneMapping;
     this.renderer.toneMapping = THREE.NoToneMapping;
@@ -2147,6 +2569,7 @@ export class FirstPersonSonarWorld {
       clarity: 1.0,
       canePulse: 0,
       impactAlpha: 0,
+      warp,
     });
   }
 
@@ -2238,7 +2661,7 @@ export class FirstPersonSonarWorld {
     this.helperStranger.visible = true;
     this.helperStranger.position.copy(this.roleSwapHelperPos);
     const helperMoving = this.roleSwapHelperPos.distanceTo(helperTarget) > 0.08 || walking;
-    this.helperStranger.position.y = helperMoving ? Math.abs(Math.sin(timeSec * 6.4 + 1)) * 0.035 : 0;
+    this.animatePedestrianMesh(this.helperStranger, timeSec, helperMoving, 1.0);
     const faceTarget = phase === 'ask' || phase === 'describe' || phase === 'thanks' ? npc.position : null;
     if (faceTarget && !walking) {
       const dx = faceTarget.x - this.roleSwapHelperPos.x;
@@ -2290,17 +2713,8 @@ export class FirstPersonSonarWorld {
     this.camera.position.copy(this.roleSwapCamPos);
     this.camera.lookAt(this.roleSwapLook);
 
-    for (const ac of this.ambientCars) {
-      ac.mesh.position.x += ac.speedMps * realDt * 0.75;
-      if (ac.speedMps < 0 && ac.mesh.position.x < ac.minX) ac.mesh.position.x = ac.maxX;
-      if (ac.speedMps > 0 && ac.mesh.position.x > ac.maxX) ac.mesh.position.x = ac.minX;
-    }
-    for (const ped of this.pedestrians) {
-      ped.mesh.position.x += ped.speedMps * realDt * 0.7;
-      if (ped.speedMps < 0 && ped.mesh.position.x < ped.minX) ped.mesh.position.x = ped.maxX;
-      if (ped.speedMps > 0 && ped.mesh.position.x > ped.maxX) ped.mesh.position.x = ped.minX;
-      ped.mesh.position.y = Math.abs(Math.sin(timeSec * 4.2 + ped.phase)) * 0.04;
-    }
+    this.animateLivingStreet(timeSec, realDt, 0.72);
+    const warp = this.applySceneBridgeAndStepFx(realDt, 66);
 
     const prevTM = this.renderer.toneMapping;
     this.renderer.toneMapping = THREE.NoToneMapping;
@@ -2313,6 +2727,7 @@ export class FirstPersonSonarWorld {
       clarity: 1.0,
       canePulse: 0,
       impactAlpha: 0,
+      warp,
     });
   }
 
@@ -2437,6 +2852,8 @@ export class FirstPersonSonarWorld {
       m.color.setHex(blinkOn ? 0xffbb22 : 0x5c3700);
     }
 
+    const warp = this.applySceneBridgeAndStepFx(realDt, 66);
+
     const prevTM = this.renderer.toneMapping;
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.setRenderTarget(this.opticalPass.getTarget());
@@ -2449,6 +2866,7 @@ export class FirstPersonSonarWorld {
       clarity: 1.0,
       canePulse: 0,
       impactAlpha: 0,
+      warp,
     });
   }
 
@@ -2662,6 +3080,18 @@ export class FirstPersonSonarWorld {
    * right on the 3D landmark being remodeled!
    */
   public triggerRemodelShockwave(id: BarrierId): void {
+    // Queue game-feel easeOutBack overshoot spring pop-in on the newly built street facility!
+    const existingIdx = this.activeRemodelPops.findIndex((p) => p.id === id);
+    if (existingIdx >= 0) {
+      this.activeRemodelPops[existingIdx].age = 0;
+    } else {
+      this.activeRemodelPops.push({ id, age: 0, duration: 0.54 });
+    }
+    const popGrp = this.remodelPopGroups.get(id);
+    if (popGrp) {
+      popGrp.scale.set(1.12, 0.05, 1.12);
+    }
+
     const pos = BARRIER_PIN_POSITIONS[id];
     const wx = toM(pos.x);
     const wz = toM(pos.y);
@@ -2951,22 +3381,13 @@ export class FirstPersonSonarWorld {
       posAttr.needsUpdate = true;
     }
 
-    for (const ac of this.ambientCars) {
-      ac.mesh.position.x += ac.speedMps * dt * 0.8;
-      if (ac.speedMps < 0 && ac.mesh.position.x < ac.minX) ac.mesh.position.x = ac.maxX;
-      if (ac.speedMps > 0 && ac.mesh.position.x > ac.maxX) ac.mesh.position.x = ac.minX;
-    }
-    for (const ped of this.pedestrians) {
-      ped.mesh.position.x += ped.speedMps * dt * 0.72;
-      if (ped.speedMps < 0 && ped.mesh.position.x < ped.minX) ped.mesh.position.x = ped.maxX;
-      if (ped.speedMps > 0 && ped.mesh.position.x > ped.maxX) ped.mesh.position.x = ped.minX;
-      ped.mesh.position.y = Math.abs(Math.sin(state.timeSec * 4.5 + ped.phase)) * 0.04;
-    }
+    this.animateLivingStreet(state.timeSec, dt, 0.78);
     const blinkOn = Math.sin(state.timeSec * 4.6) > 0;
     for (const m of this.blinkingCones) {
       m.color.setHex(blinkOn ? 0xffbb22 : 0x5c3700);
     }
     this.stepShockwaves(dt);
+    const warp = this.applySceneBridgeAndStepFx(dt, 66);
 
     const prevTM = this.renderer.toneMapping;
     this.renderer.toneMapping = THREE.NoToneMapping;
@@ -2979,6 +3400,7 @@ export class FirstPersonSonarWorld {
       clarity: 1.0,
       canePulse: 0,
       impactAlpha: 0,
+      warp,
     });
   }
 
