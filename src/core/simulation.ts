@@ -134,8 +134,19 @@ export interface GuideAssistState {
   helperY: number;
 }
 
+export type CaneProbeMaterial = 'metal' | 'concrete' | 'fence' | 'puddle' | 'clear';
+
 export type SimEvent =
-  | { type: 'sonar'; x: number; y: number; surface: SurfaceType; manual: boolean }
+  | {
+      type: 'sonar';
+      x: number;
+      y: number;
+      surface: SurfaceType;
+      manual: boolean;
+      probeMaterial?: CaneProbeMaterial;
+      struckObstacle?: boolean;
+      probeCaption?: string;
+    }
   | { type: 'bump'; barrierId?: BarrierId; x: number; y: number; material: BumpMaterial; whisper: string }
   | { type: 'near-miss'; x: number; y: number; whisper: string }
   | { type: 'crosswalk-chirp'; x: number; y: number }
@@ -1305,30 +1316,115 @@ export function stepSimulation(
         72,
         state.metrics.sonarTaps,
       );
+    }
 
-      // Practical Orientation & Mobility cane-tap directional feedback when solo in darkness!
-      if (!state.guideAssist.active && state.whisperTimer <= 1.2) {
-        const probeX = state.player.x + Math.cos(state.player.angle) * 44;
-        const probeY = state.player.y + Math.sin(state.player.angle) * 44;
-        const closeAhead = obstacles.find(
-          (obs) =>
-            obs.barrierId &&
-            probeX >= obs.rect.x - 14 &&
-            probeX <= obs.rect.x + obs.rect.w + 14 &&
-            probeY >= obs.rect.y - 14 &&
-            probeY <= obs.rect.y + obs.rect.h + 14,
-        );
-        if (closeAhead) {
-          state.activeWhisper = `盲杖前端探到了${closeAhead.label}——可向右轻绕，或点「向路人求助」。`;
-          state.whisperTimer = 3.2;
+    // Practical 3-ray left/center/right Orientation & Mobility cane arc sweep (ahead of body reach!)
+    let probeMaterial: CaneProbeMaterial = 'clear';
+    let struckObstacle = false;
+    let probeCaption: string | undefined;
+
+    if (manual && !state.guideAssist.active) {
+      const scanAngles = [0, -0.38, 0.38]; // center, left, right arc sweep
+      const scanDists = [24, 42, 58, 72];
+      let foundObs: BlockingObstacle | null = null;
+      let foundDist = 999;
+      let hitCenter = false;
+      let hitLeft = false;
+      let hitRight = false;
+
+      for (let ai = 0; ai < scanAngles.length; ai += 1) {
+        const rayAngle = state.player.angle + scanAngles[ai];
+        const cosA = Math.cos(rayAngle);
+        const sinA = Math.sin(rayAngle);
+        for (const d of scanDists) {
+          const px = state.player.x + cosA * d;
+          const py = state.player.y + sinA * d;
+          const obs = obstacles.find(
+            (o) =>
+              o.barrierId &&
+              px >= o.rect.x - 10 &&
+              px <= o.rect.x + o.rect.w + 10 &&
+              py >= o.rect.y - 10 &&
+              py <= o.rect.y + o.rect.h + 10,
+          );
+          if (obs) {
+            if (ai === 0) hitCenter = true;
+            if (ai === 1) hitLeft = true;
+            if (ai === 2) hitRight = true;
+            if (d < foundDist) {
+              foundDist = d;
+              foundObs = obs;
+            }
+            break;
+          }
+        }
+      }
+
+      if (foundObs) {
+        struckObstacle = true;
+        const stepHint =
+          foundDist <= 34 ? '就在脚前' : foundDist <= 54 ? '前方两步外' : '前方三步外';
+        // Determine which side (from the player's own left/right perspective!) has open detour space!
+        const southGap = WORLD_CONFIG.SIDEWALK_BOTTOM - (foundObs.rect.y + foundObs.rect.h);
+        const northGap = foundObs.rect.y - WORLD_CONFIG.SIDEWALK_TOP;
+        const preferSouth = southGap >= northGap;
+        // Player facing East (cos > 0): South is RIGHT. Facing West (cos < 0): South is LEFT!
+        const facingEast = Math.cos(state.player.angle) >= 0;
+        let clearSide = preferSouth === facingEast ? '右侧' : '左侧';
+        if (hitLeft && !hitRight) clearSide = '右侧';
+        if (hitRight && !hitLeft) clearSide = '左侧';
+
+        const posHint = hitCenter ? '正前方' : hitLeft ? '左前方' : '右前方';
+        if (foundObs.kind === 'bikes') {
+          probeMaterial = 'metal';
+          probeCaption = `杖尖轻叩金属单车架 · ${clearSide}可绕行`;
+          state.activeWhisper = `杖尖「叮当」探到了${posHint}的金属单车（${stepHint}）——${clearSide}空着，可向${clearSide}绕开。`;
+        } else if (foundObs.kind === 'pole') {
+          probeMaterial = 'concrete';
+          probeCaption = `杖尖敲到水泥电线杆 · ${clearSide}可绕开`;
+          state.activeWhisper = `杖尖「咚」探到了${posHint}的水泥电线杆（${stepHint}）——${clearSide}留有空隙，向${clearSide}绕过去。`;
+        } else {
+          probeMaterial = 'fence';
+          probeCaption = `杖尖碰到铁皮施工围挡 · ${clearSide}有通道`;
+          state.activeWhisper = `杖尖「哐啷」敲到了${posHint}的施工铁皮围挡（${stepHint}）——${clearSide}空着，向${clearSide}绕行。`;
+        }
+        state.whisperTimer = 4.4;
+      } else {
+        // Check rainwater puddle ahead before stepping in!
+        const puddleProbeX = state.player.x + Math.cos(state.player.angle) * 44;
+        const puddleProbeY = state.player.y + Math.sin(state.player.angle) * 44;
+        const nearPuddle =
+          !state.isRemodeledRun &&
+          pointInRect(puddleProbeX, puddleProbeY, RAIN_PUDDLE_RECT, 10);
+
+        // Check crosswalk curb ahead
+        const curbProbeX = state.player.x + Math.cos(state.player.angle) * 52;
+        const curbProbeY = state.player.y + Math.sin(state.player.angle) * 52;
+        const aheadSurface = getSurfaceAt(curbProbeX, curbProbeY, state.remodel);
+
+        if (nearPuddle) {
+          probeMaterial = 'puddle';
+          probeCaption = '杖尖沾到路面积水';
+          state.activeWhisper = '杖尖前方沾到了一片浅积水——往旁边错半步就能避开湿鞋。';
+          state.whisperTimer = 3.6;
+        } else if (surface !== 'crosswalk' && (aheadSurface === 'crosswalk' || (aheadSurface === 'tactile-dot' && Math.abs(curbProbeX - 898) < 120))) {
+          probeCaption = '杖尖探到前方路口圆点警示砖';
+          state.activeWhisper = state.remodel['silent-crosswalk']
+            ? '杖尖探到了前方路口圆点砖——听见绿灯过街提示音再放心直走。'
+            : '杖尖探到了前方路口圆点砖——前面就是无声马路，停步听清车流再过。';
+          state.whisperTimer = 4.0;
         } else if (surface === 'asphalt') {
           const toLineY = 274 - state.player.y;
           const distM = Math.max(1, Math.round(Math.abs(toLineY) / WORLD_CONFIG.PIXELS_PER_METER));
-          // Cross product of player heading & vector toward y=274 tells left vs right!
           const sideCross = Math.cos(state.player.angle) * toLineY;
           const sideLabel = sideCross > 0 ? '右侧' : '左侧';
-          state.activeWhisper = `脚下已离开盲道，黄线在你${sideLabel}约 ${distM} 米处（也可点「向路人求助」）。`;
-          state.whisperTimer = 3.0;
+          probeCaption = `普通石板 · 盲道在${sideLabel}约 ${distM}m`;
+          state.activeWhisper = `杖尖扫过普通石板：黄色盲道在你${sideLabel}约 ${distM} 米处（也可按 H 求助路人）。`;
+          state.whisperTimer = 3.4;
+        } else if (state.whisperTimer <= 1.2) {
+          probeCaption = '杖尖左右探扫 · 前方约 4m 畅通';
+          state.activeWhisper = '杖尖左右弧形扫过：前方 4 米盲道畅通，脚下凸棱直通向前。';
+          state.whisperTimer = 2.6;
         }
       }
     }
@@ -1339,6 +1435,9 @@ export function stepSimulation(
       y: caneTipY,
       surface,
       manual,
+      probeMaterial,
+      struckObstacle,
+      probeCaption,
     });
   }
 

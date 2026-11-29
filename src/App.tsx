@@ -231,7 +231,6 @@ export function App() {
         if (!e.repeat) {
           soundEngine.unlock();
           pendingSonarRef.current = true;
-          world3dRef.current?.triggerCaneTapAnimation();
         }
         return;
       }
@@ -489,7 +488,16 @@ export function App() {
           if (ev.type === 'sonar') {
             if (ev.manual) {
               soundEngine.playCaneTap(ev.surface, true);
-              world3dRef.current?.triggerCaneTapAnimation();
+              if (ev.probeMaterial && ev.probeMaterial !== 'clear') {
+                soundEngine.playCaneMaterialHit(ev.probeMaterial);
+              }
+              world3dRef.current?.triggerCaneTapAnimation(Boolean(ev.struckObstacle));
+              if (ev.probeCaption) {
+                nextCaption = {
+                  text: ev.probeCaption,
+                  tone: ev.struckObstacle ? 'traffic' : 'ambient',
+                };
+              }
               forceHudSync = true;
             } else {
               // Auto step cadence triggers realistic footstep + soft cane tap!
@@ -694,7 +702,6 @@ export function App() {
     d.active = false;
     if (d.movedPx < 10) {
       pendingSonarRef.current = true;
-      world3dRef.current?.triggerCaneTapAnimation();
     }
   };
 
@@ -839,7 +846,6 @@ export function App() {
             onTriggerSonar={() => {
               soundEngine.unlock();
               pendingSonarRef.current = true;
-              world3dRef.current?.triggerCaneTapAnimation();
             }}
             onRequestHelp={() => {
               soundEngine.unlock();

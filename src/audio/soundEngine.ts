@@ -628,6 +628,84 @@ class EchoSoundEngine {
   }
 
   /**
+   * Distinct real-world material acoustic tap when the white cane tip strikes an obstacle
+   * BEFORE the player's body collides (metal bike frame, concrete pole, hollow tin fence, puddle).
+   */
+  public playCaneMaterialHit(material: 'metal' | 'concrete' | 'fence' | 'puddle'): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    const now = ctx.currentTime + 0.045; // tiny natural delay right after ferrule ground brush
+
+    if (material === 'metal') {
+      // Crisp hollow metallic bicycle-frame "叮当" overtone pair
+      [1480, 2290].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const env = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.03);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.94, now + 0.24);
+        env.gain.setValueAtTime(0.001, now + idx * 0.03);
+        env.gain.linearRampToValueAtTime(idx === 0 ? 0.16 : 0.1, now + idx * 0.03 + 0.006);
+        env.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+        osc.connect(env);
+        env.connect(ctx.destination);
+        osc.start(now + idx * 0.03);
+        osc.stop(now + 0.3);
+      });
+    } else if (material === 'concrete') {
+      // Dry solid concrete utility-pole knock ("咚")
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(360, now);
+      osc.frequency.exponentialRampToValueAtTime(145, now + 0.12);
+      env.gain.setValueAtTime(0.001, now);
+      env.gain.linearRampToValueAtTime(0.24, now + 0.006);
+      env.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      osc.connect(env);
+      env.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.16);
+    } else if (material === 'fence') {
+      // Hollow sheet-metal construction barrier rattle ("哐啷")
+      [620, 895].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const filter = ctx.createBiquadFilter();
+        const env = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.04);
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(980, now);
+        filter.Q.setValueAtTime(2.6, now);
+        env.gain.setValueAtTime(0.001, now + idx * 0.04);
+        env.gain.linearRampToValueAtTime(0.14, now + idx * 0.04 + 0.01);
+        env.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+        osc.connect(filter);
+        filter.connect(env);
+        env.connect(ctx.destination);
+        osc.start(now + idx * 0.04);
+        osc.stop(now + 0.28);
+      });
+    } else if (material === 'puddle' && this.noiseBuffer) {
+      // Gentle cane-tip water dip splash
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1750, now);
+      filter.frequency.exponentialRampToValueAtTime(580, now + 0.18);
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.001, now);
+      env.gain.linearRampToValueAtTime(0.16, now + 0.012);
+      env.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      src.connect(filter);
+      filter.connect(env);
+      env.connect(ctx.destination);
+      src.start(now, Math.random() * 1.5, 0.24);
+    }
+  }
+
+  /**
    * Restrained, cold tactile bump sound (replaces harsh arcade clash):
    * muted metal bike spoke knock, heavy damp concrete thump, or tense crosswalk brake horn.
    */

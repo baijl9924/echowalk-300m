@@ -144,6 +144,11 @@ export function WalkHud({
     simState.activeWhisper.includes('擦肩') ||
     simState.activeWhisper.includes('绕开点');
 
+  const isCaneDetectWhisper =
+    simState.activeWhisper.includes('杖尖「') ||
+    simState.activeWhisper.includes('杖尖探到') ||
+    simState.activeWhisper.includes('杖尖前方沾到');
+
   const isHazardWhisper =
     simState.activeWhisper.includes('磕到了') ||
     simState.activeWhisper.includes('突然断了') ||
@@ -286,9 +291,11 @@ export function WalkHud({
               className={`rounded-xl border px-4 py-2.5 text-center text-sm font-medium leading-relaxed backdrop-blur-md shadow-2xl ${
                 isHelperWhisper
                   ? 'border-clear/55 bg-[#091c16]/90 text-emerald-100'
-                  : isHazardWhisper
-                    ? 'border-rose-900/70 bg-[#1a0d10]/85 text-rose-100'
-                    : 'border-slate-800/80 bg-void/85 text-slate-200'
+                  : isCaneDetectWhisper
+                    ? 'border-tactile/60 bg-[#1a150b]/90 text-amber-100'
+                    : isHazardWhisper
+                      ? 'border-rose-900/70 bg-[#1a0d10]/85 text-rose-100'
+                      : 'border-slate-800/80 bg-void/85 text-slate-200'
               }`}
             >
               {simState.activeWhisper}
@@ -394,8 +401,8 @@ export function WalkHud({
               className="inline-flex min-h-[52px] items-center gap-1.5 whitespace-nowrap rounded-2xl border border-tactile/60 bg-tactile/15 px-3.5 py-3 text-xs font-extrabold text-ivory shadow-[0_0_20px_rgba(244,184,58,0.18)] backdrop-blur-md transition-transform active:scale-95 hover:bg-tactile hover:text-void sm:gap-2 sm:px-5 sm:text-sm"
             >
               <Radio className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />
-              <span className="hidden sm:inline">敲击盲杖</span>
-              <span className="sm:hidden">敲盲杖</span>
+              <span className="hidden sm:inline">扫杖探路</span>
+              <span className="sm:hidden">扫杖</span>
               <kbd className="hidden rounded border border-current/40 px-1.5 py-0.5 font-mono text-[11px] sm:inline">
                 Space
               </kbd>

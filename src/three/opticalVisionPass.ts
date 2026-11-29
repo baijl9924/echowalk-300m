@@ -32,6 +32,8 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
   uniform float uClarity;
   /** Decaying tactile focus pulse [0..1] emitted when white cane taps the ground */
   uniform float uCanePulse;
+  /** 1.0 when cane tip physically struck an obstacle ahead, 0.0 when path is clear */
+  uniform float uCaneStrike;
   /** Soft coral vignette on collision */
   uniform float uImpactAlpha;
 
@@ -109,14 +111,28 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
       murkyBase = mix(murkyBase, vec3(0.022, 0.025, 0.033), centralCloud * 0.52);
       impaired = murkyBase + milkyGlare;
 
-      // Subtle short-range tactile confirmation right around cane tip on manual tap
-      if (uCanePulse > 0.02) {
-        float lowerMask = (1.0 - smoothstep(0.06, 0.42, vUv.y)) * (1.0 - smoothstep(0.20, 0.62, abs(vUv.x - 0.5)));
-        float ringDist = length((vUv - vec2(0.5, 0.06)) * vec2(aspect, 1.0));
-        float targetR = (1.0 - uCanePulse) * 0.54;
-        float ring = (1.0 - smoothstep(0.0, 0.09, abs(ringDist - targetR))) * uCanePulse * lowerMask;
+      // Short-range mental tactile contour piercing through the low-vision blur ONLY on cane sweep!
+      // Simulates touching an obstacle / yellow ridge with your white cane so its near-field silhouette
+      // briefly crystallizes in your mind (~1.8s), then dissolves quietly back into murky fog.
+      if (uCanePulse > 0.015) {
+        float reachY = 1.0 - smoothstep(0.18, 0.66, vUv.y);
+        float reachX = 1.0 - smoothstep(0.24, 0.56, abs(vUv.x - 0.5));
+        float nearFieldMask = reachY * reachX;
+
+        float sweepDist = length((vUv - vec2(0.5, 0.06)) * vec2(aspect, 1.0));
+        float waveR = (1.0 - uCanePulse) * 0.72 + 0.08;
+        float crest = 1.0 - smoothstep(0.0, 0.14, abs(sweepDist - waveR));
+        float wake = (1.0 - smoothstep(waveR - 0.04, waveR + 0.06, sweepDist)) * pow(uCanePulse, 0.85);
+
         float edge = sampleTactileEdge(vUv);
-        impaired += vec3(0.84, 0.74, 0.48) * ring * (0.14 + edge * 0.46);
+        float sharpEdge = smoothstep(0.14, 0.62, edge);
+        vec3 contourTint = mix(vec3(0.95, 0.85, 0.56), vec3(0.98, 0.56, 0.40), uCaneStrike);
+        float pulseAlpha = uCanePulse * nearFieldMask;
+
+        // Crisp restrained tactile outline + tiny hint of local contrast inside touched foreground
+        impaired = mix(impaired, sharp * 0.72, wake * nearFieldMask * 0.22);
+        impaired += contourTint * sharpEdge * (crest * 1.15 + wake * 0.68) * pulseAlpha;
+        impaired += contourTint * crest * 0.10 * pulseAlpha;
       }
 
       // Heavy organic peripheral darkening (tunnel-like dusk visual fatigue)
@@ -169,9 +185,9 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
         float wake = step(ringDist, waveR) * pow(uCanePulse, 1.45) * 0.34;
         float edge = sampleTactileEdge(vUv);
 
-        vec3 tactileHue = vec3(0.78, 0.75, 0.66);
-        impaired += tactileHue * edge * (band * 0.92 + wake * 0.46) * uCanePulse * reachMask;
-        impaired += vec3(0.84, 0.74, 0.48) * band * 0.09 * uCanePulse * reachMask;
+        vec3 tactileHue = mix(vec3(0.84, 0.80, 0.68), vec3(0.96, 0.56, 0.40), uCaneStrike);
+        impaired += tactileHue * edge * (band * 1.05 + wake * 0.54) * uCanePulse * reachMask;
+        impaired += tactileHue * band * 0.11 * uCanePulse * reachMask;
       }
     }
 
@@ -220,6 +236,7 @@ export class OpticalVisionPass {
         uVisionMode: { value: 0 },
         uClarity: { value: 0 },
         uCanePulse: { value: 0 },
+        uCaneStrike: { value: 0 },
         uImpactAlpha: { value: 0 },
       },
       vertexShader: QUAD_VERTEX,
@@ -250,6 +267,7 @@ export class OpticalVisionPass {
       visionModeCode: number;
       clarity: number;
       canePulse: number;
+      caneStrike?: number;
       impactAlpha: number;
     },
   ): void {
@@ -257,6 +275,7 @@ export class OpticalVisionPass {
     this.material.uniforms.uVisionMode.value = params.visionModeCode;
     this.material.uniforms.uClarity.value = params.clarity;
     this.material.uniforms.uCanePulse.value = params.canePulse;
+    this.material.uniforms.uCaneStrike.value = params.caneStrike ?? 0;
     this.material.uniforms.uImpactAlpha.value = params.impactAlpha;
 
     renderer.setRenderTarget(null);

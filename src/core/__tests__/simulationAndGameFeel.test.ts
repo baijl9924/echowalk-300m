@@ -408,4 +408,20 @@ describe('simulation.ts physics, collisions, crosswalks & game-feel invariants',
     expect(state.trafficLight.phase).toBe('red');
     expect(state.cars.filter((c) => c.axis === 'vertical').length).toBeGreaterThanOrEqual(2);
   });
+
+  it('detects parked metal bikes via 3-ray manual cane sweep BEFORE body collision and reports clear detour side', () => {
+    const s0 = createSimulationState(createInitialRemodelState(), false);
+    // Stand ~50px west of bike-cluster-1 (x=356..420) — well outside body collision!
+    s0.player.x = 306;
+    s0.player.y = 274;
+    s0.player.angle = 0;
+
+    const { state, events } = stepSimulation(s0, { ...IDLE_INPUT, triggerSonar: true }, 1 / 60);
+    const sonarEv = events.find((e) => e.type === 'sonar' && e.manual);
+    expect(sonarEv && sonarEv.type === 'sonar' ? sonarEv.probeMaterial : null).toBe('metal');
+    expect(sonarEv && sonarEv.type === 'sonar' ? sonarEv.struckObstacle : false).toBe(true);
+    expect(state.metrics.bumps).toHaveLength(0);
+    expect(state.activeWhisper).toContain('金属单车');
+    expect(state.activeWhisper).toContain('右侧');
+  });
 });

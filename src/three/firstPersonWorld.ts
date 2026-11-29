@@ -343,6 +343,8 @@ export class FirstPersonSonarWorld {
 
   private caneTapAnim = 0;
   private canePulse = 0.65;
+  private caneSweepDir = 1;
+  private caneStruck = 0;
   private headBobPhase = 0;
   private currentRemodelKey = '';
 
@@ -1216,9 +1218,12 @@ export class FirstPersonSonarWorld {
     }
   }
 
-  public triggerCaneTapAnimation(): void {
+  public triggerCaneTapAnimation(struckObstacle = false): void {
     this.caneTapAnim = 1.0;
     this.canePulse = 1.0;
+    this.caneSweepDir = -this.caneSweepDir;
+    this.caneStruck = struckObstacle ? 1.0 : 0.0;
+    this.groundEchoMat.color.setHex(struckObstacle ? 0xf97316 : 0xf4b83a);
   }
 
   public resize(width: number, height: number): void {
@@ -1267,28 +1272,42 @@ export class FirstPersonSonarWorld {
     const ly = EYE_HEIGHT_M + bobY + Math.sin(pitchRad) * lookDist + shakeVert * 0.5;
     this.camera.lookAt(lx, ly, lz);
 
-    // 2. Animate 3D White Cane & Pavement Tactile Tap Ripple
+    // 2. Animate 3D White Cane with Realistic Left-Right Orientation & Mobility Arc Sweep + Contact Recoil
     if (this.caneTapAnim > 0) {
-      this.caneTapAnim = Math.max(0, this.caneTapAnim - realDt * 4.2);
+      this.caneTapAnim = Math.max(0, this.caneTapAnim - realDt * 2.45);
     }
     if (this.canePulse > 0) {
-      this.canePulse = Math.max(0, this.canePulse - realDt * 0.42);
+      this.canePulse = Math.max(0, this.canePulse - realDt * 0.54);
     }
 
-    const tapDip = Math.sin(this.caneTapAnim * Math.PI) * 0.24;
-    const sweepYaw = Math.sin(state.player.caneSweepPhase) * 0.16;
-    this.canePivot.rotation.set(-tapDip, sweepYaw, 0);
+    const walkSweepYaw = Math.sin(state.player.caneSweepPhase) * 0.14;
+    if (this.caneTapAnim > 0.01) {
+      const p = 1.0 - this.caneTapAnim; // 0 -> 1 over ~0.41s sweep
+      // Smooth wide lateral left-right arc sweep (-0.36 -> +0.36 rad) with natural wrist roll & touch dip
+      const arcYaw = Math.sin(p * Math.PI * 1.5 - Math.PI * 0.25) * 0.36 * this.caneSweepDir;
+      const dip = Math.sin(p * Math.PI) * 0.22;
+      // Crisp micro-recoil bounce mid-sweep when cane tip physically strikes an obstacle ahead!
+      const recoil =
+        this.caneStruck > 0.5 && p > 0.28 && p < 0.72
+          ? Math.sin(((p - 0.28) / 0.44) * Math.PI) * 0.14
+          : 0;
+      const roll = arcYaw * 0.35;
+      this.canePivot.rotation.set(-dip + recoil, walkSweepYaw * 0.3 + arcYaw, -roll);
+    } else {
+      this.canePivot.rotation.set(0, walkSweepYaw, -walkSweepYaw * 0.22);
+    }
 
     // Subtle tactile pavement ring expanding from cane tip on tap
     if (this.canePulse > 0.02) {
-      const ringScale = 0.5 + (1 - this.canePulse) * 9.5;
+      const ringScale = 0.55 + (1 - this.canePulse) * (this.caneStruck > 0.5 ? 7.2 : 10.2);
+      const aheadDist = this.caneStruck > 0.5 ? 2.4 : 1.5;
       this.groundEchoRing.position.set(
-        px + Math.cos(state.player.angle) * 1.4,
+        px + Math.cos(state.player.angle) * aheadDist,
         0.06,
-        pz + Math.sin(state.player.angle) * 1.4,
+        pz + Math.sin(state.player.angle) * aheadDist,
       );
       this.groundEchoRing.scale.setScalar(ringScale);
-      this.groundEchoMat.opacity = this.canePulse * 0.55;
+      this.groundEchoMat.opacity = this.canePulse * (this.caneStruck > 0.5 ? 0.72 : 0.52);
       this.groundEchoRing.visible = true;
     } else {
       this.groundEchoRing.visible = false;
@@ -1391,6 +1410,7 @@ export class FirstPersonSonarWorld {
       visionModeCode: VISION_MODES[visionMode].shaderCode,
       clarity: clarityFactor,
       canePulse: this.canePulse,
+      caneStrike: this.caneStruck,
       impactAlpha: state.juice.impactTintAlpha,
     });
   }
