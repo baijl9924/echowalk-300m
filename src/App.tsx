@@ -86,6 +86,7 @@ export function App() {
   });
   const [chapterMorphing, setChapterMorphing] = useState<boolean>(false);
   const [chapterMorphKey, setChapterMorphKey] = useState<number>(0);
+  const [openingAudioBlocked, setOpeningAudioBlocked] = useState<boolean>(false);
   const [transformCgElapsedSec, setTransformCgElapsedSec] = useState<number>(0);
   const [finaleElapsedSec, setFinaleElapsedSec] = useState<number>(0);
   const [roleSwap, setRoleSwap] = useState<RoleSwapState>(() => createRoleSwapState());
@@ -184,6 +185,9 @@ export function App() {
   }, [roleSwap]);
 
   const handleSkipTitleIntro = useCallback(() => {
+    soundEngine.unlock();
+    soundEngine.stopOpeningCinemaBed();
+    setOpeningAudioBlocked(false);
     titleIntroActiveRef.current = false;
     titleIntroElapsedRef.current = 10;
     titleIntroBeatRef.current = 3;
@@ -198,8 +202,19 @@ export function App() {
     };
   }, []);
 
+  const handleEnableOpeningAudio = useCallback(() => {
+    void soundEngine.unlockAsync().then((running) => {
+      if (!running || !titleIntroActiveRef.current) return;
+      setOpeningAudioBlocked(false);
+      soundEngine.startOpeningCinemaBed();
+      const b = Math.min(2, titleIntroBeatRef.current) as 0 | 1 | 2;
+      soundEngine.playOpeningCinemaBeat(b);
+    });
+  }, []);
+
   const handleReplayTitleIntro = useCallback(() => {
     soundEngine.unlock();
+    soundEngine.stopOpeningCinemaBed();
     setPeekingClear(false);
     setVisionMode('low-vision');
     visionModeRef.current = 'low-vision';
@@ -214,6 +229,44 @@ export function App() {
     setTitleIntroActive(true);
     setTitleClarityLabel('傍晚 20:30 · 真实街景');
   }, []);
+
+  // Synchronized documentary opening film soundtrack & beat cues (gracefully unlocks if browser allows autoplay)
+  useEffect(() => {
+    if (screen !== 'title' || !titleIntroActive) {
+      soundEngine.stopOpeningCinemaBed();
+      setOpeningAudioBlocked(false);
+      return;
+    }
+    if (titleIntroBeat === 0) {
+      let cancelled = false;
+      void soundEngine.unlockAsync().then((running) => {
+        if (cancelled || !titleIntroActiveRef.current || titleIntroBeatRef.current >= 3) return;
+        if (running) {
+          setOpeningAudioBlocked(false);
+          soundEngine.startOpeningCinemaBed();
+          soundEngine.playOpeningCinemaBeat(0);
+        } else {
+          setOpeningAudioBlocked(true);
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (titleIntroBeat === 1) {
+      if (soundEngine.isAudioRunning()) {
+        soundEngine.startOpeningCinemaBed();
+        soundEngine.playOpeningCinemaBeat(1);
+      }
+    } else if (titleIntroBeat === 2) {
+      if (soundEngine.isAudioRunning()) {
+        soundEngine.playOpeningCinemaBeat(2);
+      }
+    } else if (titleIntroBeat === 3) {
+      soundEngine.stopOpeningCinemaBed();
+      setOpeningAudioBlocked(false);
+    }
+  }, [screen, titleIntroActive, titleIntroBeat]);
 
   useEffect(() => {
     if (screen !== 'title' || !titleIntroActive || titleIntroBeat >= 2) return;
@@ -1205,8 +1258,10 @@ export function App() {
           liveClarityLabel={titleClarityLabel}
           introActive={titleIntroActive}
           introBeat={titleIntroBeat}
+          openingAudioBlocked={openingAudioBlocked}
           chapterMorphKey={chapterMorphKey}
           chapterMorphing={chapterMorphing}
+          onEnableOpeningAudio={handleEnableOpeningAudio}
           onSkipIntro={handleSkipTitleIntro}
           onReplayIntro={handleReplayTitleIntro}
           onSelectVisionMode={(mode) => {

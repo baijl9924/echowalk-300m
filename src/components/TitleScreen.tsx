@@ -24,10 +24,12 @@ interface TitleScreenProps {
   liveClarityLabel: string;
   introActive: boolean;
   introBeat: TitleIntroBeat;
+  openingAudioBlocked: boolean;
   chapterMorphKey: number;
   chapterMorphing: boolean;
   onSelectVisionMode: (mode: VisionModeId) => void;
   onSetPeekingClear: (peeking: boolean) => void;
+  onEnableOpeningAudio: () => void;
   onSkipIntro: () => void;
   onReplayIntro: () => void;
   onStartWalk: () => void;
@@ -84,10 +86,12 @@ export function TitleScreen({
   liveClarityLabel,
   introActive,
   introBeat,
+  openingAudioBlocked,
   chapterMorphKey,
   chapterMorphing,
   onSelectVisionMode,
   onSetPeekingClear,
+  onEnableOpeningAudio,
   onSkipIntro,
   onReplayIntro,
   onStartWalk,
@@ -137,21 +141,40 @@ export function TitleScreen({
             className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(3,6,12,0.72)_0%,rgba(3,6,12,0.34)_48%,rgba(3,6,12,0.52)_100%)]"
           />
 
-          {/* Top-right skip pill tucked cleanly below top letterbox bar */}
-          <button
-            type="button"
-            tabIndex={captionVisible ? 0 : -1}
-            onClick={(e) => {
-              e.stopPropagation();
-              onSkipIntro();
-            }}
-            className={`fixed right-5 top-[calc(8vh+14px)] z-40 inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#d6bb80]/35 bg-[#070c16]/80 px-3.5 py-1.5 text-xs font-semibold text-[#efe4cf] backdrop-blur-md transition-all duration-700 hover:border-tactile hover:text-white sm:right-8 ${
+          {/* Top-right film controls tucked cleanly below top letterbox bar */}
+          <div
+            className={`fixed right-5 top-[calc(8vh+14px)] z-40 flex items-center gap-2 transition-all duration-700 sm:right-8 ${
               captionVisible ? 'translate-y-0 opacity-100' : '-translate-y-2 opacity-0'
             }`}
           >
-            <SkipForward className="h-3.5 w-3.5 text-tactile" />
-            <span>跳过开篇 · 直接进入</span>
-          </button>
+            {openingAudioBlocked && (
+              <button
+                type="button"
+                tabIndex={captionVisible ? 0 : -1}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEnableOpeningAudio();
+                }}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-tactile/70 bg-tactile/15 px-3.5 py-1.5 text-xs font-bold text-[#f7e7be] shadow-[0_0_16px_rgba(244,184,58,0.22)] backdrop-blur-md transition-colors hover:bg-tactile/25 hover:text-white"
+              >
+                <Volume2 className="h-3.5 w-3.5 text-tactile" />
+                <span>开启电影音效</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              tabIndex={captionVisible ? 0 : -1}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSkipIntro();
+              }}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#d6bb80]/35 bg-[#070c16]/80 px-3.5 py-1.5 text-xs font-semibold text-[#efe4cf] backdrop-blur-md transition-colors hover:border-tactile hover:text-white"
+            >
+              <SkipForward className="h-3.5 w-3.5 text-tactile" />
+              <span>跳过开篇 · 直接进入</span>
+            </button>
+          </div>
 
           {/* Centered minimal documentary film caption with feather-soft radial vignette + gentle mist dissolve-out */}
           <div
