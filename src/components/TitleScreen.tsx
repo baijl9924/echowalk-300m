@@ -237,9 +237,9 @@ export function TitleScreen({
                 introBeat === 1 ? 'w-9 bg-[#f4b83a] shadow-[0_0_8px_#f4b83a]' : 'w-3 bg-white/25'
               }`}
             />
-            <span className="ml-1 hidden text-[10px] text-slate-300 sm:inline">
+            <span className="ml-1 text-[10px] text-slate-300">
               {openingAudioBlocked
-                ? '浏览器拦截了自动发声 · 轻点任意处或按空格开启配音'
+                ? '轻点任意处或按空格开启配音'
                 : '轻点任意处或按空格键进入主页'}
             </span>
           </div>
@@ -456,9 +456,9 @@ export function TitleScreen({
         </div>
       </main>
 
-      {/* Whisper-quiet bottom legal boundary */}
+      {/* Whisper-quiet bottom legal boundary (right-padded to clear hosted corner badges) */}
       <footer
-        className={`relative z-10 mx-auto hidden w-full max-w-7xl items-center justify-between gap-2 px-9 pb-3.5 text-[10px] tracking-wider text-slate-400/70 transition-opacity duration-1000 sm:flex ${
+        className={`relative z-10 mx-auto hidden w-full max-w-7xl items-center justify-between gap-2 px-9 pb-3.5 pr-44 text-[10px] tracking-wider text-slate-400/70 transition-opacity duration-1000 sm:flex ${
           homeVisible ? 'opacity-100' : 'opacity-0'
         }`}
       >

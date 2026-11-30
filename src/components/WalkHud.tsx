@@ -132,7 +132,7 @@ export function WalkHud({
   const targetM = simState.targetMeters || 300;
   const rawProgressPx = isBlindReturn
     ? simState.startPos.x - simState.player.x
-    : simState.player.x - simState.startPos.x;
+    : simState.player.x - WORLD_CONFIG.START_POS.x;
   const progressMeters = Math.min(
     targetM,
     Math.max(0, Math.round(pxToMeters(rawProgressPx))),

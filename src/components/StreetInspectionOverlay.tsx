@@ -318,7 +318,7 @@ export function StreetInspectionOverlay({
       <footer className="relative z-10 mx-auto w-full max-w-2xl">
         {/* 4 Architectural Underline Station Tabs on crisp translucent midnight ink strip (high contrast over wet reflections) */}
         <div
-          className="pointer-events-auto flex items-end gap-5 overflow-x-auto border-x border-t border-white/15 bg-[#040810]/85 px-5 pt-2.5 backdrop-blur-md"
+          className="pointer-events-auto flex items-end gap-5 overflow-x-auto overflow-y-hidden border-x border-t border-white/15 bg-[#040810]/85 px-5 pt-2.5 backdrop-blur-md"
           role="tablist"
           aria-label="4 处盲道痛点"
         >

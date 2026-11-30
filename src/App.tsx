@@ -615,14 +615,19 @@ export function App() {
     }
   }, [startRoleSwap]);
 
-  // Deep link: #roleswap jumps straight into「换你当路人」(handy for demos and judges short on time)
+  // Deep link: #roleswap jumps straight into「换你当路人」(works on both initial load and in-tab hash change!)
   useEffect(() => {
-    if (window.location.hash !== '#roleswap') return;
-    const allFixed = createAllFixedRemodelState();
-    setRemodel(allFixed);
-    simRef.current = { ...simRef.current, remodel: allFixed };
-    startRoleSwap(false);
-  }, []);
+    const applyHashRoute = () => {
+      if (window.location.hash !== '#roleswap') return;
+      const allFixed = createAllFixedRemodelState();
+      setRemodel(allFixed);
+      simRef.current = { ...simRef.current, remodel: allFixed };
+      startRoleSwap(false);
+    };
+    applyHashRoute();
+    window.addEventListener('hashchange', applyHashRoute);
+    return () => window.removeEventListener('hashchange', applyHashRoute);
+  }, [startRoleSwap]);
 
   const triggerRevealTransition = useCallback(() => {
     clearAutoCgTimer();

@@ -110,12 +110,14 @@ export class EchoSoundEngine {
 
   // Continuous real-rain street ambience loop
   private ambientWanted = false;
+  private ambientLaunching = false;
   private ambientSource: AudioBufferSourceNode | null = null;
   private ambientMasterGain: GainNode | null = null;
   private ambientFilter: BiquadFilterNode | null = null;
 
   // Opening blind-science documentary rain layer & foley timers
   private openingWanted = false;
+  private openingRainLaunching = false;
   private openingSettledToTitle = false;
   private openingRainGain: GainNode | null = null;
   private openingRainFilter: BiquadFilterNode | null = null;
@@ -363,7 +365,7 @@ export class EchoSoundEngine {
       this.launchOpeningRainIfNeeded();
     }
     if (this.ambientWanted && !this.ambientSource) {
-      this.startUrbanAmbience();
+      this.launchUrbanAmbienceIfNeeded();
     }
     // Notify runningListeners ONLY ONCE per suspended->running transition (with re-entrancy guard!)
     // so callbacks that call startOpeningCinemaBed()/ensureBgm()/unlock() NEVER recurse infinitely!
@@ -552,25 +554,15 @@ export class EchoSoundEngine {
     }
   }
 
-  /**
-   * Start REAL recorded rainy-night street ambience (seamless 12s crossfaded loop — zero synthetic white noise!).
-   */
-  public startUrbanAmbience(): void {
-    this.ambientWanted = true;
-    this.unlock();
+  private launchUrbanAmbienceIfNeeded(): void {
+    if (!this.ambientWanted || this.ambientSource || this.ambientLaunching) return;
     const ctx = this.ctx;
-    if (!ctx) return;
+    if (!ctx || ctx.state !== 'running') return;
 
-    if (this.ambientSource && this.ambientMasterGain) {
-      if (!this.muted) {
-        const target = this.isVoiceActive() ? AMBIENT_DUCKED_GAIN : AMBIENT_NORMAL_GAIN;
-        this.smoothParam(this.ambientMasterGain.gain, target, ctx.currentTime, 0.25);
-      }
-      return;
-    }
-
+    this.ambientLaunching = true;
     void this.loadSfx('rain-night-loop').then((buf) => {
-      if (!buf || !this.ambientWanted || !this.ctx || this.ambientSource) return;
+      this.ambientLaunching = false;
+      if (!buf || !this.ambientWanted || !this.ctx || this.ctx.state !== 'running' || this.ambientSource) return;
       const now = this.ctx.currentTime;
       const src = this.ctx.createBufferSource();
       src.buffer = buf;
@@ -599,6 +591,26 @@ export class EchoSoundEngine {
       this.ambientFilter = filter;
       this.ambientMasterGain = master;
     });
+  }
+
+  /**
+   * Start REAL recorded rainy-night street ambience (seamless 12s crossfaded loop — zero synthetic white noise!).
+   */
+  public startUrbanAmbience(): void {
+    this.ambientWanted = true;
+    this.unlock();
+    const ctx = this.ctx;
+    if (!ctx) return;
+
+    if (this.ambientSource && this.ambientMasterGain) {
+      if (!this.muted) {
+        const target = this.isVoiceActive() ? AMBIENT_DUCKED_GAIN : AMBIENT_NORMAL_GAIN;
+        this.smoothParam(this.ambientMasterGain.gain, target, ctx.currentTime, 0.25);
+      }
+      return;
+    }
+
+    this.launchUrbanAmbienceIfNeeded();
   }
 
   public stopUrbanAmbience(): void {
@@ -1124,11 +1136,13 @@ export class EchoSoundEngine {
   }
 
   private launchOpeningRainIfNeeded(): void {
-    if (!this.openingWanted || this.openingRainSrc) return;
+    if (!this.openingWanted || this.openingRainSrc || this.openingRainLaunching) return;
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
 
+    this.openingRainLaunching = true;
     void this.loadSfx('rain-night-loop').then((buf) => {
+      this.openingRainLaunching = false;
       if (!buf || !this.openingWanted || !this.ctx || this.ctx.state !== 'running' || this.openingRainSrc) return;
       const now = this.ctx.currentTime;
       const src = this.ctx.createBufferSource();

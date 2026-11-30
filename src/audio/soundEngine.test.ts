@@ -204,4 +204,31 @@ describe('EchoSoundEngine', () => {
     engine.stopSpeech();
     expect(startedSources.some((s) => s.stopped)).toBe(true);
   });
+
+  it('never recurses infinitely when resumeUrbanAmbience or startUrbanAmbience runs while AudioContext is running', async () => {
+    const { ctx, startedSources } = createFakeAudioContext('running');
+
+    (globalThis as Record<string, unknown>).window = {
+      AudioContext: vi.fn(() => ctx),
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    };
+    globalThis.fetch = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new ArrayBuffer(128),
+    }) as Response);
+
+    const engine = new EchoSoundEngine();
+    engine.ensureBgm('title');
+    // Simulates clicking "翻过这一页，走入雨夜 300 米" while AudioContext is already running
+    expect(() => {
+      engine.unlock();
+      engine.resumeUrbanAmbience();
+      engine.startUrbanAmbience();
+    }).not.toThrow();
+
+    await new Promise((r) => setTimeout(r, 15));
+    expect(startedSources.filter((s) => s.started && s.loop).length).toBeGreaterThanOrEqual(2);
+  });
 });
