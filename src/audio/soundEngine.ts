@@ -62,15 +62,24 @@ const ALL_SFX_IDS: readonly SfxId[] = [
   'crosswalk-chirp',
 ];
 
+export type BgmProfile = 'opening' | 'title' | 'walk' | 'survey' | 'finale';
+
+const BGM_PROFILES: Record<
+  BgmProfile,
+  { gain: number; duckedGain: number; lowpassHz: number; rate: number }
+> = {
+  opening: { gain: 0.42, duckedGain: 0.16, lowpassHz: 3800, rate: 1.0 },
+  title: { gain: 0.28, duckedGain: 0.12, lowpassHz: 2400, rate: 0.98 },
+  walk: { gain: 0.13, duckedGain: 0.05, lowpassHz: 1250, rate: 0.96 },
+  survey: { gain: 0.25, duckedGain: 0.11, lowpassHz: 2600, rate: 0.98 },
+  finale: { gain: 0.28, duckedGain: 0.11, lowpassHz: 2200, rate: 0.95 },
+};
+
 const AMBIENT_NORMAL_GAIN = 0.24;
 const AMBIENT_DUCKED_GAIN = 0.08;
 const OPENING_RAIN_GAIN = 0.22;
 const OPENING_RAIN_DUCKED_GAIN = 0.10;
 const TITLE_IDLE_RAIN_GAIN = 0.11;
-const OPENING_PIANO_GAIN = 0.44;
-const OPENING_PIANO_DUCKED_GAIN = 0.18;
-const FINALE_PIANO_GAIN = 0.26;
-const FINALE_PIANO_DUCKED_GAIN = 0.1;
 
 function getAudioBaseUrl(): string {
   const metaEnv = (import.meta as unknown as { env?: { BASE_URL?: string } }).env;
@@ -88,29 +97,31 @@ class EchoSoundEngine {
   private sfxPromises = new Map<SfxId, Promise<AudioBuffer | null>>();
   private preloadingAll = false;
 
+  // Persistent continuous background music score (real cinematic piano, default-on across every scene!)
+  private bgmWanted = true;
+  private bgmProfile: BgmProfile = 'opening';
+  private bgmSrc: AudioBufferSourceNode | null = null;
+  private bgmFilter: BiquadFilterNode | null = null;
+  private bgmGain: GainNode | null = null;
+  private bgmLaunching = false;
+  private runningListeners = new Set<() => void>();
+
   // Continuous real-rain street ambience loop
   private ambientWanted = false;
   private ambientSource: AudioBufferSourceNode | null = null;
   private ambientMasterGain: GainNode | null = null;
   private ambientFilter: BiquadFilterNode | null = null;
 
-  // Opening blind-science documentary cinema bed (real rain + real cinematic piano)
+  // Opening blind-science documentary rain layer & foley timers
   private openingWanted = false;
   private openingSettledToTitle = false;
   private openingRainGain: GainNode | null = null;
   private openingRainFilter: BiquadFilterNode | null = null;
   private openingRainSrc: AudioBufferSourceNode | null = null;
-  private openingPianoGain: GainNode | null = null;
-  private openingPianoSrc: AudioBufferSourceNode | null = null;
   private openingTimers: number[] = [];
 
   // Anti-stacking throttle for overlapping crosswalk passing cars
   private lastCarWhooshMs = 0;
-
-  // Warm post-rain documentary piano bed for the 3D Finale Cruise
-  private finaleWanted = false;
-  private finaleGain: GainNode | null = null;
-  private finaleSrc: AudioBufferSourceNode | null = null;
 
   // Pre-rendered static studio-grade neural Chinese voice clips (public/audio/voices/*.mp3)
   private voiceCache = new Map<VoiceClipId, HTMLAudioElement>();
@@ -134,6 +145,84 @@ class EchoSoundEngine {
 
   public isAudioRunning(): boolean {
     return Boolean(this.ctx && this.ctx.state === 'running');
+  }
+
+  /** Subscribe to be notified the millisecond AudioContext transitions to 'running' (autoplay or first gesture). */
+  public onRunning(listener: () => void): () => void {
+    this.runningListeners.add(listener);
+    if (this.isAudioRunning()) {
+      listener();
+    }
+    return () => {
+      this.runningListeners.delete(listener);
+    };
+  }
+
+  private getCurrentBgmGainTarget(): number {
+    if (this.muted || !this.bgmWanted) return 0.0001;
+    const spec = BGM_PROFILES[this.bgmProfile];
+    return this.activeVoiceAudio ? spec.duckedGain : spec.gain;
+  }
+
+  private applyBgmParameters(tau = 0.45): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.bgmGain || !this.bgmFilter || !this.bgmSrc) return;
+    const now = ctx.currentTime;
+    const spec = BGM_PROFILES[this.bgmProfile];
+    this.bgmGain.gain.setTargetAtTime(this.getCurrentBgmGainTarget(), now, tau);
+    this.bgmFilter.frequency.setTargetAtTime(spec.lowpassHz, now, tau);
+    this.bgmSrc.playbackRate.setTargetAtTime(spec.rate, now, tau);
+  }
+
+  private launchBgmIfNeeded(): void {
+    if (!this.bgmWanted || this.bgmSrc || this.bgmLaunching) return;
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+
+    this.bgmLaunching = true;
+    void this.loadSfx('opening-piano').then((buf) => {
+      this.bgmLaunching = false;
+      if (!buf || !this.bgmWanted || !this.ctx || this.ctx.state !== 'running' || this.bgmSrc) return;
+      const now = this.ctx.currentTime;
+      const spec = BGM_PROFILES[this.bgmProfile];
+
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      src.playbackRate.setValueAtTime(spec.rate, now);
+
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(spec.lowpassHz, now);
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(this.getCurrentBgmGainTarget(), now + 1.1);
+
+      src.connect(lp);
+      lp.connect(g);
+      g.connect(this.getOut(this.ctx));
+      src.start(now);
+
+      this.bgmSrc = src;
+      this.bgmFilter = lp;
+      this.bgmGain = g;
+    });
+  }
+
+  /**
+   * Ensure the continuous real-piano background score is playing and smoothly sculpted for the active scene.
+   * Starts automatically on page load whenever permitted, and auto-launches immediately on ctx resume otherwise.
+   */
+  public ensureBgm(profile: BgmProfile): void {
+    this.bgmWanted = true;
+    this.bgmProfile = profile;
+    this.unlock();
+    if (this.bgmSrc) {
+      this.applyBgmParameters(0.55);
+    } else {
+      this.launchBgmIfNeeded();
+    }
   }
 
   public setMuted(muted: boolean): void {
@@ -164,24 +253,7 @@ class EchoSoundEngine {
               : OPENING_RAIN_GAIN;
       this.openingRainGain.gain.setTargetAtTime(targetRain, now, 0.18);
     }
-    if (this.openingPianoGain) {
-      const targetPiano =
-        muted || !this.openingWanted || this.openingSettledToTitle
-          ? 0.0001
-          : this.activeVoiceAudio
-            ? OPENING_PIANO_DUCKED_GAIN
-            : OPENING_PIANO_GAIN;
-      this.openingPianoGain.gain.setTargetAtTime(targetPiano, now, 0.18);
-    }
-    if (this.finaleGain) {
-      const target =
-        muted || !this.finaleWanted
-          ? 0.0001
-          : this.activeVoiceAudio
-            ? FINALE_PIANO_DUCKED_GAIN
-            : FINALE_PIANO_GAIN;
-      this.finaleGain.gain.setTargetAtTime(target, now, 0.2);
-    }
+    this.applyBgmParameters(0.18);
   }
 
   public resetSpatialTimers(): void {
@@ -219,19 +291,45 @@ class EchoSoundEngine {
 
     if (!this.ctx) {
       try {
-        this.ctx = new AudioCtx();
+        const created = new AudioCtx();
+        created.onstatechange = () => {
+          if (created.state === 'running') {
+            this.handleContextRunning();
+          }
+        };
+        this.ctx = created;
       } catch {
         this.ctx = null;
         return;
       }
     }
     if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+      void this.ctx.resume().then(() => {
+        if (this.ctx?.state === 'running') {
+          this.handleContextRunning();
+        }
+      }).catch(() => {});
+    } else if (this.ctx.state === 'running') {
+      this.handleContextRunning();
     }
     if (!this.preloadingAll && this.ctx) {
       this.preloadingAll = true;
       for (const id of ALL_SFX_IDS) {
         void this.loadSfx(id);
+      }
+    }
+  }
+
+  private handleContextRunning(): void {
+    this.launchBgmIfNeeded();
+    if (this.openingWanted && !this.openingRainSrc) {
+      this.launchOpeningRainIfNeeded();
+    }
+    for (const cb of this.runningListeners) {
+      try {
+        cb();
+      } catch {
+        // ignore listener errors
       }
     }
   }
@@ -242,17 +340,21 @@ class EchoSoundEngine {
     if (this.ctx.state === 'running') return true;
     if (this.ctx.state === 'suspended') {
       // Chrome holds ctx.resume() pending indefinitely when autoplay is blocked before a user gesture;
-      // race with a 160ms timeout so UI immediately knows whether to show "开启电影音效".
+      // race with a 280ms timeout so UI knows whether to show the audio prompt while still auto-starting onstatechange if resume completes slightly later.
       try {
         await Promise.race([
           this.ctx.resume(),
-          new Promise<void>((resolve) => window.setTimeout(resolve, 160)),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 280)),
         ]);
       } catch {
         return false;
       }
     }
-    return this.isAudioRunning();
+    if (this.isAudioRunning()) {
+      this.handleContextRunning();
+      return true;
+    }
+    return false;
   }
 
   private getReadyContext(): AudioContext | null {
@@ -671,14 +773,7 @@ class EchoSoundEngine {
       const target = ducked ? OPENING_RAIN_DUCKED_GAIN : OPENING_RAIN_GAIN;
       this.openingRainGain.gain.setTargetAtTime(target, ctx.currentTime, 0.2);
     }
-    if (this.openingPianoGain && this.openingWanted && !this.openingSettledToTitle) {
-      const target = ducked ? OPENING_PIANO_DUCKED_GAIN : OPENING_PIANO_GAIN;
-      this.openingPianoGain.gain.setTargetAtTime(target, ctx.currentTime, 0.22);
-    }
-    if (this.finaleGain && this.finaleWanted) {
-      const target = ducked ? FINALE_PIANO_DUCKED_GAIN : FINALE_PIANO_GAIN;
-      this.finaleGain.gain.setTargetAtTime(target, ctx.currentTime, 0.22);
-    }
+    this.applyBgmParameters(0.22);
   }
 
   /**
@@ -783,75 +878,17 @@ class EchoSoundEngine {
   }
 
   /**
-   * Warm real-piano post-rain bed beneath the 3D Warm-Night Finale Cruise (automatically ducks for narration).
+   * Warm real-piano post-rain bed beneath the 3D Warm-Night Finale Cruise, Role-Swap & Epilogue
+   * (seamlessly glides the continuous BGM score into the warm finale profile without double-layering).
    */
   public startFinaleWarmPad(): void {
-    this.finaleWanted = true;
-    const ctx = this.getReadyContext();
-    if (!ctx) return;
-    if (this.finaleSrc && this.finaleGain) {
-      const target = this.muted
-        ? 0.0001
-        : this.activeVoiceAudio
-          ? FINALE_PIANO_DUCKED_GAIN
-          : FINALE_PIANO_GAIN;
-      this.finaleGain.gain.setTargetAtTime(target, ctx.currentTime, 0.35);
-      return;
-    }
-
-    void this.loadSfx('opening-piano').then((buf) => {
-      if (!buf || !this.finaleWanted || !this.ctx || this.finaleSrc) return;
-      const now = this.ctx.currentTime;
-      const src = this.ctx.createBufferSource();
-      src.buffer = buf;
-      src.loop = true;
-      src.playbackRate.setValueAtTime(0.94, now);
-
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(1900, now);
-
-      const master = this.ctx.createGain();
-      const target = this.muted
-        ? 0.0001
-        : this.activeVoiceAudio
-          ? FINALE_PIANO_DUCKED_GAIN
-          : FINALE_PIANO_GAIN;
-      master.gain.setValueAtTime(0.0001, now);
-      master.gain.linearRampToValueAtTime(target, now + 1.5);
-
-      src.connect(filter);
-      filter.connect(master);
-      master.connect(this.getOut(this.ctx));
-      src.start(now);
-
-      this.finaleSrc = src;
-      this.finaleGain = master;
-    });
+    this.ensureBgm('finale');
   }
 
   public stopFinaleWarmPad(): void {
-    this.finaleWanted = false;
-    const ctx = this.ctx;
-    if (this.finaleGain && ctx) {
-      try {
-        this.finaleGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.22);
-      } catch {
-        // ignore
-      }
-    }
-    const src = this.finaleSrc;
-    this.finaleSrc = null;
-    this.finaleGain = null;
-    if (src && typeof window !== 'undefined') {
-      window.setTimeout(() => {
-        try {
-          src.stop();
-          src.disconnect();
-        } catch {
-          // ignore
-        }
-      }, 450);
+    // Keep continuous BGM flowing softly rather than cutting to silence; scene sync adjusts profile.
+    if (this.bgmProfile === 'finale') {
+      this.ensureBgm('survey');
     }
   }
 
@@ -918,91 +955,76 @@ class EchoSoundEngine {
     });
   }
 
+  private launchOpeningRainIfNeeded(): void {
+    if (!this.openingWanted || this.openingRainSrc) return;
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+
+    void this.loadSfx('rain-night-loop').then((buf) => {
+      if (!buf || !this.openingWanted || !this.ctx || this.ctx.state !== 'running' || this.openingRainSrc) return;
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(this.openingSettledToTitle ? 1650 : 2200, now);
+
+      const g = this.ctx.createGain();
+      const target = this.muted
+        ? 0.0001
+        : this.openingSettledToTitle
+          ? TITLE_IDLE_RAIN_GAIN
+          : this.activeVoiceAudio
+            ? OPENING_RAIN_DUCKED_GAIN
+            : OPENING_RAIN_GAIN;
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(target, now + 1.0);
+
+      src.connect(lp);
+      lp.connect(g);
+      g.connect(this.getOut(this.ctx));
+      src.start(now);
+
+      this.openingRainSrc = src;
+      this.openingRainFilter = lp;
+      this.openingRainGain = g;
+    });
+  }
+
   /**
    * Opening Blind-Science Documentary Film Soundtrack:
-   * REAL recorded quiet street rain + REAL recorded cinematic piano.
+   * REAL recorded quiet street rain + persistent continuous cinematic piano BGM.
+   * Marks `openingWanted = true` immediately even if AudioContext is still resuming so
+   * `onstatechange` starts it automatically with ZERO dropped autoplay races!
    */
   public startOpeningCinemaBed(): boolean {
+    this.openingWanted = true;
+    this.openingSettledToTitle = false;
+    this.ensureBgm('opening');
     if (this.muted) return true;
-    this.unlock();
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') {
       return false;
     }
-    this.openingWanted = true;
-    this.openingSettledToTitle = false;
 
     if (this.openingRainSrc && this.openingRainGain) {
-      this.openingRainGain.gain.setTargetAtTime(OPENING_RAIN_GAIN, ctx.currentTime, 0.45);
+      const target = this.activeVoiceAudio ? OPENING_RAIN_DUCKED_GAIN : OPENING_RAIN_GAIN;
+      this.openingRainGain.gain.setTargetAtTime(target, ctx.currentTime, 0.45);
       if (this.openingRainFilter) {
         this.openingRainFilter.frequency.setTargetAtTime(2200, ctx.currentTime, 0.45);
       }
     } else {
-      // Layer 1: Real quiet street rain loop
-      void this.loadSfx('rain-night-loop').then((buf) => {
-        if (!buf || !this.openingWanted || !this.ctx || this.openingRainSrc) return;
-        const now = this.ctx.currentTime;
-        const src = this.ctx.createBufferSource();
-        src.buffer = buf;
-        src.loop = true;
-
-        const lp = this.ctx.createBiquadFilter();
-        lp.type = 'lowpass';
-        lp.frequency.setValueAtTime(this.openingSettledToTitle ? 1650 : 2200, now);
-
-        const g = this.ctx.createGain();
-        const target = this.muted
-          ? 0.0001
-          : this.openingSettledToTitle
-            ? TITLE_IDLE_RAIN_GAIN
-            : OPENING_RAIN_GAIN;
-        g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(target, now + 1.0);
-
-        src.connect(lp);
-        lp.connect(g);
-        g.connect(this.getOut(this.ctx));
-        src.start(now);
-
-        this.openingRainSrc = src;
-        this.openingRainFilter = lp;
-        this.openingRainGain = g;
-      });
-    }
-
-    // Layer 2: Real emotional documentary cinematic piano recording (loops gently until Beat 2 silk fade-out)
-    if (!this.openingPianoSrc) {
-      void this.loadSfx('opening-piano').then((buf) => {
-        if (!buf || !this.openingWanted || this.openingSettledToTitle || !this.ctx || this.openingPianoSrc) return;
-        const now = this.ctx.currentTime;
-        const src = this.ctx.createBufferSource();
-        src.buffer = buf;
-        src.loop = true;
-
-        const g = this.ctx.createGain();
-        const target = this.muted
-          ? 0.0001
-          : this.activeVoiceAudio
-            ? OPENING_PIANO_DUCKED_GAIN
-            : OPENING_PIANO_GAIN;
-        g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(target, now + 0.8);
-
-        src.connect(g);
-        g.connect(this.getOut(this.ctx));
-        src.start(now);
-
-        this.openingPianoSrc = src;
-        this.openingPianoGain = g;
-      });
+      this.launchOpeningRainIfNeeded();
     }
 
     return true;
   }
 
   /**
-   * Gracefully dissolve opening piano over a silky exponential tail while settling the real rain
-   * into a whisper-quiet Title-screen evening drizzle — ZERO abrupt audio cutoff on homepage reveal!
+   * Smoothly settle opening piano BGM & street rain into the warm Title-screen evening atmosphere —
+   * background music keeps playing gently on the homepage by default!
    */
   public settleOpeningToTitleRain(fastSkip = false): void {
     this.openingSettledToTitle = true;
@@ -1014,34 +1036,12 @@ class EchoSoundEngine {
       this.stopSpeech();
     }
 
+    this.ensureBgm('title');
+
     const ctx = this.ctx;
     if (!ctx) return;
     const now = ctx.currentTime;
-    const pianoTau = fastSkip ? 0.38 : 0.82; // ~2.6s silky film tail on natural ending, ~1.1s on skip
 
-    if (this.openingPianoGain) {
-      try {
-        this.openingPianoGain.gain.setTargetAtTime(0.0001, now, pianoTau);
-      } catch {
-        // ignore
-      }
-    }
-    const pSrc = this.openingPianoSrc;
-    this.openingPianoSrc = null;
-    this.openingPianoGain = null;
-    if (pSrc && typeof window !== 'undefined') {
-      const cleanupMs = fastSkip ? 1500 : 3800;
-      window.setTimeout(() => {
-        try {
-          pSrc.stop();
-          pSrc.disconnect();
-        } catch {
-          // ignore
-        }
-      }, cleanupMs);
-    }
-
-    // Rain stays softly alive on the rainy Title homepage instead of dropping to dead silence!
     if (this.openingRainGain && !this.muted) {
       this.openingRainGain.gain.setTargetAtTime(TITLE_IDLE_RAIN_GAIN, now, fastSkip ? 0.45 : 0.95);
     }
@@ -1117,33 +1117,20 @@ class EchoSoundEngine {
           // ignore
         }
       }
-      if (this.openingPianoGain) {
-        try {
-          this.openingPianoGain.gain.setTargetAtTime(0.0001, now, 0.28);
-        } catch {
-          // ignore
-        }
-      }
     }
 
     const rSrc = this.openingRainSrc;
-    const pSrc = this.openingPianoSrc;
     this.openingRainSrc = null;
     this.openingRainFilter = null;
     this.openingRainGain = null;
-    this.openingPianoSrc = null;
-    this.openingPianoGain = null;
 
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && rSrc) {
       window.setTimeout(() => {
-        for (const s of [rSrc, pSrc]) {
-          if (!s) continue;
-          try {
-            s.stop();
-            s.disconnect();
-          } catch {
-            // ignore
-          }
+        try {
+          rSrc.stop();
+          rSrc.disconnect();
+        } catch {
+          // ignore
         }
       }, 950);
     }

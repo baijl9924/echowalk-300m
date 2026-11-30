@@ -8,6 +8,7 @@ import {
   Radio,
   SkipForward,
   Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { HONEST_BOUNDARIES } from '../core/accessibilityFacts';
 import {
@@ -25,10 +26,12 @@ interface TitleScreenProps {
   introActive: boolean;
   introBeat: TitleIntroBeat;
   openingAudioBlocked: boolean;
+  muted: boolean;
   chapterMorphKey: number;
   chapterMorphing: boolean;
   onSelectVisionMode: (mode: VisionModeId) => void;
   onSetPeekingClear: (peeking: boolean) => void;
+  onToggleMute: () => void;
   onEnableOpeningAudio: () => void;
   onSkipIntro: () => void;
   onReplayIntro: () => void;
@@ -87,10 +90,12 @@ export function TitleScreen({
   introActive,
   introBeat,
   openingAudioBlocked,
+  muted,
   chapterMorphKey,
   chapterMorphing,
   onSelectVisionMode,
   onSetPeekingClear,
+  onToggleMute,
   onEnableOpeningAudio,
   onSkipIntro,
   onReplayIntro,
@@ -303,6 +308,20 @@ export function TitleScreen({
             <Headphones className="h-3.5 w-3.5 text-tactile" />
             <span>请戴耳机 · 约 3 分钟</span>
           </div>
+
+          <button
+            type="button"
+            onClick={onToggleMute}
+            aria-label={muted ? '开启背景音乐与音效' : '静音'}
+            title={muted ? '开启声音' : '静音'}
+            className="inline-flex min-h-[38px] items-center justify-center rounded-full border border-slate-700/80 bg-void/65 px-3 py-1.5 text-xs text-slate-200 backdrop-blur-md transition-colors hover:border-tactile hover:text-white"
+          >
+            {muted ? (
+              <VolumeX className="h-4 w-4 text-slate-500" />
+            ) : (
+              <Volume2 className="h-4 w-4 text-tactile" />
+            )}
+          </button>
         </div>
       </header>
 

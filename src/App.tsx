@@ -202,13 +202,18 @@ export function App() {
     };
   }, []);
 
+  const lastOpeningBeatVoicedRef = useRef<number>(-1);
+
   const handleEnableOpeningAudio = useCallback(() => {
     void soundEngine.unlockAsync().then((running) => {
       if (!running || !titleIntroActiveRef.current) return;
       setOpeningAudioBlocked(false);
       soundEngine.startOpeningCinemaBed();
       const b = Math.min(2, titleIntroBeatRef.current) as 0 | 1 | 2;
-      soundEngine.playOpeningCinemaBeat(b);
+      if (b < 2 && lastOpeningBeatVoicedRef.current !== b) {
+        lastOpeningBeatVoicedRef.current = b;
+        soundEngine.playOpeningCinemaBeat(b);
+      }
     });
   }, []);
 
@@ -216,6 +221,7 @@ export function App() {
     soundEngine.unlock();
     soundEngine.stopOpeningCinemaBed();
     soundEngine.stopSpeech();
+    lastOpeningBeatVoicedRef.current = -1;
     setPeekingClear(false);
     setVisionMode('low-vision');
     visionModeRef.current = 'low-vision';
@@ -231,7 +237,62 @@ export function App() {
     setTitleClarityLabel('傍晚 20:30 · 真实街景');
   }, []);
 
-  // Cleanly stop Title/Opening audio bed only when actually leaving the Title screen
+  // Default-on background music + zero-friction browser autoplay unlock (runs immediately on mount
+  // and resumes automatically on the very first tap/click/key/scroll anywhere if cold-blocked by browser policy!)
+  useEffect(() => {
+    soundEngine.ensureBgm(titleIntroActiveRef.current ? 'opening' : 'title');
+
+    const unsubRunning = soundEngine.onRunning(() => {
+      setOpeningAudioBlocked(false);
+      if (titleIntroActiveRef.current && titleIntroBeatRef.current < 2) {
+        soundEngine.startOpeningCinemaBed();
+        const b = titleIntroBeatRef.current as 0 | 1;
+        if (lastOpeningBeatVoicedRef.current !== b) {
+          lastOpeningBeatVoicedRef.current = b;
+          soundEngine.playOpeningCinemaBeat(b);
+        }
+      }
+    });
+
+    const onFirstGesture = () => {
+      soundEngine.unlock();
+      if (soundEngine.isAudioRunning()) {
+        removeGestureListeners();
+      }
+    };
+
+    const removeGestureListeners = () => {
+      window.removeEventListener('pointerdown', onFirstGesture, true);
+      window.removeEventListener('keydown', onFirstGesture, true);
+      window.removeEventListener('touchstart', onFirstGesture, true);
+      window.removeEventListener('wheel', onFirstGesture, true);
+    };
+
+    window.addEventListener('pointerdown', onFirstGesture, { capture: true, passive: true });
+    window.addEventListener('keydown', onFirstGesture, { capture: true, passive: true });
+    window.addEventListener('touchstart', onFirstGesture, { capture: true, passive: true });
+    window.addEventListener('wheel', onFirstGesture, { capture: true, passive: true });
+
+    return () => {
+      unsubRunning();
+      removeGestureListeners();
+    };
+  }, []);
+
+  // Continuously sculpt default-on background music profile across every act (zero dead silence between scenes!)
+  useEffect(() => {
+    if (screen === 'title') {
+      soundEngine.ensureBgm(titleIntroActive && titleIntroBeat < 2 ? 'opening' : 'title');
+    } else if (screen === 'prologue' || screen === 'walk' || screen === 'arriving') {
+      soundEngine.ensureBgm('walk');
+    } else if (screen === 'survey' || screen === 'transform-cg') {
+      soundEngine.ensureBgm('survey');
+    } else {
+      soundEngine.ensureBgm('finale');
+    }
+  }, [screen, titleIntroActive, titleIntroBeat]);
+
+  // Cleanly stop Title/Opening rain bed only when actually leaving the Title screen (BGM keeps playing smoothly!)
   useEffect(() => {
     if (screen !== 'title') {
       soundEngine.stopOpeningCinemaBed();
@@ -239,18 +300,23 @@ export function App() {
     }
   }, [screen]);
 
-  // Synchronized documentary opening film soundtrack & beat cues (piano melts naturally into quiet homepage rain!)
+  // Synchronized documentary opening film soundtrack & beat cues
   useEffect(() => {
     if (screen !== 'title' || !titleIntroActive) return;
 
     if (titleIntroBeat === 0) {
+      lastOpeningBeatVoicedRef.current = -1;
+      soundEngine.startOpeningCinemaBed();
       let cancelled = false;
       void soundEngine.unlockAsync().then((running) => {
         if (cancelled || !titleIntroActiveRef.current || titleIntroBeatRef.current >= 3) return;
         if (running) {
           setOpeningAudioBlocked(false);
           soundEngine.startOpeningCinemaBed();
-          soundEngine.playOpeningCinemaBeat(0);
+          if (lastOpeningBeatVoicedRef.current !== 0) {
+            lastOpeningBeatVoicedRef.current = 0;
+            soundEngine.playOpeningCinemaBeat(0);
+          }
         } else {
           setOpeningAudioBlocked(true);
         }
@@ -262,14 +328,16 @@ export function App() {
     if (titleIntroBeat === 1) {
       if (soundEngine.isAudioRunning()) {
         soundEngine.startOpeningCinemaBed();
-        soundEngine.playOpeningCinemaBeat(1);
+        if (lastOpeningBeatVoicedRef.current !== 1) {
+          lastOpeningBeatVoicedRef.current = 1;
+          soundEngine.playOpeningCinemaBeat(1);
+        }
       }
     } else if (titleIntroBeat === 2) {
       if (soundEngine.isAudioRunning()) {
         soundEngine.playOpeningCinemaBeat(2);
       }
     } else if (titleIntroBeat === 3) {
-      // Do NOT cut audio abruptly — piano finishes its silky 2.6s tail while soft rain lingers on Title!
       setOpeningAudioBlocked(false);
     }
   }, [screen, titleIntroActive, titleIntroBeat]);
@@ -1265,8 +1333,10 @@ export function App() {
           introActive={titleIntroActive}
           introBeat={titleIntroBeat}
           openingAudioBlocked={openingAudioBlocked}
+          muted={muted}
           chapterMorphKey={chapterMorphKey}
           chapterMorphing={chapterMorphing}
+          onToggleMute={() => setMuted((m) => !m)}
           onEnableOpeningAudio={handleEnableOpeningAudio}
           onSkipIntro={handleSkipTitleIntro}
           onReplayIntro={handleReplayTitleIntro}
