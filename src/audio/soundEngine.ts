@@ -15,9 +15,6 @@ import { SurfaceType } from '../core/streetMap';
 export type VoiceClipId =
   | 'intro-1'
   | 'intro-2'
-  | 'bike-cake'
-  | 'bike-coffee'
-  | 'bike-lifted'
   | 'ending-light'
   | 'kind-tip-fence'
   | 'kind-tip-fence-return'
@@ -1054,10 +1051,10 @@ class EchoSoundEngine {
   }
 
   /**
-   * Synchronized real foley accents & studio neural narration for each opening cinema beat:
-   * - beat 0: `intro-1.mp3` (8.40s) + distant wet-road car passing softly across the rainy boulevard
-   * - beat 1: `intro-2.mp3` (11.77s) + two crisp real concrete-pavement white-cane taps as the 4mm tactile caption enters
-   * - beat 2: smooth silk tail fade of piano while rain settles softly onto the homepage
+   * Synchronized real foley accents & mastered studio narration for each opening cinema beat:
+   * - beat 0 (0.0s): `intro-1.mp3` (8.40s) + distant wet-road car passing softly across the rainy boulevard
+   * - beat 1 (8.9s): `intro-2.mp3` (11.77s) + two crisp real concrete-pavement white-cane taps
+   * - beat 2 (21.0s): smooth silk tail fade of piano while rain settles softly onto the homepage
    */
   public playOpeningCinemaBeat(beat: 0 | 1 | 2): void {
     if (beat === 0) {
@@ -1080,7 +1077,6 @@ class EchoSoundEngine {
       }, 4200);
       this.openingTimers.push(voiceTid, carTid);
     } else if (beat === 1) {
-      // Real white-cane taps on stone right as "4 毫米高的盲道凸棱与盲杖回声" appears, paired with `intro-2.mp3`!
       const t1 = window.setTimeout(() => {
         if (this.openingWanted && !this.openingSettledToTitle) {
           this.playVoiceClip('intro-2', 0.96);
@@ -1101,23 +1097,6 @@ class EchoSoundEngine {
       // Natural film ending: zero abrupt cut — piano melts over ~2.6s while gentle rain stays alive on Title!
       this.settleOpeningToTitleRain(false);
     }
-  }
-
-  /** Metallic kickstand/wheel clack + warm relief chime when player lifts the 08:42 shared bike back into the white bay */
-  public playBikeLiftComplete(): void {
-    this.playSample('bike-clatter', {
-      gain: 0.42,
-      rate: 1.08,
-      lowpassHz: 3200,
-      durationSec: 0.48,
-      fadeOutSec: 0.16,
-    });
-    this.playSample('shop-chime', {
-      gain: 0.32,
-      rate: 1.12,
-      delaySec: 0.22,
-      lowpassHz: 2600,
-    });
   }
 
   public stopOpeningCinemaBed(): void {

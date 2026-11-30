@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   Compass,
+  Eye,
+  Footprints,
   Glasses,
-  Hand,
   HeartHandshake,
   Radio,
   RotateCcw,
   RotateCw,
-  Sparkles,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -21,22 +22,25 @@ import {
   SurfaceType,
   WORLD_CONFIG,
 } from '../core/streetMap';
+import { getChapterByVisionMode, VisionModeId } from '../core/visionModes';
 
 interface WalkHudProps {
   simState: SimulationState;
+  visionMode: VisionModeId;
   peekingClear: boolean;
   soundCaption: { text: string; tone: 'ambient' | 'traffic' | 'clear' } | null;
   view3D: boolean;
+  webglAvailable: boolean;
   muted: boolean;
-  cityLightsCount: number;
-  cityLightToast: string | null;
-  canLiftBike: boolean;
-  bikeLiftProgress: number;
-  onSetBikeLiftHold: (holding: boolean) => void;
+  shakeEnabled: boolean;
+  onChangeVisionMode: (mode: VisionModeId) => void;
   onSetPeekingClear: (peeking: boolean) => void;
+  onToggleView3D: () => void;
   onToggleMute: () => void;
+  onToggleShake: () => void;
   onTriggerSonar: () => void;
   onRequestHelp: () => void;
+  onTriggerReveal: () => void;
   onFpPad: (forward: number, turn: number) => void;
 }
 
@@ -51,27 +55,27 @@ function getSurfaceReadout(
 ) {
   if (surface === 'tactile-line') {
     return {
-      label: '脚下 · 4mm 条形盲道',
-      dotColor: 'bg-[#f4b83a]',
-      textColor: 'text-[#f4d180]',
+      label: '脚下：4mm 条形盲道（凸棱稳行）',
+      dotColor: 'bg-tactile',
+      textColor: 'text-tactile',
     };
   }
   if (surface === 'tactile-dot') {
     return {
-      label: '脚下 · 圆点警示砖（转弯 / 路口）',
-      dotColor: 'bg-[#f4b83a]',
-      textColor: 'text-[#fde68a]',
+      label: '脚下：圆点提示砖（转弯 / 路口）',
+      dotColor: 'bg-tactile',
+      textColor: 'text-amber-300',
     };
   }
   if (surface === 'crosswalk') {
     return {
       label: audibleCrosswalk
         ? lightPhase === 'green'
-          ? '斑马线 · 绿灯提示音已响'
-          : '斑马线 · 红灯等待'
-        : '无声斑马线 · 听清车流声再过街',
-      dotColor: audibleCrosswalk && lightPhase === 'green' ? 'bg-[#38c98a]' : 'bg-[#3cd3e0]',
-      textColor: audibleCrosswalk && lightPhase === 'green' ? 'text-[#38c98a]' : 'text-[#8ceaf2]',
+          ? '斑马线 · 绿灯提示音已响（可通行）'
+          : '斑马线 · 红灯等待中'
+        : '无声斑马线 · 听清车流声再走',
+      dotColor: audibleCrosswalk && lightPhase === 'green' ? 'bg-clear' : 'bg-sonar',
+      textColor: audibleCrosswalk && lightPhase === 'green' ? 'text-clear' : 'text-sonar',
     };
   }
   const nearest = getNearestTactilePoint(playerX, playerY, remodel);
@@ -81,9 +85,9 @@ function getSurfaceReadout(
   const sideCross = Math.cos(playerAngle) * vy - Math.sin(playerAngle) * vx;
   const side = sideCross > 0 ? '右侧' : '左侧';
   return {
-    label: `已偏离盲道 · 盲道在${side}约 ${distM}m`,
-    dotColor: 'bg-[#ef5350]',
-    textColor: 'text-[#fca5a5]',
+    label: `已偏离盲道 · 易偏航（盲道在${side}约 ${distM}m）`,
+    dotColor: 'bg-hazard',
+    textColor: 'text-hazard',
   };
 }
 
@@ -96,45 +100,44 @@ function getGoalDirectionLabel(simState: SimulationState): { text: string; degOf
   while (diff > Math.PI) diff -= Math.PI * 2;
   while (diff < -Math.PI) diff += Math.PI * 2;
   const deg = Math.round((diff * 180) / Math.PI);
+  const dest = simState.challengeMode === 'blind-return' ? '回程安全路缘' : '药店';
 
-  if (Math.abs(deg) <= 18) return { text: '24H 药房 · 正前方', degOffset: deg };
-  if (deg > 18 && deg < 115) return { text: '24H 药房 · 右前方', degOffset: deg };
-  if (deg < -18 && deg > -115) return { text: '24H 药房 · 左前方', degOffset: deg };
-  return { text: '24H 药房 · 身后（请转身）', degOffset: deg };
+  if (Math.abs(deg) <= 18) return { text: `${dest}在正前方`, degOffset: deg };
+  if (deg > 18 && deg < 115) return { text: `${dest}在右前方`, degOffset: deg };
+  if (deg < -18 && deg > -115) return { text: `${dest}在左前方`, degOffset: deg };
+  return { text: `${dest}在身后（请转身）`, degOffset: deg };
 }
 
-/**
- * Gallery-minimalist Single-Scene WalkHud:
- * - Zero heavy dark boxes; floating hairline typography leaves >85% of the wet rainy 3D street unobstructed.
- * - Includes the `✦ X/3` city micro-lights counter and the tactile 1.5s hold-to-lift ring for the `08:42` blue bike!
- */
 export function WalkHud({
   simState,
+  visionMode,
   peekingClear,
   soundCaption,
   view3D,
   muted,
-  cityLightsCount,
-  cityLightToast,
-  canLiftBike,
-  bikeLiftProgress,
-  onSetBikeLiftHold,
   onSetPeekingClear,
   onToggleMute,
   onTriggerSonar,
   onRequestHelp,
+  onTriggerReveal,
   onFpPad,
 }: WalkHudProps) {
+  const chapter = getChapterByVisionMode(visionMode);
+  const isBlindReturn = simState.challengeMode === 'blind-return';
+  // After the very first bump, nudge the player to "open their eyes" and see what they hit.
   const [hasPeeked, setHasPeeked] = useState(false);
   useEffect(() => {
     if (peekingClear) setHasPeeked(true);
   }, [peekingClear]);
-
-  const showPeekNudge = view3D && !hasPeeked && simState.metrics.bumps.length > 0;
+  const showPeekNudge =
+    view3D && !hasPeeked && !simState.isRemodeledRun && simState.metrics.bumps.length > 0;
   const targetM = simState.targetMeters || 300;
+  const rawProgressPx = isBlindReturn
+    ? simState.startPos.x - simState.player.x
+    : simState.player.x - simState.startPos.x;
   const progressMeters = Math.min(
     targetM,
-    Math.max(0, Math.round(pxToMeters(simState.player.x - simState.startPos.x))),
+    Math.max(0, Math.round(pxToMeters(rawProgressPx))),
   );
   const progressPct = Math.min(100, Math.round((progressMeters / targetM) * 100));
   const surfaceInfo = getSurfaceReadout(
@@ -146,13 +149,14 @@ export function WalkHud({
     simState.player.angle,
     simState.remodel,
   );
+  const isOffTactile = simState.player.surface === 'asphalt';
   const compass = getGoalDirectionLabel(simState);
   const isGuiding = simState.guideAssist.active;
   const shouldHighlightHelp =
     !isGuiding &&
     (simState.player.surface === 'asphalt' ||
       simState.metrics.bumps.length > 0 ||
-      (simState.player.x >= 750 && simState.player.x <= 955));
+      (simState.player.x >= 750 && simState.player.x <= 955 && !simState.remodel['silent-crosswalk']));
 
   const isHelperWhisper =
     simState.activeWhisper.includes('手肘') ||
@@ -160,88 +164,97 @@ export function WalkHud({
     simState.activeWhisper.includes('慢点走') ||
     simState.activeWhisper.includes('绿灯亮了') ||
     simState.activeWhisper.includes('擦肩') ||
-    simState.activeWhisper.includes('归进白线') ||
-    simState.activeWhisper.includes('重新连上');
+    simState.activeWhisper.includes('绕开点') ||
+    simState.activeWhisper.includes('重新踩回');
+
+  const isCaneDetectWhisper =
+    simState.activeWhisper.includes('杖尖「') ||
+    simState.activeWhisper.includes('杖尖探到') ||
+    simState.activeWhisper.includes('杖尖前方沾到') ||
+    simState.activeWhisper.includes('脚下圆点提示砖');
 
   const isHazardWhisper =
     simState.activeWhisper.includes('磕到了') ||
-    simState.activeWhisper.includes('没压扁') ||
     simState.activeWhisper.includes('突然断了') ||
     simState.activeWhisper.includes('拦住了') ||
+    simState.activeWhisper.includes('碰上了') ||
     simState.activeWhisper.includes('急刹车') ||
-    simState.activeWhisper.includes('马路牙子');
-
-  // Circular SVG progress ring math (r = 28 -> circumference ≈ 175.93)
-  const ringRadius = 26;
-  const ringCircumference = 2 * Math.PI * ringRadius;
-  const ringOffset = ringCircumference * (1 - Math.max(0, Math.min(1, bikeLiftProgress)));
-  const liftPct = Math.round(bikeLiftProgress * 100);
+    simState.activeWhisper.includes('堵住') ||
+    simState.activeWhisper.includes('消失') ||
+    simState.activeWhisper.includes('马路牙子') ||
+    simState.activeWhisper.includes('商铺墙面');
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between px-4 pt-4 pb-5 sm:px-8 sm:pt-6 sm:pb-7">
-      {/* Minimal Top Hairline Edge Anchors */}
-      <div className="relative z-10 flex items-start justify-between gap-3">
-        {/* Top-Left: Gallery Typography Readout (zero heavy box!) */}
-        <div className="pointer-events-auto space-y-2 drop-shadow-[0_2px_14px_rgba(0,0,0,0.92)]">
-          <div className="flex items-center gap-3 text-[10px] tracking-[0.22em] text-[#e6c785]/90">
-            <span>⠉ 18:15 · 雨夜盲道</span>
-            <span className="text-white/25">|</span>
-            <span className="inline-flex items-center gap-1 text-[#f4b83a]">
-              <Sparkles className="h-3 w-3" />
-              <span className="tabular-nums-strict font-mono">✦ {cityLightsCount}/3</span>
-            </span>
-          </div>
-
-          <div className="flex items-baseline gap-3">
+    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between px-3 pt-3 pb-16 sm:px-5 sm:pt-5 sm:pb-16">
+      {/* Minimal Top Edge Anchors — quiet & uncluttered */}
+      <div className="relative z-10 flex flex-wrap items-start justify-between gap-2.5">
+        {/* Top-Left: Distance & Underfoot Tactile Readout */}
+        <div
+          className={`pointer-events-auto rounded-xl border px-3.5 py-2.5 backdrop-blur-md transition-colors ${
+            isOffTactile
+              ? 'border-hazard/60 bg-[#1a0e11]/82'
+              : 'border-slate-800/80 bg-void/75'
+          }`}
+        >
+          <div className="flex items-center gap-3">
             <div className="flex items-baseline gap-1.5">
-              <span className="tabular-nums-strict font-mono text-2xl font-bold tracking-tight text-[#faf4e8] sm:text-3xl">
+              <span className="tabular-nums-strict font-mono text-xl font-extrabold text-white sm:text-2xl">
                 {progressMeters}
               </span>
-              <span className="font-mono text-xs text-slate-300/75">/ {targetM} m</span>
+              <span className="font-mono text-xs text-slate-400">/ {targetM} m</span>
             </div>
-            {simState.metrics.bumps.length > 0 && (
-              <span className="tabular-nums-strict font-mono text-xs text-[#fca5a5]/90">
-                磕绊 {simState.metrics.bumps.length}
+            <span className="h-3.5 w-px bg-slate-800" />
+            <div className="flex items-center gap-1.5 text-xs">
+              <AlertTriangle
+                className={`h-3.5 w-3.5 ${
+                  simState.metrics.bumps.length > 0 ? 'text-hazard' : 'text-slate-600'
+                }`}
+              />
+              <span className="tabular-nums-strict font-semibold text-slate-300">
+                磕绊 {simState.metrics.bumps.length} 次
+              </span>
+            </div>
+            {simState.isRemodeledRun ? (
+              <span className="rounded bg-clear/20 px-1.5 py-0.5 text-[11px] font-bold text-clear">
+                改造后重走
+              </span>
+            ) : isBlindReturn ? (
+              <span className="rounded border border-tactile/45 bg-tactile/15 px-1.5 py-0.5 text-[10px] font-bold text-tactile">
+                回程 · 真实全盲
+              </span>
+            ) : (
+              <span className="hidden rounded border border-slate-700/80 bg-slate-900/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-300 sm:inline">
+                {chapter.shortLabel}
               </span>
             )}
           </div>
 
-          {/* 1.5px hair-thin progress track */}
-          <div className="h-[2px] w-40 bg-white/15 sm:w-48">
+          <div className="mt-2 h-1 w-44 overflow-hidden rounded-full bg-slate-800/90 sm:w-56">
             <div
-              className="h-full bg-[#f4b83a] shadow-[0_0_8px_rgba(244,184,58,0.6)] transition-all duration-150"
+              className="h-full rounded-full bg-tactile/90 transition-all duration-150"
               style={{ width: `${progressPct}%` }}
             />
           </div>
 
-          <div className="flex items-center gap-2 text-xs tracking-wide">
+          <div className="mt-2 flex items-center gap-2 text-xs">
+            <Footprints className="h-3.5 w-3.5 shrink-0 text-slate-500" />
             <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${surfaceInfo.dotColor}`} />
-            <span className={`font-medium ${surfaceInfo.textColor}`}>{surfaceInfo.label}</span>
+            <span className={`font-semibold ${surfaceInfo.textColor}`}>{surfaceInfo.label}</span>
           </div>
-
-          {/* Ephemeral city micro-light unlocked toast */}
-          {cityLightToast && (
-            <div className="cinema-caption-enter inline-flex items-center gap-1.5 border-l-2 border-[#f4b83a] bg-black/50 px-2.5 py-1 text-xs tracking-wide text-[#fae8bf] backdrop-blur-sm">
-              <Sparkles className="h-3 w-3 text-[#f4b83a]" />
-              <span>{cityLightToast}</span>
-            </div>
-          )}
         </div>
 
-        {/* Top-Center: Quiet Floating Orientation */}
-        <div className="pointer-events-none hidden items-center gap-2 pt-1 text-xs tracking-[0.12em] text-slate-200/90 drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)] lg:flex">
+        {/* Top-Center: Quiet Spatial Orientation */}
+        <div className="pointer-events-none hidden items-center gap-2 rounded-full border border-slate-800/70 bg-void/70 px-3.5 py-1.5 text-xs font-semibold text-slate-300 backdrop-blur-md lg:flex">
           <Compass
-            className="h-3.5 w-3.5 text-[#38c98a] transition-transform duration-150"
+            className="h-3.5 w-3.5 text-clear transition-transform duration-150"
             style={{ transform: `rotate(${compass.degOffset}deg)` }}
           />
           <span>{compass.text}</span>
-          <span className="text-white/25">·</span>
-          <span className="tabular-nums-strict font-mono text-slate-300/80">
-            剩 {Math.max(0, targetM - progressMeters)}m
-          </span>
+          <span className="text-slate-700">|</span>
+          <span className="font-mono text-slate-400">剩 {Math.max(0, targetM - progressMeters)}m</span>
         </div>
 
-        {/* Top-Right: Only 2 Restrained Hairline Controls (Peek Reality + Sound) */}
+        {/* Top-Right: Only 3 Essential Controls (Peek Reality + Reveal/Remodel + Sound) */}
         <div className="pointer-events-auto flex items-center gap-2">
           {view3D && (
             <div className="relative">
@@ -252,25 +265,25 @@ export function WalkHud({
                 onPointerLeave={() => onSetPeekingClear(false)}
                 onPointerCancel={() => onSetPeekingClear(false)}
                 aria-describedby={showPeekNudge ? 'peek-nudge' : undefined}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 border px-3.5 py-1.5 text-xs font-semibold tracking-wider backdrop-blur-md transition-colors ${
+                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold backdrop-blur-md transition-colors ${
                   peekingClear
-                    ? 'border-[#38c98a] bg-[#38c98a] text-[#04070d]'
+                    ? 'border-clear bg-clear text-void'
                     : showPeekNudge
-                      ? 'border-[#3cd3e0] bg-[#3cd3e0]/20 text-white shadow-[0_0_22px_rgba(60,211,224,0.4)]'
-                      : 'border-white/20 bg-black/40 text-slate-100 hover:border-[#3cd3e0]/75 hover:text-white'
+                      ? 'border-sonar bg-sonar/20 text-white shadow-[0_0_22px_rgba(60,211,224,0.45)]'
+                      : 'border-slate-700/90 bg-void/75 text-slate-200 hover:border-sonar hover:text-white'
                 }`}
               >
-                <Glasses className="h-3.5 w-3.5" />
-                <span>{peekingClear ? '正在透视现实' : '按住透视 [F]'}</span>
+                <Glasses className="h-4 w-4" />
+                <span>{peekingClear ? '正在睁眼对照' : '按住睁眼对照'}</span>
               </button>
-
               {showPeekNudge && (
                 <div
                   id="peek-nudge"
                   role="status"
-                  className="ink-fade-in absolute right-0 top-full mt-2 w-max max-w-[230px] border border-[#3cd3e0]/60 bg-[#051418]/90 px-3 py-2 text-xs leading-relaxed text-cyan-100 shadow-[0_0_24px_rgba(60,211,224,0.28)] backdrop-blur-md"
+                  className="ink-fade-in absolute right-0 top-full mt-2 w-max max-w-[230px] rounded-xl border border-sonar/60 bg-[#071a1d]/92 px-3 py-2 text-xs font-bold leading-relaxed text-cyan-100 shadow-[0_0_24px_rgba(60,211,224,0.3)]"
                 >
-                  ↑ 刚才磕到了什么？按住 F 看一眼车筐
+                  ↑ 刚才撞到了什么？按住看一眼
+                  <span className="hidden lg:inline">（或按住 F）</span>
                 </div>
               )}
             </div>
@@ -278,133 +291,67 @@ export function WalkHud({
 
           <button
             type="button"
+            onClick={onTriggerReveal}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-tactile/50 bg-tactile/15 px-3 py-2 text-xs font-bold text-tactile backdrop-blur-md transition-colors hover:bg-tactile hover:text-void"
+          >
+            <Eye className="h-4 w-4" />
+            <span>{isBlindReturn ? '跳过直接整改' : '拉亮复盘'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onToggleMute}
             aria-label={muted ? '开启声音' : '静音'}
-            className="inline-flex h-[38px] w-[38px] items-center justify-center border border-white/15 bg-black/40 text-slate-200 backdrop-blur-md transition-colors hover:border-[#f4b83a]/60 hover:text-white"
+            className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-800 bg-void/75 px-3 py-2 text-xs font-bold text-slate-300 backdrop-blur-md hover:border-slate-600 hover:text-white"
           >
             {muted ? (
               <VolumeX className="h-4 w-4 text-slate-500" />
             ) : (
-              <Volume2 className="h-4 w-4 text-[#f4b83a]" />
+              <Volume2 className="h-4 w-4 text-tactile" />
             )}
           </button>
         </div>
       </div>
 
-      {/* Contextual 08:42 Hold-to-Lift Circular Muscle-Memory Ring (docked cleanly at right-center so center blue bike & 08:42 cup stay 100% unobstructed!) */}
-      {canLiftBike && (
-        <div className="pointer-events-auto ml-auto mr-1 my-auto flex flex-col items-center gap-2 sm:mr-3">
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onSetBikeLiftHold(true);
-            }}
-            onPointerUp={(e) => {
-              e.stopPropagation();
-              onSetBikeLiftHold(false);
-            }}
-            onPointerLeave={() => onSetBikeLiftHold(false)}
-            onPointerCancel={() => onSetBikeLiftHold(false)}
-            className="group relative flex h-[76px] w-[76px] items-center justify-center rounded-full bg-black/60 backdrop-blur-md transition-transform active:scale-95"
-            aria-label="长按 E 键或按住此按钮 1.5 秒，将蓝色共享单车抬回白线框内"
-          >
-            <svg className="h-[76px] w-[76px] -rotate-90" viewBox="0 0 64 64" aria-hidden="true">
-              <circle
-                cx="32"
-                cy="32"
-                r={ringRadius}
-                fill="none"
-                stroke="rgba(255,255,255,0.2)"
-                strokeWidth="2.5"
-              />
-              <circle
-                cx="32"
-                cy="32"
-                r={ringRadius}
-                fill="none"
-                stroke="#f4b83a"
-                strokeWidth="3.2"
-                strokeLinecap="round"
-                strokeDasharray={ringCircumference}
-                strokeDashoffset={ringOffset}
-                style={{ transition: 'stroke-dashoffset 40ms linear' }}
-              />
-            </svg>
-            <div className="absolute inset-0 flex flex-col items-center justify-center">
-              {bikeLiftProgress > 0.02 ? (
-                <span className="tabular-nums-strict font-mono text-sm font-extrabold text-[#f4b83a]">
-                  {liftPct}%
-                </span>
-              ) : (
-                <>
-                  <Hand className="h-4 w-4 text-[#f4b83a]" />
-                  <span className="mt-0.5 font-mono text-[11px] font-bold text-[#faf4e8]">
-                    长按 E
-                  </span>
-                </>
-              )}
-            </div>
-          </button>
-
-          <div
-            className="max-w-[180px] px-3 py-1.5 text-center"
-            style={{
-              background:
-                'radial-gradient(ellipse at center, rgba(2,5,10,0.78) 0%, rgba(2,5,10,0) 78%)',
-            }}
-          >
-            <p className="whitespace-pre-line font-art-serif text-xs leading-snug tracking-[0.08em] text-[#faeed8] drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
-              {bikeLiftProgress > 0.02
-                ? '正在抬离盲道…'
-                : '长按 E（1.5 秒）\n将蓝单车抬回白线'}
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* Bottom Area: Feathered Inner Voice + Quiet Action Edge */}
-      <div className="relative z-10 space-y-3">
+      {/* Bottom Area: Quiet Ambient Sound Caption + Documentary Whisper + Movement Pad + Cane Tap */}
+      <div className="relative z-10 space-y-2.5">
         {soundCaption && (
           <div className="mx-auto flex justify-center">
-            <p
-              className={`inline-flex items-center gap-1.5 px-3 py-0.5 text-[11px] tracking-[0.12em] drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] ${
+            <div
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium tracking-wide backdrop-blur-md transition-opacity ${
                 soundCaption.tone === 'clear'
-                  ? 'text-[#6ee7b7]'
+                  ? 'border-clear/40 bg-clear/10 text-clear'
                   : soundCaption.tone === 'traffic'
-                    ? 'text-[#fcd34d]'
-                    : 'text-slate-300/85'
+                    ? 'border-amber-500/35 bg-void/75 text-amber-200/90'
+                    : 'border-slate-800/80 bg-void/65 text-slate-400'
               }`}
             >
-              <Volume2 className="h-3 w-3 shrink-0 opacity-80" />
+              <Volume2 className="h-3 w-3 shrink-0 opacity-75" />
               <span>[ {soundCaption.text} ]</span>
-            </p>
+            </div>
           </div>
         )}
 
-        {/* Feathered serif subtitle — zero thick dark box */}
         {simState.whisperTimer > 0 && simState.activeWhisper && (
-          <div className="mx-auto max-w-2xl text-center">
-            <p
-              className={`inline-block px-7 py-2.5 font-art-serif text-sm leading-relaxed tracking-[0.06em] drop-shadow-[0_2px_16px_rgba(0,0,0,0.98)] sm:text-[16px] ${
+          <div className="mx-auto max-w-xl">
+            <div
+              className={`rounded-xl border px-4 py-2.5 text-center text-sm font-medium leading-relaxed backdrop-blur-md shadow-2xl ${
                 isHelperWhisper
-                  ? 'text-[#d1fae5]'
-                  : isHazardWhisper
-                    ? 'text-[#fecdd3]'
-                    : 'text-[#f6efe2]'
+                  ? 'border-clear/55 bg-[#091c16]/90 text-emerald-100'
+                  : isCaneDetectWhisper
+                    ? 'border-tactile/60 bg-[#1a150b]/90 text-amber-100'
+                    : isHazardWhisper
+                      ? 'border-rose-900/70 bg-[#1a0d10]/85 text-rose-100'
+                      : 'border-slate-800/80 bg-void/85 text-slate-200'
               }`}
-              style={{
-                background:
-                  'radial-gradient(ellipse at center, rgba(2,5,10,0.74) 0%, rgba(2,5,10,0.36) 58%, rgba(2,5,10,0) 84%)',
-              }}
             >
               {simState.activeWhisper}
-            </p>
+            </div>
           </div>
         )}
 
         <div className="flex items-end justify-between gap-3">
-          {/* Touch D-pad on mobile/tablet (< lg) */}
+          {/* Touch D-pad shown ONLY on touch/mobile/tablet screens (< lg) so desktop has ZERO duplicate direction controls! */}
           <div className="pointer-events-auto grid grid-cols-3 gap-1 sm:gap-1.5 lg:hidden">
             <div />
             <button
@@ -414,7 +361,7 @@ export function WalkHud({
               onPointerUp={() => onFpPad(0, 0)}
               onPointerLeave={() => onFpPad(0, 0)}
               onPointerCancel={() => onFpPad(0, 0)}
-              className="flex h-11 w-11 items-center justify-center border border-white/15 bg-black/55 text-slate-200 backdrop-blur-sm active:bg-[#f4b83a] active:text-[#04070d]"
+              className="flex h-11 w-11 items-center justify-center rounded-lg border border-slate-800 bg-void/80 text-slate-200 active:bg-tactile active:text-void"
             >
               <ArrowUp className="h-5 w-5" />
             </button>
@@ -426,7 +373,7 @@ export function WalkHud({
               onPointerUp={() => onFpPad(0, 0)}
               onPointerLeave={() => onFpPad(0, 0)}
               onPointerCancel={() => onFpPad(0, 0)}
-              className="flex h-11 w-11 items-center justify-center border border-white/15 bg-black/55 text-slate-200 backdrop-blur-sm active:bg-[#f4b83a] active:text-[#04070d]"
+              className="flex h-11 w-11 items-center justify-center rounded-lg border border-slate-800 bg-void/80 text-slate-200 active:bg-tactile active:text-void"
             >
               <RotateCcw className="h-4 w-4" />
             </button>
@@ -437,7 +384,7 @@ export function WalkHud({
               onPointerUp={() => onFpPad(0, 0)}
               onPointerLeave={() => onFpPad(0, 0)}
               onPointerCancel={() => onFpPad(0, 0)}
-              className="flex h-11 w-11 items-center justify-center border border-white/15 bg-black/55 text-slate-200 backdrop-blur-sm active:bg-[#f4b83a] active:text-[#04070d]"
+              className="flex h-11 w-11 items-center justify-center rounded-lg border border-slate-800 bg-void/80 text-slate-200 active:bg-tactile active:text-void"
             >
               <ArrowDown className="h-5 w-5" />
             </button>
@@ -448,28 +395,26 @@ export function WalkHud({
               onPointerUp={() => onFpPad(0, 0)}
               onPointerLeave={() => onFpPad(0, 0)}
               onPointerCancel={() => onFpPad(0, 0)}
-              className="flex h-11 w-11 items-center justify-center border border-white/15 bg-black/55 text-slate-200 backdrop-blur-sm active:bg-[#f4b83a] active:text-[#04070d]"
+              className="flex h-11 w-11 items-center justify-center rounded-lg border border-slate-800 bg-void/80 text-slate-200 active:bg-tactile active:text-void"
             >
               <RotateCw className="h-4 w-4" />
             </button>
           </div>
 
-          {/* Whisper-quiet desktop key legend that fades away after 10m */}
+          {/* Single understated desktop keyboard cue that gently fades away once you've walked 8 meters */}
           <p
-            className={`hidden text-[11px] tracking-wider text-slate-300/75 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)] transition-opacity duration-700 lg:block ${
-              progressMeters >= 10 ? 'opacity-0' : 'opacity-100'
+            className={`hidden rounded-lg border border-slate-800/70 bg-void/65 px-3.5 py-2 text-xs text-slate-400 backdrop-blur transition-opacity duration-700 lg:block ${
+              progressMeters >= 8 ? 'opacity-0' : 'opacity-100'
             }`}
           >
-            <kbd className="font-mono text-[#f4e4bf]">W/↑</kbd> 前行 ·{' '}
-            <kbd className="font-mono text-[#f4e4bf]">A/D</kbd> 转头 ·{' '}
-            <kbd className="font-mono text-[#f4e4bf]">Space</kbd> 敲杖 ·{' '}
-            <kbd className="font-mono text-[#f4e4bf]">长按 E</kbd> 抬车 ·{' '}
-            <kbd className="font-mono text-[#f4e4bf]">H</kbd> 求助 ·{' '}
-            <kbd className="font-mono text-[#f4e4bf]">按住 F</kbd> 透视
+            <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">W/↑</kbd> 前进 ·{' '}
+            <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">A/D</kbd> 转头 ·{' '}
+            <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">空格</kbd> 敲杖 ·{' '}
+            <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">H</kbd> 求助 ·{' '}
+            <kbd className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-slate-200">按住 F</kbd> 睁眼
           </p>
 
-          {/* Bottom-Right Hairline Action Edge */}
-          <div className="pointer-events-auto flex items-center gap-2.5">
+          <div className="pointer-events-auto flex items-center gap-2">
             <button
               type="button"
               disabled={isGuiding}
@@ -477,18 +422,21 @@ export function WalkHud({
                 e.stopPropagation();
                 onRequestHelp();
               }}
-              className={`inline-flex min-h-[44px] items-center gap-2 border px-4 py-2 text-xs font-semibold tracking-wider backdrop-blur-md transition-all active:scale-95 ${
+              className={`inline-flex min-h-[52px] items-center gap-1.5 whitespace-nowrap rounded-2xl border px-3.5 py-3 text-xs font-extrabold backdrop-blur-md transition-all active:scale-95 sm:px-4 sm:text-sm ${
                 isGuiding
-                  ? 'border-[#38c98a]/70 bg-[#38c98a]/20 text-emerald-100'
+                  ? 'border-clear/70 bg-clear/25 text-emerald-100'
                   : shouldHighlightHelp
-                    ? 'border-[#38c98a]/80 bg-[#38c98a]/15 text-[#6ee7b7] shadow-[0_0_20px_rgba(56,201,138,0.24)] hover:bg-[#38c98a] hover:text-[#04070d]'
-                    : 'border-white/20 bg-black/45 text-slate-200 hover:border-[#38c98a]/70 hover:text-white'
+                    ? 'border-clear/75 bg-clear/20 text-clear shadow-[0_0_20px_rgba(56,201,138,0.28)] hover:bg-clear hover:text-void'
+                    : 'border-slate-700/80 bg-void/80 text-slate-200 hover:border-clear hover:text-clear'
               }`}
             >
-              <HeartHandshake className="h-4 w-4 shrink-0" />
-              <span>{isGuiding ? '路人引路中' : '求助路人'}</span>
+              <HeartHandshake className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />
+              <span className="hidden sm:inline">{isGuiding ? '路人引路中' : '向路人求助'}</span>
+              <span className="sm:hidden">{isGuiding ? '引路中' : '求助路人'}</span>
               {!isGuiding && (
-                <kbd className="hidden font-mono text-[10px] opacity-75 sm:inline">[H]</kbd>
+                <kbd className="hidden rounded border border-current/35 px-1.5 py-0.5 font-mono text-[11px] sm:inline">
+                  H
+                </kbd>
               )}
             </button>
 
@@ -498,11 +446,14 @@ export function WalkHud({
                 e.stopPropagation();
                 onTriggerSonar();
               }}
-              className="inline-flex min-h-[44px] items-center gap-2 border border-[#f4b83a]/65 bg-[#f4b83a]/15 px-4 py-2 text-xs font-semibold tracking-wider text-[#faeed8] backdrop-blur-md transition-all hover:bg-[#f4b83a] hover:text-[#04070d] active:scale-95"
+              className="inline-flex min-h-[52px] items-center gap-1.5 whitespace-nowrap rounded-2xl border border-tactile/60 bg-tactile/15 px-3.5 py-3 text-xs font-extrabold text-ivory shadow-[0_0_20px_rgba(244,184,58,0.18)] backdrop-blur-md transition-transform active:scale-95 hover:bg-tactile hover:text-void sm:gap-2 sm:px-5 sm:text-sm"
             >
-              <Radio className="h-4 w-4 shrink-0" />
-              <span>扫杖探路</span>
-              <kbd className="hidden font-mono text-[10px] opacity-75 sm:inline">[Space]</kbd>
+              <Radio className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />
+              <span className="hidden sm:inline">扫杖探路</span>
+              <span className="sm:hidden">扫杖</span>
+              <kbd className="hidden rounded border border-current/40 px-1.5 py-0.5 font-mono text-[11px] sm:inline">
+                Space
+              </kbd>
             </button>
           </div>
         </div>

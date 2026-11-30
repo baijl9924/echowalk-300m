@@ -44,87 +44,17 @@ function sM(legacyMeters: number): number {
   return legacyMeters * STREET_SCALE;
 }
 
-let cachedCoffeeCupTex: THREE.CanvasTexture | null = null;
-
-function get0842CoffeeCupTexture(): THREE.CanvasTexture {
-  if (cachedCoffeeCupTex) return cachedCoffeeCupTex;
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 256;
-  const ctx = c.getContext('2d');
-  if (ctx) {
-    // Crisp matte warm-white takeaway paper cup body
-    ctx.fillStyle = '#f8f5ee';
-    ctx.fillRect(0, 0, 512, 256);
-
-    // Kraft cardboard heat sleeve around the waist
-    ctx.fillStyle = '#c9a06c';
-    ctx.fillRect(0, 74, 512, 114);
-    ctx.fillStyle = '#b48752';
-    ctx.fillRect(0, 74, 512, 6);
-    ctx.fillRect(0, 182, 512, 6);
-
-    // Repeat "08:42" receipt print cleanly around cup so it is legible from any angle!
-    for (const cx of [128, 384]) {
-      ctx.fillStyle = '#221810';
-      ctx.font = 'bold 46px "JetBrains Mono", "Consolas", monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('08:42', cx, 134);
-      ctx.fillStyle = '#4a331d';
-      ctx.font = 'bold 16px "Microsoft YaHei", sans-serif';
-      ctx.fillText('美式 · 打包急走', cx, 166);
-    }
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  cachedCoffeeCupTex = tex;
-  return tex;
-}
-
-/**
- * Sculpted takeaway paper coffee cup with kraft "08:42" sleeve & dark sip lid
- * left behind inside the front basket of the blocking blue shared bicycle.
- */
-function build0842CoffeeCup(): THREE.Group {
-  const cup = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({
-    map: get0842CoffeeCupTexture(),
-    emissive: 0xfff5e0,
-    emissiveIntensity: 0.24,
-    roughness: 0.55,
-    metalness: 0.04,
-  });
-  const lidMat = new THREE.MeshStandardMaterial({
-    color: 0x1e242d,
-    roughness: 0.42,
-    metalness: 0.12,
-  });
-
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.064, 0.23, 18), bodyMat);
-  body.position.set(0, 0.115, 0);
-  const lidRim = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.094, 0.024, 18), lidMat);
-  lidRim.position.set(0, 0.238, 0);
-  const lidTop = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.092, 0.022, 18), lidMat);
-  lidTop.position.set(0, 0.258, 0);
-
-  cup.add(body, lidRim, lidTop);
-  return cup;
-}
-
 /**
  * Rich PBR 3D shared bicycle (realistic yellow/blue/green frames, tires, basket, pedals, seat).
  */
-function buildRealisticBike(frameColorHex: number, with0842CoffeeCup = false): THREE.Group {
+function buildRealisticBike(frameColorHex: number): THREE.Group {
   const bike = new THREE.Group();
   const tireMat = new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.9, metalness: 0.1 });
   const rimMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.75 });
   const frameMat = new THREE.MeshStandardMaterial({
     color: frameColorHex,
-    roughness: 0.28,
-    metalness: 0.48,
-    emissive: with0842CoffeeCup ? frameColorHex : 0x000000,
-    emissiveIntensity: with0842CoffeeCup ? 0.14 : 0,
+    roughness: 0.32,
+    metalness: 0.45,
   });
   const seatMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
 
@@ -177,18 +107,10 @@ function buildRealisticBike(frameColorHex: number, with0842CoffeeCup = false): T
   handle.position.set(0.36, 1.1, 0);
 
   // Basket mounted cleanly ahead of the headtube (zero fork intersection)
-  const basket = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.36), frameMat);
-  basket.position.set(0.56, 0.93, 0);
+  const basket = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.36), frameMat);
+  basket.position.set(0.56, 0.94, 0);
 
   bike.add(topTube, downTube, chainStay, seatStay, seatPost, seat, fork, stem, handle, basket);
-
-  if (with0842CoffeeCup) {
-    const coffeeCup = build0842CoffeeCup();
-    coffeeCup.position.set(0.56, 0.99, 0.02);
-    coffeeCup.rotation.z = -0.08;
-    coffeeCup.rotation.y = 0.55;
-    bike.add(coffeeCup);
-  }
   return bike;
 }
 
@@ -577,7 +499,6 @@ export class FirstPersonSonarWorld {
   private readonly remodelPopGroups = new Map<BarrierId, THREE.Group>();
   private readonly activeRemodelPops: Array<{ id: BarrierId; age: number; duration: number }> = [];
   private bikeRattleTimer = 0;
-  private bikeLiftProgress = 0;
   private impactRoll = 0;
   private impactPitch = 0;
   private impactFov = 0;
@@ -1595,9 +1516,6 @@ export class FirstPersonSonarWorld {
     this.blinkingCones.length = 0;
     this.bikeObstacleMeshes.length = 0;
     this.remodelPopGroups.clear();
-    if (remodel['bike-cluster-1']) {
-      this.bikeLiftProgress = 0;
-    }
 
     // Swap sidewalk surface dynamically to newly repaved warm sandstone granite once barriers are renovated!
     const allRenovated =
@@ -1729,10 +1647,10 @@ export class FirstPersonSonarWorld {
       signBoard.rotation.y = -0.35;
       grp.add(signPost, signBoard);
 
-      const neatColors = [0xfacc15, 0x2563eb, 0x22c55e, 0xfacc15];
+      const neatColors = [0xfacc15, 0x38bdf8, 0x22c55e, 0xfacc15];
       for (let i = 0; i < neatColors.length; i += 1) {
         const bx = bayX - bayW * 0.36 + (i / (neatColors.length - 1)) * bayW * 0.72;
-        const bike = buildRealisticBike(neatColors[i], i === 1);
+        const bike = buildRealisticBike(neatColors[i]);
         bike.position.set(bx, 0, bayZ);
         bike.rotation.y = Math.PI / 2;
         bike.scale.setScalar(0.92);
@@ -1847,10 +1765,7 @@ export class FirstPersonSonarWorld {
 
       if (obs.kind === 'bikes') {
         // Real human-scale non-overlapping shared bikes across the tightened ~2.9m x 8.2m collision footprint
-        // Front-center hero cobalt-blue bike carries the white "08:42" takeaway coffee cup right in its basket!
-        const bayX = toM(388);
-        const bayZ = toM(178);
-        const bayW = toM(88);
+        // (guaranteed >= 1.95m separation between every neighbor -> ZERO wheel/handlebar/ground clipping!)
         const bikeSpecs: Array<{
           dx: number;
           dz: number;
@@ -1858,37 +1773,25 @@ export class FirstPersonSonarWorld {
           leanX: number;
           y: number;
           color: number;
-          withCoffee?: boolean;
-          baySlot: number;
         }> = [
           // Front row (west edge facing the approaching walker)
-          { dx: -0.95, dz: -3.25, yaw: 1.42, leanX: 0.08, y: 0, color: 0xfacc15, baySlot: 0 },
-          // HERO 08:42 Cobalt-Blue Shared Bike directly blocking the yellow blind path (front basket angled toward player!)
-          { dx: -1.12, dz: 0.16, yaw: 2.38, leanX: -0.06, y: 0, color: 0x2563eb, withCoffee: true, baySlot: 1 },
-          { dx: -0.90, dz: 3.35, yaw: 1.38, leanX: 0.08, y: 0, color: 0x22c55e, baySlot: 2 },
+          { dx: -0.95, dz: -3.25, yaw: 1.42, leanX: 0.08, y: 0, color: 0xfacc15 },
+          { dx: -1.05, dz: 0.25, yaw: 1.72, leanX: -0.07, y: 0, color: 0x38bdf8 },
+          { dx: -0.90, dz: 3.35, yaw: 1.38, leanX: 0.08, y: 0, color: 0x22c55e },
           // Back row (east edge offset cleanly between front bikes)
-          { dx: 1.05, dz: -2.05, yaw: 1.66, leanX: -0.08, y: 0, color: 0x22c55e, baySlot: 2 },
-          { dx: 1.00, dz: 1.95, yaw: 1.34, leanX: 0.07, y: 0, color: 0xfacc15, baySlot: 3 },
+          { dx: 1.05, dz: -2.05, yaw: 1.66, leanX: -0.08, y: 0, color: 0x22c55e },
+          { dx: 1.00, dz: 1.95, yaw: 1.34, leanX: 0.07, y: 0, color: 0xfacc15 },
           // One knocked-over shared bike lying flat on its side cleanly across the yellow blind path!
-          { dx: -0.05, dz: -1.45, yaw: 1.46, leanX: Math.PI / 2, y: 0.21, color: 0xfacc15, baySlot: 0 },
+          { dx: -0.05, dz: -1.45, yaw: 1.46, leanX: Math.PI / 2, y: 0.21, color: 0xfacc15 },
         ];
         for (const spec of bikeSpecs) {
-          const bike = buildRealisticBike(spec.color, Boolean(spec.withCoffee));
-          const bx0 = cx + spec.dx;
-          const by0 = spec.y;
-          const bz0 = cz + spec.dz;
-          bike.position.set(bx0, by0, bz0);
+          const bike = buildRealisticBike(spec.color);
+          bike.position.set(cx + spec.dx, spec.y, cz + spec.dz);
           bike.rotation.y = spec.yaw;
           bike.rotation.x = spec.leanX;
           bike.scale.setScalar(0.92);
-          bike.userData.baseX = bx0;
-          bike.userData.baseY = by0;
-          bike.userData.baseZ = bz0;
           bike.userData.baseLeanX = spec.leanX;
           bike.userData.baseYaw = spec.yaw;
-          bike.userData.bayX = bayX - bayW * 0.36 + (spec.baySlot / 3) * bayW * 0.72;
-          bike.userData.bayZ = bayZ;
-          bike.userData.isHero0842 = Boolean(spec.withCoffee);
           bike.userData.isFallen = spec.leanX > 1.0;
           this.bikeObstacleMeshes.push(bike);
           this.dynamicGroup.add(bike);
@@ -1994,14 +1897,6 @@ export class FirstPersonSonarWorld {
     this.caneSweepDir = -this.caneSweepDir;
     this.caneStruck = struckObstacle ? 1.0 : 0.0;
     this.groundEchoMat.color.setHex(struckObstacle ? 0xf97316 : 0xf4b83a);
-  }
-
-  /**
-   * Drive the live 1.5s hold-to-lift muscle-memory animation for the blocking 08:42 shared bikes:
-   * smoothly heaves the blue bike & neighbors off the yellow tactile bricks and glides them into the white roadside bay.
-   */
-  public setBikeLiftProgress(progress01: number): void {
-    this.bikeLiftProgress = Math.max(0, Math.min(1, progress01));
   }
 
   /**
@@ -2165,37 +2060,8 @@ export class FirstPersonSonarWorld {
       }
     }
 
-    // 2. Shared-bike live 1.5s hold-to-lift arc into the white bay (or bump rattle when idle)
-    if (this.bikeLiftProgress > 0.001 && this.bikeObstacleMeshes.length > 0) {
-      const p = this.bikeLiftProgress;
-      const moveU = THREE.MathUtils.smoothstep(p, 0.22, 1.0);
-      const liftArc = Math.sin(p * Math.PI) * 0.54;
-      const heaveTremble = p < 0.38 ? Math.sin(nowMs * 0.042) * 0.025 * (1 - p / 0.38) : 0;
-
-      for (let i = 0; i < this.bikeObstacleMeshes.length; i += 1) {
-        const bike = this.bikeObstacleMeshes[i];
-        const bx0 = (bike.userData.baseX as number) ?? bike.position.x;
-        const by0 = (bike.userData.baseY as number) ?? 0;
-        const bz0 = (bike.userData.baseZ as number) ?? bike.position.z;
-        const bayX = (bike.userData.bayX as number) ?? bx0;
-        const bayZ = (bike.userData.bayZ as number) ?? bz0 - 4.2;
-        const baseLean = (bike.userData.baseLeanX as number) ?? 0;
-        const baseYaw = (bike.userData.baseYaw as number) ?? Math.PI / 2;
-        const isHero = Boolean(bike.userData.isHero0842);
-
-        const stagger = isHero ? 0 : Math.min(0.18, i * 0.032);
-        const localU = THREE.MathUtils.clamp((moveU - stagger) / Math.max(0.1, 1 - stagger), 0, 1);
-        const smoothLocal = localU * localU * (3 - 2 * localU);
-
-        bike.position.set(
-          THREE.MathUtils.lerp(bx0, bayX, smoothLocal) + (isHero ? heaveTremble : 0),
-          THREE.MathUtils.lerp(by0, 0, smoothLocal) + liftArc * (isHero ? 1.12 : 0.78),
-          THREE.MathUtils.lerp(bz0, bayZ, smoothLocal),
-        );
-        bike.rotation.x = THREE.MathUtils.lerp(baseLean, 0, THREE.MathUtils.clamp(p * 2.2, 0, 1));
-        bike.rotation.y = THREE.MathUtils.lerp(baseYaw, Math.PI / 2, smoothLocal);
-      }
-    } else if (this.bikeRattleTimer > 0) {
+    // 2. Shared-bike damped harmonic rattle when bumped in Walk mode
+    if (this.bikeRattleTimer > 0) {
       this.bikeRattleTimer = Math.max(0, this.bikeRattleTimer - dt);
       const decay = this.bikeRattleTimer / 0.72;
       for (let i = 0; i < this.bikeObstacleMeshes.length; i += 1) {
@@ -2206,18 +2072,6 @@ export class FirstPersonSonarWorld {
           bike.rotation.x = baseLean;
         } else if (!isFallen) {
           bike.rotation.x = baseLean + Math.sin(this.bikeRattleTimer * 34 + i * 1.1) * decay * decay * 0.16;
-        }
-      }
-    } else if (this.bikeObstacleMeshes.length > 0) {
-      // Gently reset bikes to base rest pose if user released E early
-      for (const bike of this.bikeObstacleMeshes) {
-        const bx0 = bike.userData.baseX as number | undefined;
-        const by0 = bike.userData.baseY as number | undefined;
-        const bz0 = bike.userData.baseZ as number | undefined;
-        if (bx0 !== undefined && by0 !== undefined && bz0 !== undefined) {
-          bike.position.set(bx0, by0, bz0);
-          bike.rotation.x = (bike.userData.baseLeanX as number) ?? 0;
-          bike.rotation.y = (bike.userData.baseYaw as number) ?? Math.PI / 2;
         }
       }
     }
@@ -2302,25 +2156,17 @@ export class FirstPersonSonarWorld {
     const bobY = speed > 6 ? Math.sin(this.headBobPhase) * 0.032 : 0;
     const shakeLat = state.juice.shakeOffsetX * 0.016;
     const shakeVert = state.juice.shakeOffsetY * 0.016;
-    const liftDip =
-      this.bikeLiftProgress > 0.005 && this.bikeLiftProgress < 0.995
-        ? -Math.sin(this.bikeLiftProgress * Math.PI) * 0.075
-        : 0;
-    const liftRoll =
-      this.bikeLiftProgress > 0.005 && this.bikeLiftProgress < 0.995
-        ? Math.sin(this.bikeLiftProgress * Math.PI * 2) * 0.018
-        : 0;
 
-    this.camera.position.set(px + shakeLat, EYE_HEIGHT_M + bobY + shakeVert + liftDip, pz);
+    this.camera.position.set(px + shakeLat, EYE_HEIGHT_M + bobY + shakeVert, pz);
 
     const lookDist = 12;
-    const effPitch = pitchRad + this.impactPitch + liftDip * 0.45;
+    const effPitch = pitchRad + this.impactPitch;
     const lx = px + Math.cos(state.player.angle) * lookDist;
     const lz = pz + Math.sin(state.player.angle) * lookDist;
-    const ly = EYE_HEIGHT_M + bobY + liftDip + Math.sin(effPitch) * lookDist + shakeVert * 0.5;
+    const ly = EYE_HEIGHT_M + bobY + Math.sin(effPitch) * lookDist + shakeVert * 0.5;
     this.camera.lookAt(lx, ly, lz);
-    if (this.impactRoll !== 0 || liftRoll !== 0) {
-      this.camera.rotateZ(this.impactRoll + liftRoll);
+    if (this.impactRoll !== 0) {
+      this.camera.rotateZ(this.impactRoll);
     }
 
     // 2. Animate 3D White Cane with Realistic Left-Right Orientation & Mobility Arc Sweep + Contact Recoil

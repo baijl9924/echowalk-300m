@@ -207,6 +207,13 @@ export function EpilogueOverlay({
   onReplayCinema,
   onBackToPanorama,
 }: EpilogueOverlayProps) {
+  useEffect(() => {
+    const tid = window.setTimeout(() => {
+      soundEngine.playVoiceClip('ending-light', 0.94);
+    }, 450);
+    return () => window.clearTimeout(tid);
+  }, []);
+
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between px-4 pt-4 pb-16 sm:px-8 sm:pt-6 sm:pb-16 select-none">
       <div
