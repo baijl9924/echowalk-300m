@@ -464,71 +464,162 @@ export function createShopfrontTexture(params: {
   windowGlow: string;
 }): THREE.CanvasTexture {
   return makeCanvasTexture(512, 384, (ctx, w, h) => {
-    // Upper apartment/building masonry
+    // Upper apartment/building dark evening masonry with subtle vertical tile joints
     ctx.fillStyle = params.wallColor;
     ctx.fillRect(0, 0, w, h);
-
-    // Subtle upper residential windows (evening warm/dark mix)
-    for (let col = 0; col < 4; col += 1) {
-      const wx = 34 + col * 116;
-      ctx.fillStyle = col % 2 === 0 ? 'rgba(255, 224, 150, 0.34)' : 'rgba(15, 23, 42, 0.72)';
-      ctx.fillRect(wx, 28, 76, 68);
-      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(wx, 28, 76, 68);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+    for (let y = 0; y < 130; y += 26) {
+      ctx.fillRect(0, y, w, 2);
     }
 
-    // Illuminated Signboard Fascia
-    ctx.fillStyle = params.signBg;
-    ctx.fillRect(16, 134, w - 32, 82);
-    ctx.strokeStyle = 'rgba(255,255,255,0.3)';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(16, 134, w - 32, 82);
+    // Subtle upper residential windows (deep warm-dim curtained depth, never flat bright squares)
+    for (let col = 0; col < 4; col += 1) {
+      const wx = 34 + col * 116;
+      const lit = col % 2 === 0;
+      const wg = ctx.createLinearGradient(wx, 26, wx, 96);
+      if (lit) {
+        wg.addColorStop(0, 'rgba(248, 212, 138, 0.42)');
+        wg.addColorStop(0.65, 'rgba(130, 96, 56, 0.36)');
+        wg.addColorStop(1, 'rgba(16, 22, 34, 0.88)');
+      } else {
+        wg.addColorStop(0, 'rgba(20, 30, 48, 0.85)');
+        wg.addColorStop(1, 'rgba(8, 12, 22, 0.94)');
+      }
+      ctx.fillStyle = wg;
+      ctx.fillRect(wx, 26, 76, 68);
+      // Curtain fold & center mullion
+      ctx.fillStyle = 'rgba(8, 12, 20, 0.45)';
+      ctx.fillRect(wx, 26, 16, 68);
+      ctx.fillRect(wx + 37, 26, 2, 68);
+      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(wx, 26, 76, 68);
+    }
+
+    // Illuminated Signboard Fascia with top light trim
+    const signGrad = ctx.createLinearGradient(0, 132, 0, 214);
+    signGrad.addColorStop(0, params.signBg);
+    signGrad.addColorStop(1, '#0c1320');
+    ctx.fillStyle = signGrad;
+    ctx.fillRect(14, 132, w - 28, 84);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.fillRect(14, 132, w - 28, 5);
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(14, 132, w - 28, 84);
 
     ctx.fillStyle = params.signText;
     ctx.font = '800 36px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(params.signTitle, w / 2, 184);
-    ctx.font = '600 16px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText(params.signTitle, w / 2, 182);
+    ctx.font = '600 15px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.fillStyle = 'rgba(255,255,255,0.82)';
-    ctx.fillText(params.signSub, w / 2, 206);
+    ctx.fillText(params.signSub, w / 2, 205);
     ctx.textAlign = 'left';
 
-    // Ground floor warm glowing glass storefront windows & door with interior depth
-    ctx.fillStyle = '#090f19';
-    ctx.fillRect(14, 224, w - 28, 152);
+    // Ground floor dark aluminum storefront framing
+    ctx.fillStyle = '#070b13';
+    ctx.fillRect(12, 222, w - 24, 158);
 
-    const winGrad = ctx.createLinearGradient(0, 232, 0, 370);
-    winGrad.addColorStop(0, params.windowGlow);
-    winGrad.addColorStop(0.55, params.windowGlow);
-    winGrad.addColorStop(1, 'rgba(18, 26, 38, 0.94)');
-    ctx.fillStyle = winGrad;
-    ctx.fillRect(24, 236, 204, 132);
-    ctx.fillRect(244, 236, 134, 132);
-    ctx.fillRect(394, 236, 94, 132);
+    // Rich deep-interior storefront glass bays (warm moody depth instead of blown-out flat cream!)
+    const bays = [
+      { x: 22, w: 196, isDoor: false },
+      { x: 228, w: 140, isDoor: false },
+      { x: 380, w: 108, isDoor: true },
+    ];
+    for (const bay of bays) {
+      // Deep warm nocturnal interior gradient
+      const bg = ctx.createLinearGradient(0, 232, 0, 372);
+      bg.addColorStop(0, '#1e1915');
+      bg.addColorStop(0.32, '#2d241b');
+      bg.addColorStop(0.75, '#16161c');
+      bg.addColorStop(1, '#090c14');
+      ctx.fillStyle = bg;
+      ctx.fillRect(bay.x, 232, bay.w, 140);
 
-    // Interior ceiling pendant light blooms inside glass
-    for (const lx of [76, 174, 310]) {
-      const lg = ctx.createRadialGradient(lx, 252, 4, lx, 268, 56);
-      lg.addColorStop(0, 'rgba(255, 252, 235, 0.95)');
-      lg.addColorStop(1, 'rgba(255, 240, 200, 0)');
-      ctx.fillStyle = lg;
-      ctx.fillRect(24, 236, 464, 132);
+      // Soft warm colored ambient wash from shop interior tint
+      ctx.save();
+      ctx.globalAlpha = 0.28;
+      const tint = ctx.createRadialGradient(
+        bay.x + bay.w * 0.5,
+        262,
+        6,
+        bay.x + bay.w * 0.5,
+        295,
+        bay.w * 0.72,
+      );
+      tint.addColorStop(0, params.windowGlow);
+      tint.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = tint;
+      ctx.fillRect(bay.x, 232, bay.w, 140);
+      ctx.restore();
+
+      // Hanging Edison pendant lamp cords & glowing amber bulbs
+      const bulbs = bay.isDoor ? [bay.x + bay.w * 0.5] : [bay.x + bay.w * 0.3, bay.x + bay.w * 0.72];
+      for (const bx of bulbs) {
+        ctx.strokeStyle = 'rgba(20, 20, 24, 0.85)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(bx, 232);
+        ctx.lineTo(bx, 254);
+        ctx.stroke();
+
+        const halo = ctx.createRadialGradient(bx, 258, 2, bx, 258, 38);
+        halo.addColorStop(0, 'rgba(255, 246, 214, 0.92)');
+        halo.addColorStop(0.32, 'rgba(255, 204, 118, 0.42)');
+        halo.addColorStop(1, 'rgba(255, 180, 90, 0)');
+        ctx.fillStyle = halo;
+        ctx.fillRect(bay.x, 232, bay.w, 140);
+
+        ctx.fillStyle = '#fff9e6';
+        ctx.beginPath();
+        ctx.arc(bx, 258, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (!bay.isDoor) {
+        // Interior counter / display shelves + warm backlit bottles/steam silhouettes
+        ctx.fillStyle = 'rgba(10, 13, 20, 0.72)';
+        ctx.fillRect(bay.x + 8, 326, bay.w - 16, 46);
+        ctx.fillStyle = 'rgba(255, 224, 168, 0.14)';
+        ctx.fillRect(bay.x + 8, 324, bay.w - 16, 3);
+
+        // Merchandise / menu board silhouettes on mid-shelf
+        ctx.fillStyle = 'rgba(14, 18, 26, 0.62)';
+        ctx.fillRect(bay.x + 14, 294, bay.w - 28, 7);
+        for (let sx = bay.x + 20; sx < bay.x + bay.w - 24; sx += 20) {
+          const itemH = 12 + ((sx * 7) % 10);
+          ctx.fillStyle = 'rgba(255, 222, 173, 0.18)';
+          ctx.fillRect(sx, 294 - itemH, 11, itemH);
+        }
+      } else {
+        // Glass entrance door split + metallic push handle + subtle red "营业中" neon plaque
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bay.x + 5, 238, bay.w - 10, 130);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(bay.x + 16, 296, 4, 34);
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.85)';
+        ctx.fillRect(bay.x + 42, 274, 48, 18);
+        ctx.fillStyle = '#fff5f5';
+        ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
+        ctx.fillText('营业中', bay.x + 49, 287);
+      }
+
+      // Subtle diagonal wet-glass sheen reflection + metallic window frame
+      ctx.fillStyle = 'rgba(200, 224, 255, 0.06)';
+      ctx.beginPath();
+      ctx.moveTo(bay.x + 12, 232);
+      ctx.lineTo(bay.x + 54, 232);
+      ctx.lineTo(bay.x + 24, 372);
+      ctx.lineTo(bay.x, 372);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(bay.x, 232, bay.w, 140);
     }
-
-    // Subtle interior silhouettes/shelves & diagonal rainy window glass reflection
-    ctx.fillStyle = 'rgba(12, 18, 30, 0.42)';
-    ctx.fillRect(36, 304, 180, 10);
-    ctx.fillRect(36, 330, 180, 10);
-    ctx.fillRect(256, 312, 110, 12);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.09)';
-    ctx.beginPath();
-    ctx.moveTo(40, 236);
-    ctx.lineTo(105, 236);
-    ctx.lineTo(62, 368);
-    ctx.lineTo(24, 368);
-    ctx.closePath();
-    ctx.fill();
   });
 }
 

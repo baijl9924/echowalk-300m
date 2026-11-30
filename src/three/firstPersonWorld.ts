@@ -263,62 +263,91 @@ function buildRealisticCar(axis: 'horizontal' | 'vertical', bodyColorHex: number
 }
 
 /**
- * Evening passerby silhouette holding an umbrella & walking calmly past in the rain.
+ * Stylized cinema-proportion evening passerby wearing a tailored autumn trench coat, scarf & umbrella.
  */
 function buildUmbrellaPedestrian(umbrellaHex: number, coatHex: number, hasPhoneGlow: boolean): THREE.Group {
   const person = new THREE.Group();
-  const coatMat = new THREE.MeshStandardMaterial({ color: coatHex, roughness: 0.88 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.7 });
+  const coatMat = new THREE.MeshStandardMaterial({ color: coatHex, roughness: 0.84, metalness: 0.06 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.88 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x090d14, roughness: 0.65 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xbba48f, roughness: 0.72 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x11151e, roughness: 0.85 });
   const umbMat = new THREE.MeshStandardMaterial({
     color: umbrellaHex,
-    roughness: 0.45,
-    metalness: 0.1,
+    roughness: 0.36,
+    metalness: 0.14,
     side: THREE.DoubleSide,
   });
 
-  // Hip-pivoted legs so pedestrians walk with natural alternating stride instead of gliding stiffly!
+  // Hip-pivoted tapered trousers + shoes
   const legLPivot = new THREE.Group();
-  legLPivot.position.set(-0.085, 0.78, 0);
-  const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.78, 8), pantsMat);
-  legL.position.set(0, -0.39, 0);
-  legLPivot.add(legL);
+  legLPivot.position.set(-0.088, 0.8, 0);
+  const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.052, 0.76, 10), pantsMat);
+  legL.position.set(0, -0.38, 0);
+  const shoeL = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.065, 0.2), shoeMat);
+  shoeL.position.set(0, -0.76, 0.04);
+  legLPivot.add(legL, shoeL);
 
   const legRPivot = new THREE.Group();
-  legRPivot.position.set(0.085, 0.78, 0);
-  const legR = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.78, 8), pantsMat);
-  legR.position.set(0, -0.39, 0);
-  legRPivot.add(legR);
+  legRPivot.position.set(0.088, 0.8, 0);
+  const legR = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.052, 0.76, 10), pantsMat);
+  legR.position.set(0, -0.38, 0);
+  const shoeR = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.065, 0.2), shoeMat);
+  shoeR.position.set(0, -0.76, 0.04);
+  legRPivot.add(legR, shoeR);
 
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.23, 0.76, 10), coatMat);
-  torso.position.set(0, 1.12, 0);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), skinMat);
-  head.position.set(0, 1.62, 0);
+  // Sculpted trench-coat silhouette (flared coat hem + tailored chest + rounded shoulders + arms)
+  const torso = new THREE.Group();
+  const coatHem = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.25, 0.52, 12), coatMat);
+  coatHem.position.set(0, 0.88, 0);
+  const coatChest = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.165, 0.42, 12), coatMat);
+  coatChest.position.set(0, 1.31, 0);
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.032, 8, 16), coatMat);
+  collar.rotation.x = Math.PI / 2;
+  collar.position.set(0, 1.5, 0);
+  torso.add(coatHem, coatChest, collar);
 
-  // Umbrella shaft + dome canopy grouped so dry-night scenes can fold the umbrella away
+  for (const sx of [-1, 1]) {
+    const sh = new THREE.Mesh(new THREE.SphereGeometry(0.082, 10, 8), coatMat);
+    sh.position.set(sx * 0.205, 1.44, 0);
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.044, 0.52, 8), coatMat);
+    arm.position.set(sx * 0.225, 1.18, sx > 0 ? 0.06 : 0);
+    arm.rotation.x = sx > 0 ? -0.25 : 0.06;
+    torso.add(sh, arm);
+  }
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 14, 12), skinMat);
+  head.scale.set(0.94, 1.06, 0.98);
+  head.position.set(0, 1.65, 0);
+  const hair = new THREE.Mesh(
+    new THREE.SphereGeometry(0.13, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    hairMat,
+  );
+  hair.position.set(0, 1.67, -0.015);
+
+  // Umbrella shaft + gently ribbed dome canopy
   const umbrella = new THREE.Group();
   const shaft = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.012, 0.012, 0.72, 6),
-    new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.6 }),
+    new THREE.CylinderGeometry(0.011, 0.011, 0.74, 8),
+    new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.65 }),
   );
-  shaft.position.set(0.14, 1.68, 0.06);
+  shaft.position.set(0.15, 1.7, 0.06);
   const canopy = new THREE.Mesh(
-    new THREE.SphereGeometry(0.68, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.42),
+    new THREE.SphereGeometry(0.68, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.42),
     umbMat,
   );
-  canopy.position.set(0.12, 1.56, 0.04);
+  canopy.position.set(0.14, 1.58, 0.05);
   umbrella.add(shaft, canopy);
 
-  person.add(legLPivot, legRPivot, torso, head, umbrella);
+  person.add(legLPivot, legRPivot, torso, head, hair, umbrella);
   person.userData.umbrella = umbrella;
   person.userData.legL = legLPivot;
   person.userData.legR = legRPivot;
   person.userData.torso = torso;
 
-  // Subtle glowing smartphone screen held by indifferent commuter
   if (hasPhoneGlow) {
     const phone = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 0.14, 0.015),
+      new THREE.BoxGeometry(0.075, 0.13, 0.014),
       new THREE.MeshBasicMaterial({ color: 0xdbeafe }),
     );
     phone.position.set(-0.14, 1.26, 0.24);
@@ -329,61 +358,140 @@ function buildUmbrellaPedestrian(umbrellaHex: number, coatHex: number, hasPhoneG
 }
 
 /**
- * Visually impaired pedestrian for the role-swap scene: dark glasses, backpack and a sweeping white cane.
- * Local front is +Z (same convention as buildUmbrellaPedestrian). The cane pivot is exposed via userData.
+ * Refined cinema-proportion visually impaired pedestrian ("陈师傅") for「换你当路人」:
+ * tailored wool trench coat, warm-ochre knit scarf, sculpted shoulders & bent cane arm,
+ * curved dark sunglasses, messenger satchel, shoes, and glowing sweeping white cane.
  */
 function buildBlindPedestrian(): THREE.Group {
   const person = new THREE.Group();
-  const coatMat = new THREE.MeshStandardMaterial({ color: 0x3b4a63, roughness: 0.86 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.9 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xc9a98a, roughness: 0.7 });
-  const glassesMat = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.2, metalness: 0.6 });
-  const packMat = new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.8 });
+  const coatMat = new THREE.MeshStandardMaterial({ color: 0x263244, roughness: 0.82, metalness: 0.08 });
+  const coatLapelMat = new THREE.MeshStandardMaterial({ color: 0x1d2636, roughness: 0.86 });
+  const scarfMat = new THREE.MeshStandardMaterial({ color: 0xb97b38, roughness: 0.92 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x151c27, roughness: 0.88 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x0c1017, roughness: 0.55, metalness: 0.15 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xd2b295, roughness: 0.68 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x161922, roughness: 0.88 });
+  const glassesMat = new THREE.MeshStandardMaterial({ color: 0x07090d, roughness: 0.14, metalness: 0.78 });
+  const packMat = new THREE.MeshStandardMaterial({ color: 0x5c341d, roughness: 0.78 });
 
-  const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.8, 8), pantsMat);
-  legL.position.set(-0.09, 0.4, 0);
-  const legR = legL.clone();
-  legR.position.x = 0.09;
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.23, 0.78, 10), coatMat);
-  torso.position.set(0, 1.15, 0);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 12), skinMat);
-  head.position.set(0, 1.66, 0);
-  const glasses = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.06, 0.05), glassesMat);
-  glasses.position.set(0, 1.68, 0.12);
-  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.4, 0.14), packMat);
-  pack.position.set(0, 1.18, -0.25);
-  const armR = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.045, 0.6, 8), coatMat);
-  armR.position.set(0.24, 1.08, 0.12);
-  armR.rotation.x = -0.55;
+  // Hip-pivoted tapered trousers & dress shoes
+  const legLPivot = new THREE.Group();
+  legLPivot.position.set(-0.09, 0.8, 0);
+  const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.055, 0.76, 12), pantsMat);
+  legL.position.set(0, -0.38, 0);
+  const shoeL = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.07, 0.22), shoeMat);
+  shoeL.position.set(0, -0.76, 0.045);
+  legLPivot.add(legL, shoeL);
 
-  // Cane hinged at the right hand; tip rests ~1.1 m ahead on the ground.
+  const legRPivot = new THREE.Group();
+  legRPivot.position.set(0.09, 0.8, 0);
+  const legR = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.055, 0.76, 12), pantsMat);
+  legR.position.set(0, -0.38, 0);
+  const shoeR = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.07, 0.22), shoeMat);
+  shoeR.position.set(0, -0.76, 0.045);
+  legRPivot.add(legR, shoeR);
+
+  // Tailored flared wool trench coat + belt + warm ochre scarf
+  const torso = new THREE.Group();
+  const coatHem = new THREE.Mesh(new THREE.CylinderGeometry(0.175, 0.255, 0.56, 14), coatMat);
+  coatHem.position.set(0, 0.88, 0);
+  const coatChest = new THREE.Mesh(new THREE.CylinderGeometry(0.195, 0.172, 0.42, 14), coatMat);
+  coatChest.position.set(0, 1.32, 0);
+  const coatBelt = new THREE.Mesh(new THREE.CylinderGeometry(0.184, 0.184, 0.055, 14), coatLapelMat);
+  coatBelt.position.set(0, 1.12, 0);
+  const scarfRing = new THREE.Mesh(new THREE.TorusGeometry(0.112, 0.038, 10, 18), scarfMat);
+  scarfRing.rotation.x = Math.PI / 2;
+  scarfRing.position.set(0, 1.52, 0.01);
+  const scarfTail = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.28, 0.032), scarfMat);
+  scarfTail.position.set(-0.06, 1.36, 0.175);
+  scarfTail.rotation.z = 0.08;
+
+  // Rounded shoulders + natural left resting arm + bent right arm gripping cane
+  const shL = new THREE.Mesh(new THREE.SphereGeometry(0.088, 12, 10), coatMat);
+  shL.position.set(-0.215, 1.45, 0);
+  const armLUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.048, 0.32, 10), coatMat);
+  armLUpper.position.set(-0.235, 1.29, 0.01);
+  armLUpper.rotation.z = 0.08;
+  const armLLower = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.04, 0.28, 10), coatMat);
+  armLLower.position.set(-0.245, 1.03, 0.05);
+  armLLower.rotation.x = -0.22;
+  const handL = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), skinMat);
+  handL.position.set(-0.245, 0.88, 0.08);
+
+  const shR = new THREE.Mesh(new THREE.SphereGeometry(0.088, 12, 10), coatMat);
+  shR.position.set(0.215, 1.45, 0);
+  const armRUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.048, 0.32, 10), coatMat);
+  armRUpper.position.set(0.235, 1.29, 0.06);
+  armRUpper.rotation.x = -0.32;
+  const armRLower = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.04, 0.28, 10), coatMat);
+  armRLower.position.set(0.245, 1.07, 0.21);
+  armRLower.rotation.x = -0.78;
+  const handR = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 8), skinMat);
+  handR.position.set(0.255, 0.94, 0.31);
+
+  // Canvas messenger backpack tucked neatly behind coat
+  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.36, 0.12), packMat);
+  pack.position.set(0, 1.22, -0.23);
+
+  torso.add(
+    coatHem, coatChest, coatBelt, scarfRing, scarfTail,
+    shL, armLUpper, armLLower, handL,
+    shR, armRUpper, armRLower, handR, pack,
+  );
+
+  // Proportional head + neck + sculpted hair + sleek twin-lens sunglasses (no clunky black brick!)
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.066, 0.1, 10), skinMat);
+  neck.position.set(0, 1.56, 0);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.126, 16, 14), skinMat);
+  head.scale.set(0.93, 1.08, 0.98);
+  head.position.set(0, 1.69, 0);
+  const hair = new THREE.Mesh(
+    new THREE.SphereGeometry(0.132, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    hairMat,
+  );
+  hair.position.set(0, 1.71, -0.015);
+
+  const glassesGroup = new THREE.Group();
+  glassesGroup.position.set(0, 1.7, 0.115);
+  const lensGeo = new THREE.BoxGeometry(0.074, 0.036, 0.018);
+  const lensL = new THREE.Mesh(lensGeo, glassesMat);
+  lensL.position.set(-0.048, 0, 0);
+  lensL.rotation.y = 0.16;
+  const lensR = new THREE.Mesh(lensGeo, glassesMat);
+  lensR.position.set(0.048, 0, 0);
+  lensR.rotation.y = -0.16;
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.01, 0.012), glassesMat);
+  glassesGroup.add(lensL, lensR, bridge);
+
+  // Cane hinged cleanly at the right hand; tip rests ~1.1 m ahead on the tactile tiles.
   const canePivot = new THREE.Group();
-  canePivot.position.set(0.26, 0.86, 0.3);
+  canePivot.position.set(0.255, 0.94, 0.31);
   const caneMat = new THREE.MeshStandardMaterial({
     color: 0xf8fafc,
-    roughness: 0.25,
-    emissive: 0x94a3b8,
+    roughness: 0.22,
+    emissive: 0xcbd5e1,
     emissiveIntensity: 0.55,
   });
   const redMat = new THREE.MeshStandardMaterial({
     color: 0xef4444,
     emissive: 0xef4444,
-    emissiveIntensity: 0.5,
+    emissiveIntensity: 0.55,
   });
-  const caneLen = 1.38;
-  const tilt = Math.atan2(1.05, 0.86); // forward reach vs drop
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.015, caneLen, 8), caneMat);
+  const caneLen = 1.42;
+  const tilt = Math.atan2(1.06, 0.94);
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.014, caneLen, 10), caneMat);
   shaft.rotation.x = -tilt;
   shaft.position.set(0, -Math.cos(tilt) * caneLen * 0.5, Math.sin(tilt) * caneLen * 0.5);
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.22, 8), redMat);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.22, 10), redMat);
   band.rotation.x = -tilt;
   band.position.set(0, -Math.cos(tilt) * caneLen * 0.82, Math.sin(tilt) * caneLen * 0.82);
   canePivot.add(shaft, band);
 
-  person.add(legL, legR, torso, head, glasses, pack, armR, canePivot);
+  person.add(legLPivot, legRPivot, torso, neck, head, hair, glassesGroup, canePivot);
   person.userData.canePivot = canePivot;
-  person.userData.legL = legL;
-  person.userData.legR = legR;
+  person.userData.legL = legLPivot;
+  person.userData.legR = legRPivot;
+  person.userData.torso = torso;
   return person;
 }
 
@@ -764,11 +872,13 @@ export class FirstPersonSonarWorld {
     this.helperStranger.visible = false;
     this.scene.add(this.helperStranger);
 
-    // Role-swap scene: a visually impaired pedestrian waiting at the audible crosswalk
+    // Role-swap scene: a visually impaired pedestrian waiting at the audible crosswalk (with warm golden cinema rim-light!)
     this.blindNpc = buildBlindPedestrian();
-    const npcFill = new THREE.PointLight(0xfff1d6, 6, 7, 1.6);
-    npcFill.position.set(0, 2.4, 1.2);
-    this.blindNpc.add(npcFill);
+    const npcKey = new THREE.PointLight(0xffdfb0, 8, 8, 1.5);
+    npcKey.position.set(-0.9, 2.2, 1.4);
+    const npcRim = new THREE.PointLight(0xf4b83a, 10, 7, 1.4);
+    npcRim.position.set(0.8, 2.3, -1.2);
+    this.blindNpc.add(npcKey, npcRim);
     this.blindNpc.visible = false;
     this.scene.add(this.blindNpc);
 
@@ -1265,12 +1375,13 @@ export class FirstPersonSonarWorld {
       addStreetLamp(lx, lz, -1.05, 4.5, hasLight, 36, 26);
     }
 
-    // 5. Multi-Tiered Urban Street Trees with Stone Tree-Pit Curbs + Bollards + Bus Stop
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3b2c22, roughness: 0.94 });
-    const leafDarkMat = new THREE.MeshStandardMaterial({ color: 0x163326, roughness: 0.86 });
-    const leafMidMat = new THREE.MeshStandardMaterial({ color: 0x204735, roughness: 0.82 });
-    const treeCurbMat = new THREE.MeshStandardMaterial({ color: 0x525e6e, roughness: 0.84 });
-    const treeSoilMat = new THREE.MeshStandardMaterial({ color: 0x28211b, roughness: 0.98 });
+    // 5. Organic Multi-Branching Urban Plane Trees (replaces boxy green spheres with layered nocturnal silhouettes!)
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x332720, roughness: 0.94 });
+    const leafDarkMat = new THREE.MeshStandardMaterial({ color: 0x132a20, roughness: 0.88 });
+    const leafMidMat = new THREE.MeshStandardMaterial({ color: 0x1d3e2e, roughness: 0.84 });
+    const leafWarmMat = new THREE.MeshStandardMaterial({ color: 0x2a4b34, roughness: 0.8 });
+    const treeCurbMat = new THREE.MeshStandardMaterial({ color: 0x4b5768, roughness: 0.82 });
+    const treeSoilMat = new THREE.MeshStandardMaterial({ color: 0x221c17, roughness: 0.98 });
 
     const addLayeredTree = (tx: number, tz: number, scale = 0.85) => {
       const pit = new THREE.Mesh(new THREE.BoxGeometry(1.7 * scale, 0.14, 1.7 * scale), treeCurbMat);
@@ -1278,18 +1389,42 @@ export class FirstPersonSonarWorld {
       const soil = new THREE.Mesh(new THREE.BoxGeometry(1.35 * scale, 0.16, 1.35 * scale), treeSoilMat);
       soil.position.set(tx, 0.07, tz);
       const trunk = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.12 * scale, 0.19 * scale, 2.7 * scale, 8),
+        new THREE.CylinderGeometry(0.1 * scale, 0.18 * scale, 2.5 * scale, 9),
         trunkMat,
       );
-      trunk.position.set(tx, 1.35 * scale, tz);
-      const c1 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.35 * scale, 1), leafDarkMat);
-      c1.position.set(tx, 3.45 * scale, tz);
-      c1.scale.set(1.15, 0.85, 1.1);
-      const c2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.05 * scale, 1), leafMidMat);
-      c2.position.set(tx + 0.6 * scale, 3.0 * scale, tz - 0.38 * scale);
-      const c3 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.98 * scale, 1), leafDarkMat);
-      c3.position.set(tx - 0.55 * scale, 3.1 * scale, tz + 0.44 * scale);
-      this.scene.add(pit, soil, trunk, c1, c2, c3);
+      trunk.position.set(tx, 1.25 * scale, tz);
+      this.scene.add(pit, soil, trunk);
+
+      // 3 visible angled wooden boughs branching out into the crown
+      const boughs: Array<[number, number, number, number]> = [
+        [0.42, 0.18, -0.45, 0.25],
+        [-0.38, -0.24, 0.42, -0.3],
+        [0.12, -0.38, -0.18, -0.48],
+      ];
+      for (const [bx, bz, rz, rx] of boughs) {
+        const b = new THREE.Mesh(new THREE.CylinderGeometry(0.045 * scale, 0.08 * scale, 1.35 * scale, 7), trunkMat);
+        b.position.set(tx + bx * scale, 2.65 * scale, tz + bz * scale);
+        b.rotation.set(rx, 0, rz);
+        this.scene.add(b);
+      }
+
+      // 7 organically flattened layered canopy clusters (no chunky Lego spheres!)
+      const clusters: Array<[number, number, number, number, number, number, THREE.Material]> = [
+        [0.0, 3.65, 0.0, 1.25, 0.62, 1.18, leafDarkMat],
+        [0.82, 3.22, -0.36, 0.96, 0.54, 0.88, leafMidMat],
+        [-0.78, 3.28, 0.42, 0.94, 0.52, 0.92, leafDarkMat],
+        [0.32, 3.12, 0.72, 0.82, 0.48, 0.78, leafWarmMat],
+        [-0.42, 3.05, -0.68, 0.85, 0.5, 0.82, leafMidMat],
+        [0.24, 4.02, -0.18, 0.78, 0.46, 0.76, leafMidMat],
+        [-0.28, 3.88, 0.22, 0.74, 0.44, 0.72, leafWarmMat],
+      ];
+      for (const [ox, oy, oz, sx, sy, sz, mat] of clusters) {
+        const c = new THREE.Mesh(new THREE.IcosahedronGeometry(0.95 * scale, 1), mat);
+        c.position.set(tx + ox * scale, oy * scale, tz + oz * scale);
+        c.scale.set(sx, sy, sz);
+        c.rotation.y = ox * 2.1 + oz;
+        this.scene.add(c);
+      }
     };
 
     for (const tx of [14, 24, 35, 47, 57, 81, 92, 104]) {

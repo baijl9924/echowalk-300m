@@ -192,80 +192,84 @@ export function StreetInspectionOverlay({
   };
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between px-3 pt-3 pb-16 sm:px-6 sm:pt-5 sm:pb-16 select-none">
-      {/* Subtle cinematic top/bottom edge vignette keeping the street-level 3D world breathing */}
+    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between px-4 pt-4 pb-6 sm:px-8 sm:pt-6 sm:pb-8 select-none">
+      {/* Subtle cinematic top/bottom edge scrim keeping the HDR rainy 3D world breathing */}
       <div
-        className="pointer-events-none fixed inset-0 bg-gradient-to-b from-[#04070e]/70 via-transparent to-[#04070e]/85"
+        className="pointer-events-none fixed inset-0 bg-gradient-to-b from-[#02050a]/60 via-transparent to-[#02050a]/85"
         aria-hidden="true"
       />
 
-      {/* Top Cinematic Telemetry & Utility Bar */}
-      <header className="relative z-10 flex flex-wrap items-start justify-between gap-2.5">
-        <div className="pointer-events-auto flex flex-col items-start gap-2">
-          <div className="inline-flex flex-wrap items-center gap-2.5 rounded-full border border-[#c8a258]/35 bg-[#080d16]/85 px-3.5 py-1.5 text-xs font-bold text-[#f4ecdd] backdrop-blur-md">
-            <div className="tactile-stripe-bar h-1.5 w-6 rounded-sm" aria-hidden="true" />
-            <span className="font-art-serif tracking-wider">街头逐点勘察与整改</span>
-            <span className="h-3 w-px bg-slate-700" aria-hidden="true" />
+      {/* Top Hairline Gallery Telemetry & Utility Bar */}
+      <header className="relative z-10 flex flex-wrap items-start justify-between gap-3">
+        <div className="pointer-events-auto space-y-1.5 drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)]">
+          <div className="flex flex-wrap items-center gap-3 text-xs tracking-[0.14em] text-[#faf4e8]">
+            <span className="tactile-stripe-bar h-1.5 w-6" aria-hidden="true" />
+            <span className="font-art-serif font-semibold">街头逐点勘察与整改</span>
+            <span className="text-white/25">|</span>
             <span
               className={`tabular-nums-strict font-mono text-[11px] ${
-                allFixed ? 'text-clear' : 'text-tactile'
+                allFixed ? 'text-[#38c98a]' : 'text-[#f4b83a]'
               }`}
             >
               连通度 {connectivity}%
             </span>
-            <span className="flex items-center gap-1" aria-hidden="true">
+            <span className="flex items-center gap-1.5" aria-hidden="true">
               {ALL_BARRIER_IDS.map((bid) => (
                 <span
                   key={bid}
                   className={`h-1.5 w-1.5 rounded-full transition-colors ${
                     remodel[bid]
-                      ? 'bg-clear shadow-[0_0_6px_#38c98a]'
+                      ? 'bg-[#38c98a] shadow-[0_0_6px_#38c98a]'
                       : bid === activeBarrierId
-                        ? 'bg-tactile shadow-[0_0_6px_#f4b83a]'
-                        : 'bg-hazard/75'
+                        ? 'bg-[#f4b83a] shadow-[0_0_6px_#f4b83a]'
+                        : 'bg-[#ef5350]/80'
                   }`}
                 />
               ))}
             </span>
           </div>
 
-          {/* Compact Real Measured Walk Strip (only shown when the user actually walked) */}
           {hasWalkData && (
-            <div className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 rounded-full border border-slate-700/75 bg-[#080d16]/80 px-3.5 py-1 text-[11px] text-slate-300 backdrop-blur-md">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tracking-wide text-slate-300/90">
               {showBeforeAfter && baselineReport ? (
                 <>
-                  <span className="inline-flex items-center gap-1 font-bold text-clear">
+                  <span className="inline-flex items-center gap-1 font-semibold text-[#38c98a]">
                     <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                     改造对照
                   </span>
                   <span className="tabular-nums-strict font-mono">
-                    磕绊 <span className="text-hazard">{baselineReport.totalBumps}</span> →{' '}
-                    <strong className="text-clear">{report.totalBumps} 次</strong>
+                    磕绊 <span className="text-[#fca5a5]">{baselineReport.totalBumps}</span> →{' '}
+                    <strong className="text-[#38c98a]">{report.totalBumps} 次</strong>
                   </span>
                   <span className="tabular-nums-strict font-mono">
-                    脱离盲道 <span className="text-tactile">{baselineReport.offTactilePercent}%</span> →{' '}
-                    <strong className="text-clear">{report.offTactilePercent}%</strong>
+                    脱离盲道 <span className="text-[#f4b83a]">{baselineReport.offTactilePercent}%</span> →{' '}
+                    <strong className="text-[#38c98a]">{report.offTactilePercent}%</strong>
                   </span>
                 </>
               ) : (
                 <>
                   <span className="tabular-nums-strict font-mono">
-                    实走 <strong className="text-sonar">{report.actualMeters}m</strong>{' '}
+                    实走 <strong className="text-[#8ceaf2]">{report.actualMeters}m</strong>{' '}
                     <span className="text-slate-400">({report.detourRatio}×)</span>
                   </span>
+                  <span className="text-white/20">·</span>
                   <span className="tabular-nums-strict font-mono">
                     磕绊{' '}
-                    <strong className={report.totalBumps > 0 ? 'text-hazard' : 'text-clear'}>
+                    <strong className={report.totalBumps > 0 ? 'text-[#fca5a5]' : 'text-[#38c98a]'}>
                       {report.totalBumps} 次
                     </strong>
                   </span>
+                  <span className="hidden text-white/20 sm:inline">·</span>
                   <span className="hidden tabular-nums-strict font-mono sm:inline">
-                    脱离盲道 <strong className="text-tactile">{report.offTactilePercent}%</strong>
+                    脱离盲道 <strong className="text-[#f4b83a]">{report.offTactilePercent}%</strong>
                   </span>
                   {report.helpRequests > 0 && (
-                    <span className="hidden tabular-nums-strict font-mono md:inline">
-                      路人相助 <strong className="text-clear">{report.helpRequests} 次</strong>
-                    </span>
+                    <>
+                      <span className="hidden text-white/20 md:inline">·</span>
+                      <span className="hidden tabular-nums-strict font-mono md:inline">
+                        路人相助 <strong className="text-[#38c98a]">{report.helpRequests} 次</strong>
+                      </span>
+                    </>
                   )}
                 </>
               )}
@@ -273,14 +277,14 @@ export function StreetInspectionOverlay({
           )}
         </div>
 
-        {/* Top-Right Compact Actions */}
+        {/* Top-Right Hairline Actions */}
         <div className="pointer-events-auto flex items-center gap-2">
           <button
             type="button"
             onClick={() => setMapModalOpen(true)}
-            className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-full border border-[#c8a258]/40 bg-[#080d16]/85 px-3 py-1.5 text-xs font-bold text-[#f4dfb0] backdrop-blur-md transition-colors hover:border-tactile hover:text-white"
+            className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap border border-white/20 bg-black/40 px-3.5 py-1.5 text-xs font-semibold tracking-wider text-[#f4dfb0] backdrop-blur-md transition-colors hover:border-[#f4b83a]/70 hover:text-white"
           >
-            <MapIcon className="h-3.5 w-3.5 text-sonar" aria-hidden="true" />
+            <MapIcon className="h-3.5 w-3.5 text-[#3cd3e0]" aria-hidden="true" />
             <span>{hasWalkData ? '2D 轨迹复盘' : '2D 全景图'}</span>
           </button>
 
@@ -288,7 +292,7 @@ export function StreetInspectionOverlay({
             <button
               type="button"
               onClick={onFixAllBarriers}
-              className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-full border border-clear/55 bg-clear/15 px-3 py-1.5 text-xs font-extrabold text-clear backdrop-blur-md transition-colors hover:bg-clear hover:text-void"
+              className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap border border-[#38c98a]/65 bg-[#38c98a]/15 px-3.5 py-1.5 text-xs font-semibold tracking-wider text-[#6ee7b7] backdrop-blur-md transition-colors hover:bg-[#38c98a] hover:text-[#04070d]"
             >
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
               <span>一键全改</span>
@@ -299,22 +303,22 @@ export function StreetInspectionOverlay({
             type="button"
             onClick={onToggleMute}
             aria-label={muted ? '开启声音' : '静音'}
-            className="inline-flex min-h-[38px] items-center justify-center rounded-full border border-slate-700/80 bg-[#080d16]/85 px-3 py-1.5 text-xs text-slate-200 backdrop-blur-md hover:border-tactile"
+            className="inline-flex h-9 w-9 items-center justify-center border border-white/15 bg-black/40 text-slate-200 backdrop-blur-md transition-colors hover:border-[#f4b83a]/60 hover:text-white"
           >
             {muted ? (
               <VolumeX className="h-4 w-4 text-slate-500" />
             ) : (
-              <Volume2 className="h-4 w-4 text-tactile" />
+              <Volume2 className="h-4 w-4 text-[#f4b83a]" />
             )}
           </button>
         </div>
       </header>
 
-      {/* Bottom Floating Dark-Ink Inspection Card (matches TitleScreen & RoleSwap visual language!) */}
+      {/* Bottom Hairline Exhibition Inspection Dock (slim, sharp architectural edges — zero chunky dashboard box!) */}
       <footer className="relative z-10 mx-auto w-full max-w-2xl">
-        {/* 4 Compact Station Bookmark Tabs */}
+        {/* 4 Architectural Underline Station Tabs on crisp translucent midnight ink strip (high contrast over wet reflections) */}
         <div
-          className="pointer-events-auto flex items-end gap-1 overflow-x-auto px-1"
+          className="pointer-events-auto flex items-end gap-5 overflow-x-auto border-x border-t border-white/15 bg-[#040810]/85 px-5 pt-2.5 backdrop-blur-md"
           role="tablist"
           aria-label="4 处盲道痛点"
         >
@@ -329,94 +333,100 @@ export function StreetInspectionOverlay({
                 role="tab"
                 aria-selected={isAct}
                 onClick={() => onSelectBarrier(id)}
-                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-t-xl border border-b-0 px-3 py-1.5 text-[11px] font-bold backdrop-blur-md transition-all sm:px-3.5 sm:text-xs ${
+                className={`relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap pb-2.5 text-[11px] font-semibold tracking-wider transition-colors sm:text-xs ${
                   isAct
                     ? isFx
-                      ? 'border-clear/60 bg-[#081a15]/90 text-emerald-100'
-                      : 'border-[#c8a258]/55 bg-[#080d16]/90 text-[#f4dfb0]'
+                      ? 'text-[#6ee7b7]'
+                      : 'text-[#faf4e8]'
                     : isFx
-                      ? 'border-clear/30 bg-[#071410]/75 text-clear/85 hover:text-clear'
-                      : 'border-slate-800/80 bg-[#050810]/75 text-slate-400 hover:text-slate-200'
+                      ? 'text-[#38c98a]/80 hover:text-[#6ee7b7]'
+                      : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <span
-                  className={`flex h-4 w-4 items-center justify-center rounded-full font-mono text-[10px] font-extrabold ${
+                  className={`font-mono text-[10px] font-bold ${
                     isFx
-                      ? 'bg-clear text-void'
+                      ? 'text-[#38c98a]'
                       : isAct
-                        ? 'bg-tactile text-void'
+                        ? 'text-[#f4b83a]'
                         : isHit
-                          ? 'bg-hazard text-white'
-                          : 'bg-slate-800 text-slate-300'
+                          ? 'text-[#fca5a5]'
+                          : 'text-slate-500'
                   }`}
                 >
-                  {isFx ? '✓' : idx + 1}
+                  {isFx ? '✓' : `0${idx + 1}`}
                 </span>
                 <span className="hidden sm:inline">{BARRIER_CATALOG[id].shortTag}</span>
                 <span className="sm:hidden">#{idx + 1}</span>
+                {isAct && (
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-x-0 -bottom-px h-[2px] ${
+                      isFx ? 'bg-[#38c98a]' : 'bg-[#f4b83a]'
+                    }`}
+                  />
+                )}
               </button>
             );
           })}
         </div>
 
-        {/* Main Floating Dark-Ink Card */}
+        {/* Sleek Translucent Exhibition Caption Strip */}
         <section
           key={activeBarrierId}
-          className={`ink-paper-surface pointer-events-auto rounded-2xl rounded-tl-none border p-4 shadow-[0_24px_70px_rgba(0,0,0,0.82)] backdrop-blur-md transition-colors duration-300 sm:p-5 ${
-            fixed
-              ? 'border-clear/50 bg-[#081713]/90'
-              : 'border-[#c8a258]/35 bg-[#080d16]/90'
+          className={`pointer-events-auto border border-white/15 bg-[#040810]/90 px-5 py-4 backdrop-blur-md transition-colors duration-300 ${
+            fixed ? 'border-b-[#38c98a]/45' : 'border-b-[#f4b83a]/35'
           }`}
           aria-labelledby="inspect-station-title"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                className={`inline-flex items-center gap-1 text-[11px] font-bold tracking-wider ${
                   fixed
-                    ? 'bg-clear/20 text-clear'
+                    ? 'text-[#38c98a]'
                     : hitThis
-                      ? 'bg-hazard/20 text-rose-200'
-                      : 'bg-tactile/20 text-tactile'
+                      ? 'text-[#fca5a5]'
+                      : 'text-[#f4b83a]'
                 }`}
               >
                 {fixed ? (
                   <>
-                    <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                     已合规整改
                   </>
                 ) : hitThis ? (
                   <>
-                    <XCircle className="h-3 w-3" aria-hidden="true" />
+                    <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                     刚才撞到
                   </>
                 ) : (
                   <>
-                    <BarrierIcon id={activeBarrierId} className="h-3 w-3" />
-                    痛点 {activeIdx + 1} / 4
+                    <BarrierIcon id={activeBarrierId} className="h-3.5 w-3.5" />
+                    0{activeIdx + 1} / 04
                   </>
                 )}
               </span>
 
               <h2
                 id="inspect-station-title"
-                className="font-art-serif text-base font-bold text-[#f6efe0] sm:text-xl"
+                className="font-art-serif text-base font-bold tracking-wide text-[#faf4e8] sm:text-xl"
               >
                 {meta.title}
               </h2>
 
-              <span className="font-mono text-[11px] text-[#c8a258]/90">约 {meters}m</span>
+              <span className="font-mono text-[11px] text-[#e6c785]/85">约 {meters}m</span>
             </div>
 
-            <span className="inline-flex items-center gap-1 text-[11px] text-slate-300/85">
-              <Scale className="h-3 w-3 text-tactile" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-300/85">
+              <Scale className="h-3 w-3 text-[#f4b83a]" aria-hidden="true" />
               <span>{meta.lawReference}</span>
             </span>
           </div>
 
           <p
             className={`mt-2 text-xs leading-relaxed sm:text-sm ${
-              fixed ? 'text-emerald-100/95' : 'text-[#dfd4be]/90'
+              fixed ? 'text-emerald-100/95' : 'text-[#e3d8c4]/90'
             }`}
           >
             {fixed ? meta.remodelResultNote : meta.realityNote}
@@ -428,7 +438,7 @@ export function StreetInspectionOverlay({
                 <button
                   type="button"
                   onClick={() => onRemodelBarrier(activeBarrierId)}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-tactile px-4 py-2 text-xs font-extrabold text-void shadow-[0_0_24px_rgba(244,184,58,0.34)] transition-all hover:bg-amber-300 active:scale-[0.98] sm:px-5 sm:text-sm"
+                  className="inline-flex min-h-[42px] items-center gap-2 bg-[#f4b83a] px-5 py-2 text-xs font-extrabold tracking-wider text-[#05080f] shadow-[0_0_24px_rgba(244,184,58,0.28)] transition-all hover:bg-[#fcd26d] active:scale-[0.98] sm:text-sm"
                 >
                   <Wrench className="h-4 w-4" aria-hidden="true" />
                   <span>整改：{meta.remodelActionLabel}</span>
@@ -438,7 +448,7 @@ export function StreetInspectionOverlay({
                   <button
                     type="button"
                     onClick={onPlayFinaleCinema}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-clear px-4 py-2 text-xs font-extrabold text-void shadow-[0_0_24px_rgba(56,201,138,0.36)] transition-all hover:bg-emerald-300 sm:px-5 sm:text-sm"
+                    className="inline-flex min-h-[42px] items-center gap-2 bg-[#38c98a] px-5 py-2 text-xs font-extrabold tracking-wider text-[#04070d] shadow-[0_0_24px_rgba(56,201,138,0.3)] transition-all hover:bg-[#6ee7b7] sm:text-sm"
                   >
                     <Film className="h-4 w-4" aria-hidden="true" />
                     <span>进入「雨停暖夜」实景</span>
@@ -447,7 +457,7 @@ export function StreetInspectionOverlay({
                   <button
                     type="button"
                     onClick={onRewalkInDarkness}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-clear/45 bg-clear/10 px-3.5 py-2 text-xs font-bold text-clear hover:bg-clear hover:text-void"
+                    className="inline-flex min-h-[42px] items-center gap-1.5 border border-[#38c98a]/50 bg-[#38c98a]/10 px-3.5 py-2 text-xs font-semibold tracking-wider text-[#6ee7b7] hover:bg-[#38c98a] hover:text-[#04070d]"
                   >
                     <Moon className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>重走对照</span>
@@ -457,7 +467,7 @@ export function StreetInspectionOverlay({
                 <button
                   type="button"
                   onClick={() => nextUnfixedId && onSelectBarrier(nextUnfixedId)}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-clear px-4 py-2 text-xs font-extrabold text-void shadow-[0_0_20px_rgba(56,201,138,0.3)] hover:bg-emerald-300 sm:text-sm"
+                  className="inline-flex min-h-[42px] items-center gap-2 bg-[#38c98a] px-5 py-2 text-xs font-extrabold tracking-wider text-[#04070d] hover:bg-[#6ee7b7] sm:text-sm"
                 >
                   <span>前往下一处障碍</span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -465,7 +475,6 @@ export function StreetInspectionOverlay({
               )}
             </div>
 
-            {/* Quiet Prev / Next Station Arrows */}
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -475,7 +484,7 @@ export function StreetInspectionOverlay({
                     ALL_BARRIER_IDS[(activeIdx + ALL_BARRIER_IDS.length - 1) % ALL_BARRIER_IDS.length];
                   onSelectBarrier(prev);
                 }}
-                className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-700/80 bg-[#0d1524]/85 text-slate-300 transition-colors hover:border-tactile hover:text-white"
+                className="flex h-9 w-9 items-center justify-center border border-white/15 bg-black/40 text-slate-300 transition-colors hover:border-[#f4b83a]/70 hover:text-white"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
@@ -486,7 +495,7 @@ export function StreetInspectionOverlay({
                   const next = ALL_BARRIER_IDS[(activeIdx + 1) % ALL_BARRIER_IDS.length];
                   onSelectBarrier(next);
                 }}
-                className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-700/80 bg-[#0d1524]/85 text-slate-300 transition-colors hover:border-tactile hover:text-white"
+                className="flex h-9 w-9 items-center justify-center border border-white/15 bg-black/40 text-slate-300 transition-colors hover:border-[#f4b83a]/70 hover:text-white"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
