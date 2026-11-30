@@ -87,7 +87,7 @@ function getAudioBaseUrl(): string {
   return baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
 }
 
-class EchoSoundEngine {
+export class EchoSoundEngine {
   private ctx: AudioContext | null = null;
   private masterLimiter: DynamicsCompressorNode | null = null;
   private muted = false;
@@ -105,6 +105,8 @@ class EchoSoundEngine {
   private bgmGain: GainNode | null = null;
   private bgmLaunching = false;
   private runningListeners = new Set<() => void>();
+  private hasNotifiedRunning = false;
+  private notifyingRunning = false;
 
   // Continuous real-rain street ambience loop
   private ambientWanted = false;
@@ -124,6 +126,13 @@ class EchoSoundEngine {
   private lastCarWhooshMs = 0;
 
   // Pre-rendered static studio-grade neural Chinese voice clips (public/audio/voices/*.mp3)
+  // Decoded & played via WebAudio AudioBufferSourceNode so OSS/CDN Content-Type: application/octet-stream
+  // and timed beat cues NEVER fail or get blocked by HTMLAudioElement autoplay rules!
+  private voiceBuffers = new Map<VoiceClipId, AudioBuffer>();
+  private voicePromises = new Map<VoiceClipId, Promise<AudioBuffer | null>>();
+  private activeVoiceSource: AudioBufferSourceNode | null = null;
+  private activeVoiceGain: GainNode | null = null;
+  private voicePlayToken = 0;
   private voiceCache = new Map<VoiceClipId, HTMLAudioElement>();
   private activeVoiceAudio: HTMLAudioElement | null = null;
   private queuedVoice: { clipId: VoiceClipId; volume: number } | null = null;
@@ -147,11 +156,31 @@ class EchoSoundEngine {
     return Boolean(this.ctx && this.ctx.state === 'running');
   }
 
-  /** Subscribe to be notified the millisecond AudioContext transitions to 'running' (autoplay or first gesture). */
+  private isVoiceActive(): boolean {
+    return Boolean(this.activeVoiceSource || this.activeVoiceAudio);
+  }
+
+  /** Smoothly ramp an AudioParam without colliding with previously scheduled linear ramps */
+  private smoothParam(param: AudioParam, target: number, now: number, tau: number): void {
+    if (typeof param.cancelScheduledValues === 'function') {
+      param.cancelScheduledValues(now);
+    }
+    if (typeof param.setValueAtTime === 'function' && Number.isFinite(param.value)) {
+      param.setValueAtTime(param.value, now);
+    }
+    param.setTargetAtTime(target, now, tau);
+  }
+
+  /** Subscribe to be notified once when AudioContext transitions to 'running' (autoplay or first gesture). */
   public onRunning(listener: () => void): () => void {
     this.runningListeners.add(listener);
     if (this.isAudioRunning()) {
-      listener();
+      this.hasNotifiedRunning = true;
+      try {
+        listener();
+      } catch {
+        // ignore listener errors
+      }
     }
     return () => {
       this.runningListeners.delete(listener);
@@ -161,7 +190,7 @@ class EchoSoundEngine {
   private getCurrentBgmGainTarget(): number {
     if (this.muted || !this.bgmWanted) return 0.0001;
     const spec = BGM_PROFILES[this.bgmProfile];
-    return this.activeVoiceAudio ? spec.duckedGain : spec.gain;
+    return this.isVoiceActive() ? spec.duckedGain : spec.gain;
   }
 
   private applyBgmParameters(tau = 0.45): void {
@@ -169,9 +198,9 @@ class EchoSoundEngine {
     if (!ctx || !this.bgmGain || !this.bgmFilter || !this.bgmSrc) return;
     const now = ctx.currentTime;
     const spec = BGM_PROFILES[this.bgmProfile];
-    this.bgmGain.gain.setTargetAtTime(this.getCurrentBgmGainTarget(), now, tau);
-    this.bgmFilter.frequency.setTargetAtTime(spec.lowpassHz, now, tau);
-    this.bgmSrc.playbackRate.setTargetAtTime(spec.rate, now, tau);
+    this.smoothParam(this.bgmGain.gain, this.getCurrentBgmGainTarget(), now, tau);
+    this.smoothParam(this.bgmFilter.frequency, spec.lowpassHz, now, tau);
+    this.smoothParam(this.bgmSrc.playbackRate, spec.rate, now, tau);
   }
 
   private launchBgmIfNeeded(): void {
@@ -197,7 +226,7 @@ class EchoSoundEngine {
 
       const g = this.ctx.createGain();
       g.gain.setValueAtTime(0.0001, now);
-      g.gain.linearRampToValueAtTime(this.getCurrentBgmGainTarget(), now + 1.1);
+      g.gain.setTargetAtTime(this.getCurrentBgmGainTarget(), now, 0.42);
 
       src.connect(lp);
       lp.connect(g);
@@ -237,10 +266,10 @@ class EchoSoundEngine {
       const target =
         muted || !this.ambientWanted
           ? 0.0001
-          : this.activeVoiceAudio
+          : this.isVoiceActive()
             ? AMBIENT_DUCKED_GAIN
             : AMBIENT_NORMAL_GAIN;
-      this.ambientMasterGain.gain.setTargetAtTime(target, now, 0.14);
+      this.smoothParam(this.ambientMasterGain.gain, target, now, 0.14);
     }
     if (this.openingRainGain) {
       const targetRain =
@@ -248,10 +277,10 @@ class EchoSoundEngine {
           ? 0.0001
           : this.openingSettledToTitle
             ? TITLE_IDLE_RAIN_GAIN
-            : this.activeVoiceAudio
+            : this.isVoiceActive()
               ? OPENING_RAIN_DUCKED_GAIN
               : OPENING_RAIN_GAIN;
-      this.openingRainGain.gain.setTargetAtTime(targetRain, now, 0.18);
+      this.smoothParam(this.openingRainGain.gain, targetRain, now, 0.18);
     }
     this.applyBgmParameters(0.18);
   }
@@ -295,6 +324,8 @@ class EchoSoundEngine {
         created.onstatechange = () => {
           if (created.state === 'running') {
             this.handleContextRunning();
+          } else {
+            this.hasNotifiedRunning = false;
           }
         };
         this.ctx = created;
@@ -304,11 +335,14 @@ class EchoSoundEngine {
       }
     }
     if (this.ctx.state === 'suspended') {
-      void this.ctx.resume().then(() => {
-        if (this.ctx?.state === 'running') {
-          this.handleContextRunning();
-        }
-      }).catch(() => {});
+      void this.ctx
+        .resume()
+        .then(() => {
+          if (this.ctx?.state === 'running') {
+            this.handleContextRunning();
+          }
+        })
+        .catch(() => {});
     } else if (this.ctx.state === 'running') {
       this.handleContextRunning();
     }
@@ -317,6 +351,9 @@ class EchoSoundEngine {
       for (const id of ALL_SFX_IDS) {
         void this.loadSfx(id);
       }
+      // Pre-decode opening narration clips right away so Beat 0/1 start with zero latency
+      void this.loadVoice('intro-1');
+      void this.loadVoice('intro-2');
     }
   }
 
@@ -325,12 +362,24 @@ class EchoSoundEngine {
     if (this.openingWanted && !this.openingRainSrc) {
       this.launchOpeningRainIfNeeded();
     }
-    for (const cb of this.runningListeners) {
-      try {
-        cb();
-      } catch {
-        // ignore listener errors
+    if (this.ambientWanted && !this.ambientSource) {
+      this.startUrbanAmbience();
+    }
+    // Notify runningListeners ONLY ONCE per suspended->running transition (with re-entrancy guard!)
+    // so callbacks that call startOpeningCinemaBed()/ensureBgm()/unlock() NEVER recurse infinitely!
+    if (this.hasNotifiedRunning || this.notifyingRunning) return;
+    this.hasNotifiedRunning = true;
+    this.notifyingRunning = true;
+    try {
+      for (const cb of [...this.runningListeners]) {
+        try {
+          cb();
+        } catch {
+          // ignore listener errors
+        }
       }
+    } finally {
+      this.notifyingRunning = false;
     }
   }
 
@@ -370,7 +419,9 @@ class EchoSoundEngine {
     const inflight = this.sfxPromises.get(id);
     if (inflight) return inflight;
     const ctx = this.ctx;
-    if (!ctx || typeof fetch !== 'function') return Promise.resolve(null);
+    if (!ctx || typeof fetch !== 'function' || typeof ctx.decodeAudioData !== 'function') {
+      return Promise.resolve(null);
+    }
 
     const url = `${getAudioBaseUrl()}audio/sfx/${id}.mp3`;
     const p = fetch(url)
@@ -383,8 +434,41 @@ class EchoSoundEngine {
         this.sfxBuffers.set(id, buf);
         return buf;
       })
-      .catch(() => null);
+      .catch(() => {
+        // Clear failed promise so subsequent attempts can retry cleanly
+        this.sfxPromises.delete(id);
+        return null;
+      });
     this.sfxPromises.set(id, p);
+    return p;
+  }
+
+  private loadVoice(clipId: VoiceClipId): Promise<AudioBuffer | null> {
+    const existing = this.voiceBuffers.get(clipId);
+    if (existing) return Promise.resolve(existing);
+    const inflight = this.voicePromises.get(clipId);
+    if (inflight) return inflight;
+    const ctx = this.ctx;
+    if (!ctx || typeof fetch !== 'function' || typeof ctx.decodeAudioData !== 'function') {
+      return Promise.resolve(null);
+    }
+
+    const url = `${getAudioBaseUrl()}audio/voices/${clipId}.mp3`;
+    const p = fetch(url)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.arrayBuffer();
+      })
+      .then((ab) => ctx.decodeAudioData(ab))
+      .then((buf) => {
+        this.voiceBuffers.set(clipId, buf);
+        return buf;
+      })
+      .catch(() => {
+        this.voicePromises.delete(clipId);
+        return null;
+      });
+    this.voicePromises.set(clipId, p);
     return p;
   }
 
@@ -479,8 +563,8 @@ class EchoSoundEngine {
 
     if (this.ambientSource && this.ambientMasterGain) {
       if (!this.muted) {
-        const target = this.activeVoiceAudio ? AMBIENT_DUCKED_GAIN : AMBIENT_NORMAL_GAIN;
-        this.ambientMasterGain.gain.setTargetAtTime(target, ctx.currentTime, 0.25);
+        const target = this.isVoiceActive() ? AMBIENT_DUCKED_GAIN : AMBIENT_NORMAL_GAIN;
+        this.smoothParam(this.ambientMasterGain.gain, target, ctx.currentTime, 0.25);
       }
       return;
     }
@@ -500,11 +584,11 @@ class EchoSoundEngine {
       const master = this.ctx.createGain();
       const target = this.muted
         ? 0.0001
-        : this.activeVoiceAudio
+        : this.isVoiceActive()
           ? AMBIENT_DUCKED_GAIN
           : AMBIENT_NORMAL_GAIN;
       master.gain.setValueAtTime(0.0001, now);
-      master.gain.linearRampToValueAtTime(target, now + 0.85);
+      master.gain.setTargetAtTime(target, now, 0.35);
 
       src.connect(filter);
       filter.connect(master);
@@ -520,7 +604,7 @@ class EchoSoundEngine {
   public stopUrbanAmbience(): void {
     this.ambientWanted = false;
     if (this.ambientMasterGain && this.ctx) {
-      this.ambientMasterGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.22);
+      this.smoothParam(this.ambientMasterGain.gain, 0.0001, this.ctx.currentTime, 0.22);
     }
   }
 
@@ -531,8 +615,8 @@ class EchoSoundEngine {
       return;
     }
     if (this.ambientMasterGain && this.ctx && !this.muted) {
-      const target = this.activeVoiceAudio ? AMBIENT_DUCKED_GAIN : AMBIENT_NORMAL_GAIN;
-      this.ambientMasterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.25);
+      const target = this.isVoiceActive() ? AMBIENT_DUCKED_GAIN : AMBIENT_NORMAL_GAIN;
+      this.smoothParam(this.ambientMasterGain.gain, target, this.ctx.currentTime, 0.25);
     }
   }
 
@@ -559,7 +643,7 @@ class EchoSoundEngine {
     if (this.ambientEventCooldown > 0) {
       this.ambientEventCooldown = Math.max(0, this.ambientEventCooldown - dt);
     }
-    if (this.activeVoiceAudio || this.ambientEventCooldown > 0) {
+    if (this.isVoiceActive() || this.ambientEventCooldown > 0) {
       return null;
     }
 
@@ -767,32 +851,33 @@ class EchoSoundEngine {
     if (!ctx || this.muted) return;
     if (this.ambientMasterGain && this.ambientWanted) {
       const target = ducked ? AMBIENT_DUCKED_GAIN : AMBIENT_NORMAL_GAIN;
-      this.ambientMasterGain.gain.setTargetAtTime(target, ctx.currentTime, 0.18);
+      this.smoothParam(this.ambientMasterGain.gain, target, ctx.currentTime, 0.18);
     }
     if (this.openingRainGain && this.openingWanted && !this.openingSettledToTitle) {
       const target = ducked ? OPENING_RAIN_DUCKED_GAIN : OPENING_RAIN_GAIN;
-      this.openingRainGain.gain.setTargetAtTime(target, ctx.currentTime, 0.2);
+      this.smoothParam(this.openingRainGain.gain, target, ctx.currentTime, 0.2);
     }
     this.applyBgmParameters(0.22);
   }
 
-  /**
-   * Play a pre-baked warm natural Chinese neural voice clip from public/audio/voices/.
-   */
-  public playVoiceClip(clipId: VoiceClipId, volume = 0.92, queueIfBusy = false): void {
-    if (this.muted || typeof window === 'undefined' || typeof Audio === 'undefined') return;
-
-    if (
-      queueIfBusy &&
-      this.activeVoiceAudio &&
-      !this.activeVoiceAudio.paused &&
-      !this.activeVoiceAudio.ended
-    ) {
-      this.queuedVoice = { clipId, volume };
-      return;
+  private finishVoicePlayback(): void {
+    const next = this.queuedVoice;
+    this.queuedVoice = null;
+    if (next && !this.muted && typeof window !== 'undefined') {
+      this.queuedVoiceTimer = window.setTimeout(() => {
+        this.queuedVoiceTimer = null;
+        if (!this.muted) {
+          this.playVoiceClip(next.clipId, next.volume, false);
+        }
+      }, 220);
+    } else {
+      this.setAmbientDuck(false);
     }
+  }
 
-    this.stopSpeech();
+  private playVoiceViaHtmlAudio(clipId: VoiceClipId, volume: number, token: number): void {
+    if (this.muted || typeof window === 'undefined' || typeof Audio === 'undefined') return;
+    if (token !== this.voicePlayToken) return;
 
     const url = `${getAudioBaseUrl()}audio/voices/${clipId}.mp3`;
     let audio = this.voiceCache.get(clipId);
@@ -805,18 +890,7 @@ class EchoSoundEngine {
     const handleComplete = () => {
       if (this.activeVoiceAudio === audio) {
         this.activeVoiceAudio = null;
-        const next = this.queuedVoice;
-        this.queuedVoice = null;
-        if (next && !this.muted) {
-          this.queuedVoiceTimer = window.setTimeout(() => {
-            this.queuedVoiceTimer = null;
-            if (!this.muted) {
-              this.playVoiceClip(next.clipId, next.volume, false);
-            }
-          }, 220);
-        } else {
-          this.setAmbientDuck(false);
-        }
+        this.finishVoicePlayback();
       }
     };
 
@@ -837,6 +911,80 @@ class EchoSoundEngine {
     }
   }
 
+  /**
+   * Play a pre-baked warm natural Chinese neural voice clip from public/audio/voices/.
+   * Uses WebAudio fetch()+decodeAudioData()+AudioBufferSourceNode as primary path so static CDNs
+   * serving `Content-Type: application/octet-stream` (e.g. OSS/Qoder Sites) and timed story beats
+   * play 100% reliably with zero HTMLAudioElement MIME or autoplay rejections.
+   */
+  public playVoiceClip(clipId: VoiceClipId, volume = 0.92, queueIfBusy = false): void {
+    if (this.muted || typeof window === 'undefined') return;
+
+    if (queueIfBusy && this.isVoiceActive()) {
+      this.queuedVoice = { clipId, volume };
+      return;
+    }
+
+    this.stopSpeech();
+    const token = ++this.voicePlayToken;
+    const clampedVol = Math.max(0, Math.min(1, volume));
+
+    const ctx = this.getReadyContext();
+    if (ctx && typeof fetch === 'function' && typeof ctx.decodeAudioData === 'function') {
+      const startBuffer = (buf: AudioBuffer | null) => {
+        if (token !== this.voicePlayToken || this.muted) return;
+        if (!buf || !this.ctx || this.ctx.state !== 'running') {
+          this.playVoiceViaHtmlAudio(clipId, clampedVol, token);
+          return;
+        }
+        const now = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(clampedVol, now);
+
+        src.connect(gain);
+        gain.connect(this.getOut(this.ctx));
+
+        src.onended = () => {
+          if (this.activeVoiceSource === src) {
+            this.activeVoiceSource = null;
+            this.activeVoiceGain = null;
+            try {
+              src.disconnect();
+              gain.disconnect();
+            } catch {
+              // ignore
+            }
+            this.finishVoicePlayback();
+          }
+        };
+
+        this.activeVoiceSource = src;
+        this.activeVoiceGain = gain;
+        this.setAmbientDuck(true);
+        try {
+          src.start(now);
+        } catch {
+          this.activeVoiceSource = null;
+          this.activeVoiceGain = null;
+          this.playVoiceViaHtmlAudio(clipId, clampedVol, token);
+        }
+      };
+
+      const cached = this.voiceBuffers.get(clipId);
+      if (cached) {
+        startBuffer(cached);
+      } else {
+        void this.loadVoice(clipId).then(startBuffer);
+      }
+      return;
+    }
+
+    this.playVoiceViaHtmlAudio(clipId, clampedVol, token);
+  }
+
   public playKindStrangerHelp(_spokenLine: string, clipId?: VoiceClipId, queueIfBusy = false): void {
     if (!queueIfBusy) {
       this.playSample('shop-chime', {
@@ -853,10 +1001,27 @@ class EchoSoundEngine {
   }
 
   public stopSpeech(): void {
+    this.voicePlayToken += 1;
     this.queuedVoice = null;
     if (this.queuedVoiceTimer !== null && typeof window !== 'undefined') {
       window.clearTimeout(this.queuedVoiceTimer);
       this.queuedVoiceTimer = null;
+    }
+    let stoppedAny = false;
+    if (this.activeVoiceSource) {
+      const src = this.activeVoiceSource;
+      const gain = this.activeVoiceGain;
+      this.activeVoiceSource = null;
+      this.activeVoiceGain = null;
+      stoppedAny = true;
+      try {
+        src.onended = null;
+        src.stop();
+        src.disconnect();
+        gain?.disconnect();
+      } catch {
+        // ignore
+      }
     }
     if (this.activeVoiceAudio) {
       try {
@@ -866,6 +1031,9 @@ class EchoSoundEngine {
         // ignore
       }
       this.activeVoiceAudio = null;
+      stoppedAny = true;
+    }
+    if (stoppedAny) {
       this.setAmbientDuck(false);
     }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -976,11 +1144,11 @@ class EchoSoundEngine {
         ? 0.0001
         : this.openingSettledToTitle
           ? TITLE_IDLE_RAIN_GAIN
-          : this.activeVoiceAudio
+          : this.isVoiceActive()
             ? OPENING_RAIN_DUCKED_GAIN
             : OPENING_RAIN_GAIN;
       g.gain.setValueAtTime(0.0001, now);
-      g.gain.linearRampToValueAtTime(target, now + 1.0);
+      g.gain.setTargetAtTime(target, now, 0.35);
 
       src.connect(lp);
       lp.connect(g);
@@ -1010,10 +1178,10 @@ class EchoSoundEngine {
     }
 
     if (this.openingRainSrc && this.openingRainGain) {
-      const target = this.activeVoiceAudio ? OPENING_RAIN_DUCKED_GAIN : OPENING_RAIN_GAIN;
-      this.openingRainGain.gain.setTargetAtTime(target, ctx.currentTime, 0.45);
+      const target = this.isVoiceActive() ? OPENING_RAIN_DUCKED_GAIN : OPENING_RAIN_GAIN;
+      this.smoothParam(this.openingRainGain.gain, target, ctx.currentTime, 0.45);
       if (this.openingRainFilter) {
-        this.openingRainFilter.frequency.setTargetAtTime(2200, ctx.currentTime, 0.45);
+        this.smoothParam(this.openingRainFilter.frequency, 2200, ctx.currentTime, 0.45);
       }
     } else {
       this.launchOpeningRainIfNeeded();
@@ -1043,10 +1211,10 @@ class EchoSoundEngine {
     const now = ctx.currentTime;
 
     if (this.openingRainGain && !this.muted) {
-      this.openingRainGain.gain.setTargetAtTime(TITLE_IDLE_RAIN_GAIN, now, fastSkip ? 0.45 : 0.95);
+      this.smoothParam(this.openingRainGain.gain, TITLE_IDLE_RAIN_GAIN, now, fastSkip ? 0.45 : 0.95);
     }
     if (this.openingRainFilter) {
-      this.openingRainFilter.frequency.setTargetAtTime(1600, now, fastSkip ? 0.45 : 0.95);
+      this.smoothParam(this.openingRainFilter.frequency, 1600, now, fastSkip ? 0.45 : 0.95);
     }
   }
 
@@ -1056,13 +1224,25 @@ class EchoSoundEngine {
    * - beat 1 (8.9s): `intro-2.mp3` (11.77s) + two crisp real concrete-pavement white-cane taps
    * - beat 2 (21.0s): smooth silk tail fade of piano while rain settles softly onto the homepage
    */
-  public playOpeningCinemaBeat(beat: 0 | 1 | 2): void {
+  public playOpeningCinemaBeat(beat: 0 | 1 | 2, immediate = false): void {
+    for (const tid of this.openingTimers) {
+      window.clearTimeout(tid);
+    }
+    this.openingTimers = [];
+
     if (beat === 0) {
-      const voiceTid = window.setTimeout(() => {
+      if (immediate) {
         if (this.openingWanted && !this.openingSettledToTitle) {
           this.playVoiceClip('intro-1', 0.96);
         }
-      }, 260);
+      } else {
+        const voiceTid = window.setTimeout(() => {
+          if (this.openingWanted && !this.openingSettledToTitle) {
+            this.playVoiceClip('intro-1', 0.96);
+          }
+        }, 160);
+        this.openingTimers.push(voiceTid);
+      }
       const carTid = window.setTimeout(() => {
         if (this.openingWanted && !this.openingSettledToTitle && this.getReadyContext()) {
           this.playSample('car-pass-wet', {
@@ -1075,13 +1255,20 @@ class EchoSoundEngine {
           });
         }
       }, 4200);
-      this.openingTimers.push(voiceTid, carTid);
+      this.openingTimers.push(carTid);
     } else if (beat === 1) {
-      const t1 = window.setTimeout(() => {
+      if (immediate) {
         if (this.openingWanted && !this.openingSettledToTitle) {
           this.playVoiceClip('intro-2', 0.96);
         }
-      }, 240);
+      } else {
+        const t1 = window.setTimeout(() => {
+          if (this.openingWanted && !this.openingSettledToTitle) {
+            this.playVoiceClip('intro-2', 0.96);
+          }
+        }, 180);
+        this.openingTimers.push(t1);
+      }
       const t2 = window.setTimeout(() => {
         if (this.openingWanted && !this.openingSettledToTitle && this.getReadyContext()) {
           this.playSample('cane-tap-1', { gain: 0.28, rate: 1.04, lowpassHz: 3800 });
@@ -1092,7 +1279,7 @@ class EchoSoundEngine {
           this.playSample('cane-tap-2', { gain: 0.26, rate: 1.12, lowpassHz: 4200 });
         }
       }, 2150);
-      this.openingTimers.push(t1, t2, t3);
+      this.openingTimers.push(t2, t3);
     } else {
       // Natural film ending: zero abrupt cut — piano melts over ~2.6s while gentle rain stays alive on Title!
       this.settleOpeningToTitleRain(false);

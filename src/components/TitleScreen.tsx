@@ -31,6 +31,7 @@ interface TitleScreenProps {
   onSetPeekingClear: (peeking: boolean) => void;
   onToggleMute: () => void;
   onEnableOpeningAudio: () => void;
+  onOpeningOverlayClick: () => void;
   onSkipIntro: () => void;
   onReplayIntro: () => void;
   onStartWalk: () => void;
@@ -92,6 +93,7 @@ export function TitleScreen({
   onSetPeekingClear,
   onToggleMute,
   onEnableOpeningAudio,
+  onOpeningOverlayClick,
   onSkipIntro,
   onReplayIntro,
   onStartWalk,
@@ -124,7 +126,7 @@ export function TitleScreen({
       {/* Documentary Blind-Science Narrated Opening Overlay */}
       {keepIntroLayer && (
         <div
-          onClick={captionVisible ? onSkipIntro : undefined}
+          onClick={captionVisible ? onOpeningOverlayClick : undefined}
           role="region"
           aria-label="视障科普电影开篇"
           aria-hidden={!captionVisible}
@@ -200,6 +202,23 @@ export function TitleScreen({
               <p className="mx-auto max-w-xl font-art-calligraphy text-base leading-relaxed text-[#eae0cc]/95 drop-shadow-[0_2px_18px_rgba(0,0,0,0.92)] sm:text-[19px]">
                 {activeScienceBeat.subline}
               </p>
+
+              {openingAudioBlocked && (
+                <div className="pt-3">
+                  <button
+                    type="button"
+                    tabIndex={captionVisible ? 0 : -1}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onEnableOpeningAudio();
+                    }}
+                    className="inline-flex min-h-[42px] items-center gap-2 border border-[#f4b83a]/80 bg-[#050912]/80 px-5 py-2 text-xs font-semibold tracking-[0.16em] text-[#faeac6] shadow-[0_0_24px_rgba(244,184,58,0.28)] backdrop-blur-md transition-colors hover:bg-[#f4b83a] hover:text-[#05080f]"
+                  >
+                    <Volume2 className="h-4 w-4 animate-pulse text-[#f4b83a]" />
+                    <span>轻点开启雨夜配音与原声</span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -218,8 +237,10 @@ export function TitleScreen({
                 introBeat === 1 ? 'w-9 bg-[#f4b83a] shadow-[0_0_8px_#f4b83a]' : 'w-3 bg-white/25'
               }`}
             />
-            <span className="ml-1 hidden text-[10px] text-slate-400 sm:inline">
-              轻点任意处或按空格键进入主页
+            <span className="ml-1 hidden text-[10px] text-slate-300 sm:inline">
+              {openingAudioBlocked
+                ? '浏览器拦截了自动发声 · 轻点任意处或按空格开启配音'
+                : '轻点任意处或按空格键进入主页'}
             </span>
           </div>
         </div>

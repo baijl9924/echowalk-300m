@@ -184,9 +184,21 @@ export function App() {
     roleSwapRef.current = roleSwap;
   }, [roleSwap]);
 
+  const openingAudioBlockedRef = useRef<boolean>(false);
+  const openingAudioUnlockedAtMsRef = useRef<number>(0);
+
+  const setOpeningBlockedSync = useCallback((blocked: boolean) => {
+    if (openingAudioBlockedRef.current && !blocked) {
+      openingAudioUnlockedAtMsRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    }
+    openingAudioBlockedRef.current = blocked;
+    setOpeningAudioBlocked(blocked);
+  }, []);
+
   const handleSkipTitleIntro = useCallback(() => {
     soundEngine.unlock();
     soundEngine.settleOpeningToTitleRain(true);
+    openingAudioBlockedRef.current = false;
     setOpeningAudioBlocked(false);
     titleIntroActiveRef.current = false;
     titleIntroElapsedRef.current = 24;
@@ -204,24 +216,53 @@ export function App() {
 
   const lastOpeningBeatVoicedRef = useRef<number>(-1);
 
+  const startOpeningBeatFromZero = useCallback((immediate: boolean) => {
+    if (!titleIntroActiveRef.current || titleIntroBeatRef.current >= 2) return;
+    const wasBlocked = openingAudioBlockedRef.current;
+    setOpeningBlockedSync(false);
+    if (wasBlocked) {
+      // Restart opening timeline from 0.0s so the user never misses the start of intro-1.mp3
+      titleIntroElapsedRef.current = 0;
+      titleIntroBeatRef.current = 0;
+      setTitleIntroBeat(0);
+      lastOpeningBeatVoicedRef.current = -1;
+    }
+    soundEngine.startOpeningCinemaBed();
+    const b = Math.min(1, titleIntroBeatRef.current) as 0 | 1;
+    if (lastOpeningBeatVoicedRef.current !== b) {
+      lastOpeningBeatVoicedRef.current = b;
+      soundEngine.playOpeningCinemaBeat(b, immediate);
+    }
+  }, [setOpeningBlockedSync]);
+
   const handleEnableOpeningAudio = useCallback(() => {
+    openingAudioUnlockedAtMsRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now();
     void soundEngine.unlockAsync().then((running) => {
       if (!running || !titleIntroActiveRef.current) return;
-      setOpeningAudioBlocked(false);
-      soundEngine.startOpeningCinemaBed();
-      const b = Math.min(2, titleIntroBeatRef.current) as 0 | 1 | 2;
-      if (b < 2 && lastOpeningBeatVoicedRef.current !== b) {
-        lastOpeningBeatVoicedRef.current = b;
-        soundEngine.playOpeningCinemaBeat(b);
-      }
+      startOpeningBeatFromZero(true);
     });
-  }, []);
+  }, [startOpeningBeatFromZero]);
+
+  const handleOpeningOverlayClick = useCallback(() => {
+    if (openingAudioBlockedRef.current || !soundEngine.isAudioRunning()) {
+      handleEnableOpeningAudio();
+      return;
+    }
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    // Never treat the exact same click that just woke up AudioContext as a "skip opening" click
+    if (nowMs - openingAudioUnlockedAtMsRef.current < 900) {
+      return;
+    }
+    handleSkipTitleIntro();
+  }, [handleEnableOpeningAudio, handleSkipTitleIntro]);
 
   const handleReplayTitleIntro = useCallback(() => {
     soundEngine.unlock();
     soundEngine.stopOpeningCinemaBed();
     soundEngine.stopSpeech();
     lastOpeningBeatVoicedRef.current = -1;
+    openingAudioBlockedRef.current = false;
+    setOpeningAudioBlocked(false);
     setPeekingClear(false);
     setVisionMode('low-vision');
     visionModeRef.current = 'low-vision';
@@ -238,46 +279,42 @@ export function App() {
   }, []);
 
   // Default-on background music + zero-friction browser autoplay unlock (runs immediately on mount
-  // and resumes automatically on the very first tap/click/key/scroll anywhere if cold-blocked by browser policy!)
+  // and resumes automatically on the very first tap/click/key anywhere if cold-blocked by browser policy!)
   useEffect(() => {
     soundEngine.ensureBgm(titleIntroActiveRef.current ? 'opening' : 'title');
 
+    const removeGestureListeners = () => {
+      window.removeEventListener('pointerdown', onFirstGesture, true);
+      window.removeEventListener('click', onFirstGesture, true);
+      window.removeEventListener('keydown', onFirstGesture, true);
+      window.removeEventListener('touchstart', onFirstGesture, true);
+    };
+
     const unsubRunning = soundEngine.onRunning(() => {
-      setOpeningAudioBlocked(false);
+      removeGestureListeners();
       if (titleIntroActiveRef.current && titleIntroBeatRef.current < 2) {
-        soundEngine.startOpeningCinemaBed();
-        const b = titleIntroBeatRef.current as 0 | 1;
-        if (lastOpeningBeatVoicedRef.current !== b) {
-          lastOpeningBeatVoicedRef.current = b;
-          soundEngine.playOpeningCinemaBeat(b);
-        }
+        startOpeningBeatFromZero(openingAudioBlockedRef.current);
+      } else {
+        setOpeningBlockedSync(false);
       }
     });
 
-    const onFirstGesture = () => {
+    function onFirstGesture() {
       soundEngine.unlock();
-      if (soundEngine.isAudioRunning()) {
-        removeGestureListeners();
-      }
-    };
+    }
 
-    const removeGestureListeners = () => {
-      window.removeEventListener('pointerdown', onFirstGesture, true);
-      window.removeEventListener('keydown', onFirstGesture, true);
-      window.removeEventListener('touchstart', onFirstGesture, true);
-      window.removeEventListener('wheel', onFirstGesture, true);
-    };
-
-    window.addEventListener('pointerdown', onFirstGesture, { capture: true, passive: true });
-    window.addEventListener('keydown', onFirstGesture, { capture: true, passive: true });
-    window.addEventListener('touchstart', onFirstGesture, { capture: true, passive: true });
-    window.addEventListener('wheel', onFirstGesture, { capture: true, passive: true });
+    if (!soundEngine.isAudioRunning()) {
+      window.addEventListener('pointerdown', onFirstGesture, { capture: true, passive: true });
+      window.addEventListener('click', onFirstGesture, { capture: true, passive: true });
+      window.addEventListener('keydown', onFirstGesture, { capture: true, passive: true });
+      window.addEventListener('touchstart', onFirstGesture, { capture: true, passive: true });
+    }
 
     return () => {
       unsubRunning();
       removeGestureListeners();
     };
-  }, []);
+  }, [setOpeningBlockedSync, startOpeningBeatFromZero]);
 
   // Continuously sculpt default-on background music profile across every act (zero dead silence between scenes!)
   useEffect(() => {
@@ -296,6 +333,7 @@ export function App() {
   useEffect(() => {
     if (screen !== 'title') {
       soundEngine.stopOpeningCinemaBed();
+      openingAudioBlockedRef.current = false;
       setOpeningAudioBlocked(false);
     }
   }, [screen]);
@@ -305,20 +343,21 @@ export function App() {
     if (screen !== 'title' || !titleIntroActive) return;
 
     if (titleIntroBeat === 0) {
-      lastOpeningBeatVoicedRef.current = -1;
       soundEngine.startOpeningCinemaBed();
       let cancelled = false;
       void soundEngine.unlockAsync().then((running) => {
         if (cancelled || !titleIntroActiveRef.current || titleIntroBeatRef.current >= 3) return;
         if (running) {
-          setOpeningAudioBlocked(false);
+          setOpeningBlockedSync(false);
           soundEngine.startOpeningCinemaBed();
           if (lastOpeningBeatVoicedRef.current !== 0) {
             lastOpeningBeatVoicedRef.current = 0;
-            soundEngine.playOpeningCinemaBeat(0);
+            soundEngine.playOpeningCinemaBeat(0, false);
           }
         } else {
-          setOpeningAudioBlocked(true);
+          // Browser blocked cold autoplay: pause beat clock at 0s and show tap-anywhere cue
+          titleIntroElapsedRef.current = 0;
+          setOpeningBlockedSync(true);
         }
       });
       return () => {
@@ -330,29 +369,40 @@ export function App() {
         soundEngine.startOpeningCinemaBed();
         if (lastOpeningBeatVoicedRef.current !== 1) {
           lastOpeningBeatVoicedRef.current = 1;
-          soundEngine.playOpeningCinemaBeat(1);
+          soundEngine.playOpeningCinemaBeat(1, false);
         }
       }
     } else if (titleIntroBeat === 2) {
       if (soundEngine.isAudioRunning()) {
-        soundEngine.playOpeningCinemaBeat(2);
+        soundEngine.playOpeningCinemaBeat(2, false);
       }
     } else if (titleIntroBeat === 3) {
-      setOpeningAudioBlocked(false);
+      setOpeningBlockedSync(false);
     }
-  }, [screen, titleIntroActive, titleIntroBeat]);
+  }, [screen, titleIntroActive, titleIntroBeat, setOpeningBlockedSync]);
 
   useEffect(() => {
     if (screen !== 'title' || !titleIntroActive || titleIntroBeat >= 2) return;
     const onSkipKey = (e: KeyboardEvent) => {
-      if (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape') {
+      if (e.code === 'Escape') {
         e.preventDefault();
+        handleSkipTitleIntro();
+        return;
+      }
+      if (e.code === 'Space' || e.code === 'Enter') {
+        e.preventDefault();
+        if (openingAudioBlockedRef.current || !soundEngine.isAudioRunning()) {
+          handleEnableOpeningAudio();
+          return;
+        }
+        const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        if (nowMs - openingAudioUnlockedAtMsRef.current < 900) return;
         handleSkipTitleIntro();
       }
     };
     window.addEventListener('keydown', onSkipKey);
     return () => window.removeEventListener('keydown', onSkipKey);
-  }, [screen, titleIntroActive, titleIntroBeat, handleSkipTitleIntro]);
+  }, [screen, titleIntroActive, titleIntroBeat, handleSkipTitleIntro, handleEnableOpeningAudio]);
 
   const clearAutoCgTimer = useCallback(() => {
     if (autoCgTimerRef.current !== null) {
@@ -814,7 +864,9 @@ export function App() {
 
         let introProgress01 = 1;
         if (titleIntroActiveRef.current) {
-          titleIntroElapsedRef.current += wallDt;
+          if (!openingAudioBlockedRef.current) {
+            titleIntroElapsedRef.current += wallDt;
+          }
           const it = titleIntroElapsedRef.current;
           // Continuous slow crane deceleration synced to intro-1.mp3 (8.40s) + intro-2.mp3 (11.77s) -> 23.5s total
           introProgress01 = Math.min(1, it / 23.5);
@@ -1338,6 +1390,7 @@ export function App() {
           chapterMorphing={chapterMorphing}
           onToggleMute={() => setMuted((m) => !m)}
           onEnableOpeningAudio={handleEnableOpeningAudio}
+          onOpeningOverlayClick={handleOpeningOverlayClick}
           onSkipIntro={handleSkipTitleIntro}
           onReplayIntro={handleReplayTitleIntro}
           onSelectVisionMode={(mode) => {
