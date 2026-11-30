@@ -1,18 +1,15 @@
 import * as THREE from 'three';
 
 /**
- * Full-Screen Post-Processing Optical Visual Impairment Shader (GLSL ES 3.00).
+ * Full-Screen Post-Processing Optical Visual Impairment + Smooth Separable HDR Bloom Pipeline.
  *
- * Transforms the rich, PBR-lit 3D twilight Chinese city street RenderTarget into
- * 4 authentic, medically grounded visual impairment perspectives:
- *   0 = Low Vision (heavy bokeh defocus blur + reduced contrast + headlight/neon photophobia glare)
- *   1 = Tunnel Vision (glaucoma / retinitis pigmentosa narrow ~14° organic central pinhole)
- *   2 = Central Scotoma (macular degeneration dark warping blind spot dead center of gaze)
- *   3 = Light Perception / Total Blindness (near-total darkness extracting only strong diffused light halos
- *       from car headlights, streetlamps & pharmacy neon + warm tactile cane tap echo pulse)
- *
- * Also supports smooth uClarity (0 -> 1) so clicking "摘下视障滤镜 / 拉亮现实"
- * literally clears the optical impairment right inside the live 3D camera!
+ * Pass 1 (sceneRT): Linear HalfFloat full-res 3D Chinese rainy-night street.
+ * Pass 2 (bloomBrightRT @ 1/4 res): Soft-knee HDR bright-pass extraction + 4-tap Kawase pre-filter.
+ * Pass 3 (bloomBlurHRT @ 1/8 res): Separable 9-tap horizontal Gaussian blur.
+ * Pass 4 (bloomBlurVRT @ 1/8 res): Separable 9-tap vertical Gaussian blur (zero ghosting / zero dotted artifacts!).
+ * Pass 5 (screen): Composite buttery HDR bloom + nocturnal filmic split-tone for clear/opening/peek views,
+ *   OR authentic 3-scale rotated zero-spike Vogel bokeh optical impairment shader for severe low-vision / blind modes,
+ *   followed by ACESFilmic tonemapping + sRGB output.
  */
 
 const QUAD_VERTEX = /* glsl */ `
@@ -23,20 +20,66 @@ const QUAD_VERTEX = /* glsl */ `
   }
 `;
 
+// Quarter-res HDR bright-pass extraction with smooth soft-knee threshold & Karis average (zero firefly/ghosting!)
+const BLOOM_BRIGHT_FRAGMENT = /* glsl */ `
+  uniform sampler2D tScene;
+  uniform vec2 uTexelSize;
+  varying vec2 vUv;
+
+  vec3 extractBright(vec2 uv) {
+    vec3 c = texture(tScene, clamp(uv, vec2(0.002), vec2(0.998))).rgb;
+    // Soft Karis firefly clamp before thresholding
+    float peak = max(c.r, max(c.g, c.b));
+    c = c / (1.0 + peak * 0.28);
+    float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    // Smooth knee starting at 0.78 -> catches glowing streetlamps, neon blades, headlights & pharmacy cross only
+    float knee = smoothstep(0.76, 1.48, lum);
+    return c * knee;
+  }
+
+  void main() {
+    vec2 d = uTexelSize * 1.25;
+    vec3 sum =
+      extractBright(vUv + vec2(-d.x, -d.y)) +
+      extractBright(vUv + vec2( d.x, -d.y)) +
+      extractBright(vUv + vec2(-d.x,  d.y)) +
+      extractBright(vUv + vec2( d.x,  d.y)) +
+      extractBright(vUv) * 2.0;
+    gl_FragColor = vec4(sum * 0.1666667, 1.0);
+  }
+`;
+
+// Separable 9-tap Gaussian blur (runs horizontally then vertically at 1/8 resolution for silky smooth velvet bloom!)
+const BLOOM_BLUR_FRAGMENT = /* glsl */ `
+  uniform sampler2D tInput;
+  uniform vec2 uDirection;
+  varying vec2 vUv;
+
+  void main() {
+    vec3 sum = texture(tInput, clamp(vUv, vec2(0.002), vec2(0.998))).rgb * 0.227027;
+    sum += texture(tInput, clamp(vUv + uDirection * 1.384615, vec2(0.002), vec2(0.998))).rgb * 0.316216;
+    sum += texture(tInput, clamp(vUv - uDirection * 1.384615, vec2(0.002), vec2(0.998))).rgb * 0.316216;
+    sum += texture(tInput, clamp(vUv + uDirection * 3.230769, vec2(0.002), vec2(0.998))).rgb * 0.070270;
+    sum += texture(tInput, clamp(vUv - uDirection * 3.230769, vec2(0.002), vec2(0.998))).rgb * 0.070270;
+    gl_FragColor = vec4(sum, 1.0);
+  }
+`;
+
 const OPTICAL_VISION_FRAGMENT = /* glsl */ `
   uniform sampler2D tScene;
+  uniform sampler2D tBloom;
   uniform vec2 uResolution;
   uniform float uTime;
   uniform int uVisionMode;
-  /** 0.0 = full impairment, 1.0 = crystal-clear sighted vision (for live 3D dawn reveal!) */
+  /** 0.0 = full impairment, 1.0 = crystal-clear HDR-bloomed sighted vision */
   uniform float uClarity;
   /** Decaying tactile focus pulse [0..1] emitted when white cane taps the ground */
   uniform float uCanePulse;
   /** 1.0 when cane tip physically struck an obstacle ahead, 0.0 when path is clear */
   uniform float uCaneStrike;
-  /** Soft coral vignette on collision */
+  /** Soft crimson vignette on collision */
   uniform float uImpactAlpha;
-  /** Cinematic radial motion-warp intensity [0..1] during chapter dive-in & scene fly-through transitions */
+  /** Cinematic radial motion-warp intensity [0..1] during camera dive-in & transitions */
   uniform float uWarp;
   /** Optional continuous Title-screen cross-blend [0=low-vision .. 1=total-blind]; negative = discrete uVisionMode */
   uniform float uChapterBlindMix;
@@ -73,7 +116,7 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
     return sampleOpticalBlurRot(uv, radiusPx, mat2(1.0, 0.0, 0.0, 1.0));
   }
 
-  // Sobel-like edge contrast detector on scene luminance (used for tactile cane echo contour in Mode 3)
+  // Sobel-like edge contrast detector on scene luminance (used for tactile cane echo contour)
   float sampleTactileEdge(vec2 uv) {
     vec2 texel = 2.0 / max(uResolution, vec2(1.0));
     float c  = dot(texture(tScene, uv).rgb, vec3(0.2126, 0.7152, 0.0722));
@@ -84,10 +127,23 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
     return clamp((abs(r - l) + abs(u - d)) * 4.5 + c * 0.08, 0.0, 1.0);
   }
 
+  // Smooth hardware-bilinear Gaussian HDR bloom composite + subtle nocturnal filmic split-tone & lens vignette
+  vec3 computeClearCinemaHDR(vec3 sharp, float distCenter) {
+    vec3 bloom = texture(tBloom, vUv).rgb;
+    vec3 col = sharp + bloom * 0.58;
+
+    // Restrained nocturnal cinema split-tone (deep indigo shadows, warm amber highlights)
+    float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    col *= mix(vec3(0.95, 0.98, 1.05), vec3(1.04, 1.00, 0.94), smoothstep(0.18, 0.78, l));
+
+    // Gentle gallery cinema vignette
+    col *= 1.0 - smoothstep(0.45, 1.18, distCenter) * 0.30;
+    return col;
+  }
+
   vec3 computeLowVision(vec3 sharp, float aspect, float distCenter) {
     // True severe low vision (~0.02-0.04 acuity): uniform 3-scale rotated Circle-of-Confusion disc
-    // with ZERO sharp center pixel! Signs, poles & bikes melt completely into unreadable blurred masses;
-    // only a fuzzy muted yellow smear right underfoot & broad milky glare clouds remain.
+    // with ZERO sharp center pixel!
     float resScale = max(uResolution.y, 360.0) / 720.0;
     mat2 rot120 = mat2(-0.5, 0.866025, -0.866025, -0.5);
     mat2 rot240 = mat2(-0.5, -0.866025, 0.866025, -0.5);
@@ -109,11 +165,12 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
     vec2 gazeDelta = (vUv - vec2(0.5, 0.48)) * vec2(aspect, 1.0);
     float centralCloud = 1.0 - smoothstep(0.04, 0.46, length(gazeDelta));
 
-    // Heavy rainy-night photophobia & milky veil glare from headlights, streetlamps & neon
+    // Heavy rainy-night photophobia & smooth milky glare from headlights, streetlamps & neon
+    vec3 smoothBloom = texture(tBloom, vUv).rgb;
     float scatterLum = dot(milkScatter, vec3(0.2126, 0.7152, 0.0722));
     float glareStrength = smoothstep(0.14, 0.68, scatterLum);
-    vec3 warmHaloBloom = mix(vec3(scatterLum), milkScatter, 0.36) * glareStrength * 1.18;
-    vec3 milkyVeil = vec3(0.058, 0.065, 0.082) * (0.34 + glareStrength * 0.72);
+    vec3 warmHaloBloom = mix(vec3(scatterLum), milkScatter, 0.36) * glareStrength * 1.05 + smoothBloom * 0.36;
+    vec3 milkyVeil = vec3(0.058, 0.065, 0.082) * (0.34 + glareStrength * 0.68);
 
     vec3 murkyBase = mix(vec3(0.015, 0.020, 0.032), melted, visibilityWeight);
     murkyBase = mix(murkyBase, vec3(0.026, 0.030, 0.040), centralCloud * 0.62);
@@ -173,21 +230,23 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
   void main() {
     vec3 sharp = texture(tScene, vUv).rgb;
     float clarity = clamp(uClarity, 0.0, 1.0);
+    float aspect = uResolution.x / max(uResolution.y, 1.0);
+    vec2 centered = (vUv - 0.5) * vec2(aspect, 1.0);
+    float distCenter = length(centered);
 
-    // Fast path: skip multi-tap optical blur entirely when in clear sighted / inspection / finale / role-swap view!
+    // Subtle organic film grain (very restrained)
+    float noise = fract(sin(dot(vUv * 412.0 + uTime * 0.15, vec2(12.9898, 78.233))) * 43758.5453);
+
+    // Clear sighted / opening cinema / peek view: velvety separable HDR bloom + nocturnal filmic grading!
     if (clarity >= 0.995 && uImpactAlpha <= 0.005 && uWarp <= 0.005) {
-      gl_FragColor = vec4(sharp, 1.0);
+      vec3 clearCol = computeClearCinemaHDR(sharp, distCenter) + (noise - 0.5) * 0.007;
+      gl_FragColor = vec4(clearCol, 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       return;
     }
 
-    float aspect = uResolution.x / max(uResolution.y, 1.0);
-    vec2 centered = (vUv - 0.5) * vec2(aspect, 1.0);
-    float distCenter = length(centered);
-
-    // Subtle organic eye-floaters / film grain (very restrained)
-    float noise = fract(sin(dot(vUv * 412.0 + uTime * 0.15, vec2(12.9898, 78.233))) * 43758.5453);
+    vec3 clearCol = clarity > 0.02 ? computeClearCinemaHDR(sharp, distCenter) : sharp;
     vec3 impaired = sharp;
 
     if (uChapterBlindMix >= 0.0) {
@@ -204,7 +263,6 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
     } else if (uVisionMode == 0) {
       impaired = computeLowVision(sharp, aspect, distCenter);
     } else if (uVisionMode == 1) {
-      // === MODE 1: 管状视野 (Tunnel Vision — Glaucoma / Retinitis Pigmentosa) ===
       float angle = atan(centered.y, centered.x);
       float wobble = sin(angle * 3.0 + 0.6) * 0.012 + cos(angle * 5.0) * 0.008;
       float tunnelRadius = 0.21 + wobble + uCanePulse * 0.035;
@@ -215,7 +273,6 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
       vec3 viewCol = mix(sharp, midBlur, softBlurMask * 0.85);
       impaired = viewCol * tunnelMask * 0.88 + vec3(0.006, 0.009, 0.015) * (1.0 - tunnelMask);
     } else if (uVisionMode == 2) {
-      // === MODE 2: 中心暗点 (Central Scotoma — Macular Degeneration) ===
       float angle = atan(centered.y, centered.x);
       float scotomaR = 0.21 + sin(angle * 3.0 + uTime * 0.25) * 0.018 + cos(angle * 4.0) * 0.014;
       float warpAmt = (1.0 - smoothstep(0.0, scotomaR * 1.5, distCenter)) * 0.025;
@@ -229,15 +286,11 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
       impaired = computeTotalBlind(sharp, aspect);
     }
 
-    // Subtle organic sensory texture
     impaired += (noise - 0.5) * 0.012;
 
-    // Smooth clarity blend (0 = impaired blind vision, 1 = clear sighted street on Reveal!)
-    vec3 finalCol = mix(impaired, sharp, clarity);
+    // Smooth clarity blend (0 = impaired low vision, 1 = HDR-bloomed clear sighted street!)
+    vec3 finalCol = mix(impaired, clearCol, clarity);
 
-    // Cinematic radial "穿越" fly-through optical warp:
-    // In clear/inspection views, uses radial speed-streaks + subtle refraction;
-    // in impaired blind/low-vision modes, NEVER leaks raw sharp tScene — applies only subtle tunnel zoom-vignette & warm light smear!
     if (uWarp > 0.005) {
       vec2 toCenter = vec2(0.5) - vUv;
       float edgeMask = smoothstep(0.08, 0.72, distCenter);
@@ -254,7 +307,6 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
         float clearBlend = smoothstep(0.35, 0.85, clarity);
         finalCol = mix(finalCol, warpedCol, clamp(uWarp * 0.88 * clearBlend, 0.0, 0.88));
       } else {
-        // Keep blind/low-vision blur 100% intact while still giving subtle radial speed-tunnel breath!
         float resScale = max(uResolution.y, 360.0) / 720.0;
         vec3 softStreak = sampleOpticalBlur(clamp(vUv + toCenter * uWarp * edgeMask * 0.08, vec2(0.002), vec2(0.998)), 34.0 * resScale);
         finalCol = mix(finalCol, finalCol * 0.65 + softStreak * 0.38, clamp(uWarp * edgeMask * 0.65, 0.0, 0.55));
@@ -262,7 +314,6 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
       finalCol *= 1.0 - edgeMask * uWarp * 0.36;
     }
 
-    // Restrained breath-tightening muted slate-crimson vignette on stumble (melancholic, not arcade flash!)
     if (uImpactAlpha > 0.005) {
       float edgeVignette = smoothstep(0.32, 1.0, distCenter);
       finalCol = mix(finalCol, vec3(0.24, 0.09, 0.11), edgeVignette * clamp(uImpactAlpha * 1.4, 0.0, 0.48));
@@ -276,27 +327,80 @@ const OPTICAL_VISION_FRAGMENT = /* glsl */ `
 
 export class OpticalVisionPass {
   private readonly sceneRT: THREE.WebGLRenderTarget;
+  private readonly bloomBrightRT: THREE.WebGLRenderTarget;
+  private readonly bloomBlurHRT: THREE.WebGLRenderTarget;
+  private readonly bloomBlurVRT: THREE.WebGLRenderTarget;
+
   private readonly postScene: THREE.Scene;
   private readonly postCamera: THREE.OrthographicCamera;
-  private readonly material: THREE.ShaderMaterial;
+  private readonly quadGeo: THREE.PlaneGeometry;
   private readonly quad: THREE.Mesh;
 
+  private readonly brightMat: THREE.ShaderMaterial;
+  private readonly blurMat: THREE.ShaderMaterial;
+  private readonly compositeMat: THREE.ShaderMaterial;
+
+  private readonly bloomBlurDirH = new THREE.Vector2(1 / 160, 0);
+  private readonly bloomBlurDirV = new THREE.Vector2(0, 1 / 90);
+
   constructor(width: number, height: number) {
-    this.sceneRT = new THREE.WebGLRenderTarget(Math.max(2, width), Math.max(2, height), {
+    const w = Math.max(4, Math.floor(width));
+    const h = Math.max(4, Math.floor(height));
+    const qw = Math.max(2, Math.floor(w / 4));
+    const qh = Math.max(2, Math.floor(h / 4));
+    const ew = Math.max(2, Math.floor(w / 8));
+    const eh = Math.max(2, Math.floor(h / 8));
+
+    const rtOpts: THREE.RenderTargetOptions = {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       format: THREE.RGBAFormat,
       type: THREE.HalfFloatType,
+      depthBuffer: false,
+    };
+
+    this.sceneRT = new THREE.WebGLRenderTarget(w, h, {
+      ...rtOpts,
       depthBuffer: true,
     });
+    this.bloomBrightRT = new THREE.WebGLRenderTarget(qw, qh, rtOpts);
+    this.bloomBlurHRT = new THREE.WebGLRenderTarget(ew, eh, rtOpts);
+    this.bloomBlurVRT = new THREE.WebGLRenderTarget(ew, eh, rtOpts);
+
+    this.bloomBlurDirH.set(1.35 / ew, 0);
+    this.bloomBlurDirV.set(0, 1.35 / eh);
 
     this.postScene = new THREE.Scene();
     this.postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.quadGeo = new THREE.PlaneGeometry(2, 2);
 
-    this.material = new THREE.ShaderMaterial({
+    this.brightMat = new THREE.ShaderMaterial({
       uniforms: {
         tScene: { value: this.sceneRT.texture },
-        uResolution: { value: new THREE.Vector2(Math.max(2, width), Math.max(2, height)) },
+        uTexelSize: { value: new THREE.Vector2(1 / w, 1 / h) },
+      },
+      vertexShader: QUAD_VERTEX,
+      fragmentShader: BLOOM_BRIGHT_FRAGMENT,
+      depthTest: false,
+      depthWrite: false,
+    });
+
+    this.blurMat = new THREE.ShaderMaterial({
+      uniforms: {
+        tInput: { value: this.bloomBrightRT.texture },
+        uDirection: { value: this.bloomBlurDirH.clone() },
+      },
+      vertexShader: QUAD_VERTEX,
+      fragmentShader: BLOOM_BLUR_FRAGMENT,
+      depthTest: false,
+      depthWrite: false,
+    });
+
+    this.compositeMat = new THREE.ShaderMaterial({
+      uniforms: {
+        tScene: { value: this.sceneRT.texture },
+        tBloom: { value: this.bloomBlurVRT.texture },
+        uResolution: { value: new THREE.Vector2(w, h) },
         uTime: { value: 0 },
         uVisionMode: { value: 0 },
         uClarity: { value: 0 },
@@ -312,7 +416,7 @@ export class OpticalVisionPass {
       depthWrite: false,
     });
 
-    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
+    this.quad = new THREE.Mesh(this.quadGeo, this.compositeMat);
     this.postScene.add(this.quad);
   }
 
@@ -321,10 +425,22 @@ export class OpticalVisionPass {
   }
 
   public resize(width: number, height: number): void {
-    const w = Math.max(2, Math.floor(width));
-    const h = Math.max(2, Math.floor(height));
+    const w = Math.max(4, Math.floor(width));
+    const h = Math.max(4, Math.floor(height));
+    const qw = Math.max(2, Math.floor(w / 4));
+    const qh = Math.max(2, Math.floor(h / 4));
+    const ew = Math.max(2, Math.floor(w / 8));
+    const eh = Math.max(2, Math.floor(h / 8));
+
     this.sceneRT.setSize(w, h);
-    this.material.uniforms.uResolution.value.set(w, h);
+    this.bloomBrightRT.setSize(qw, qh);
+    this.bloomBlurHRT.setSize(ew, eh);
+    this.bloomBlurVRT.setSize(ew, eh);
+
+    this.brightMat.uniforms.uTexelSize.value.set(1 / w, 1 / h);
+    this.bloomBlurDirH.set(1.35 / ew, 0);
+    this.bloomBlurDirV.set(0, 1.35 / eh);
+    this.compositeMat.uniforms.uResolution.value.set(w, h);
   }
 
   public renderToScreen(
@@ -340,22 +456,51 @@ export class OpticalVisionPass {
       chapterBlindMix?: number;
     },
   ): void {
-    this.material.uniforms.uTime.value = params.time;
-    this.material.uniforms.uVisionMode.value = params.visionModeCode;
-    this.material.uniforms.uClarity.value = params.clarity;
-    this.material.uniforms.uCanePulse.value = params.canePulse;
-    this.material.uniforms.uCaneStrike.value = params.caneStrike ?? 0;
-    this.material.uniforms.uImpactAlpha.value = params.impactAlpha;
-    this.material.uniforms.uWarp.value = params.warp ?? 0;
-    this.material.uniforms.uChapterBlindMix.value = params.chapterBlindMix ?? -1;
+    const prevTM = renderer.toneMapping;
+    renderer.toneMapping = THREE.NoToneMapping;
 
+    // Pass A: Quarter-res HDR bright-pass pre-filter
+    this.quad.material = this.brightMat;
+    renderer.setRenderTarget(this.bloomBrightRT);
+    renderer.render(this.postScene, this.postCamera);
+
+    // Pass B: Eighth-res horizontal Gaussian blur
+    this.blurMat.uniforms.tInput.value = this.bloomBrightRT.texture;
+    this.blurMat.uniforms.uDirection.value.copy(this.bloomBlurDirH);
+    this.quad.material = this.blurMat;
+    renderer.setRenderTarget(this.bloomBlurHRT);
+    renderer.render(this.postScene, this.postCamera);
+
+    // Pass C: Eighth-res vertical Gaussian blur (two-pass velvet Gaussian glow!)
+    this.blurMat.uniforms.tInput.value = this.bloomBlurHRT.texture;
+    this.blurMat.uniforms.uDirection.value.copy(this.bloomBlurDirV);
+    renderer.setRenderTarget(this.bloomBlurVRT);
+    renderer.render(this.postScene, this.postCamera);
+
+    // Pass D: Final screen composite with ACESFilmic tonemapping + sRGB
+    renderer.toneMapping = prevTM;
+    this.compositeMat.uniforms.uTime.value = params.time;
+    this.compositeMat.uniforms.uVisionMode.value = params.visionModeCode;
+    this.compositeMat.uniforms.uClarity.value = params.clarity;
+    this.compositeMat.uniforms.uCanePulse.value = params.canePulse;
+    this.compositeMat.uniforms.uCaneStrike.value = params.caneStrike ?? 0;
+    this.compositeMat.uniforms.uImpactAlpha.value = params.impactAlpha;
+    this.compositeMat.uniforms.uWarp.value = params.warp ?? 0;
+    this.compositeMat.uniforms.uChapterBlindMix.value = params.chapterBlindMix ?? -1;
+
+    this.quad.material = this.compositeMat;
     renderer.setRenderTarget(null);
     renderer.render(this.postScene, this.postCamera);
   }
 
   public dispose(): void {
     this.sceneRT.dispose();
-    this.quad.geometry.dispose();
-    this.material.dispose();
+    this.bloomBrightRT.dispose();
+    this.bloomBlurHRT.dispose();
+    this.bloomBlurVRT.dispose();
+    this.quadGeo.dispose();
+    this.brightMat.dispose();
+    this.blurMat.dispose();
+    this.compositeMat.dispose();
   }
 }

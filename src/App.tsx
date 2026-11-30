@@ -1,42 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { soundEngine } from './audio/soundEngine';
 import { canvasPointToWorld, renderEchoWalkFrame } from './canvas/streetRenderer';
-import { ArrivalEndingOverlay } from './components/ArrivalEndingOverlay';
-import {
-  EpilogueOverlay,
-  FINALE_CRUISE_START_U,
-  FINALE_TOTAL_DURATION_SEC,
-  FinaleCinemaOverlay,
-} from './components/FinaleCinemaOverlay';
+import { ParticleFinaleOverlay } from './components/ParticleFinaleOverlay';
 import { PrologueTransition } from './components/PrologueTransition';
-import { RoleSwapOverlay } from './components/RoleSwapOverlay';
 import { ShareAndEtiquetteModal } from './components/ShareAndEtiquetteModal';
-import { StreetInspectionOverlay } from './components/StreetInspectionOverlay';
 import { TitleIntroBeat, TitleScreen } from './components/TitleScreen';
-import {
-  TRANSFORM_CG_DURATION_SEC,
-  TransformCgOverlay,
-} from './components/TransformCgOverlay';
 import { WalkHud } from './components/WalkHud';
-import { ALL_BARRIER_IDS, BarrierId } from './core/accessibilityFacts';
 import { buildWalkReport, WalkReport } from './core/reportBuilder';
 import {
-  advanceRoleSwap,
-  createRoleSwapState,
-  getLastPickedOption,
-  pickRoleSwapOption,
-  ROLE_SWAP_CROSSING_SEC,
-  RoleSwapState,
-} from './core/roleSwap';
-import {
-  ChallengeMode,
   createSimulationState,
   SimulationState,
   stepSimulation,
 } from './core/simulation';
 import {
-  countFixedBarriers,
-  createAllFixedRemodelState,
   createInitialRemodelState,
   Point,
   RemodelState,
@@ -44,86 +20,75 @@ import {
 import { getChapterByVisionMode, VisionModeId } from './core/visionModes';
 import { FirstPersonSonarWorld } from './three/firstPersonWorld';
 
-type ScreenMode =
-  | 'title'
-  | 'prologue'
-  | 'walk'
-  | 'arriving'
-  | 'survey'
-  | 'transform-cg'
-  | 'finale'
-  | 'role-swap'
-  | 'epilogue';
+type ScreenMode = 'title' | 'prologue' | 'walk' | 'finale';
+
+interface CityLightsState {
+  bikeLifted: boolean;
+  warmStreet: boolean;
+  arrivedPharmacy: boolean;
+}
+
+const SINGLE_VISION_MODE: VisionModeId = 'low-vision';
+const BIKE_LIFT_HOLD_SEC = 1.5;
+
+// Documentary opening beats synced to exact mastered durations of intro-1.mp3 (8.40s) & intro-2.mp3 (11.77s)
+const INTRO_BEAT1_START_SEC = 8.9;
+const INTRO_BEAT2_START_SEC = 21.0;
+const INTRO_BEAT3_START_SEC = 22.1;
+const INTRO_FINISH_SEC = 23.5;
 
 export function App() {
   const [screen, setScreen] = useState<ScreenMode>('title');
-  const [visionMode, setVisionMode] = useState<VisionModeId>('low-vision');
   const [peekingClear, setPeekingClear] = useState(false);
-
   const [remodel, setRemodel] = useState<RemodelState>(() => createInitialRemodelState());
-  const [activeBarrierId, setActiveBarrierId] = useState<BarrierId>('bike-cluster-1');
   const [shareModalOpen, setShareModalOpen] = useState(false);
-  const [baselineReport, setBaselineReport] = useState<WalkReport | null>(null);
+  const [finalReport, setFinalReport] = useState<WalkReport | null>(null);
 
   const [view3D, setView3D] = useState(true);
   const [webglAvailable, setWebglAvailable] = useState(true);
   const [muted, setMuted] = useState(false);
-  const [shakeEnabled, setShakeEnabled] = useState(true);
   const [soundCaption, setSoundCaption] = useState<{
     text: string;
     tone: 'ambient' | 'traffic' | 'clear';
   } | null>(null);
-  const [titleClarityLabel, setTitleClarityLabel] = useState<string>('傍晚 20:30 · 真实街景');
+  const [titleClarityLabel, setTitleClarityLabel] = useState<string>('18:15 · 雨夜清晰街景');
   const [titleIntroActive, setTitleIntroActive] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
-    if (window.location.hash === '#roleswap') return false;
+    if (window.location.hash === '#finale' || window.location.hash === '#bike') return false;
     return !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   });
   const [titleIntroBeat, setTitleIntroBeat] = useState<TitleIntroBeat>(() => {
     if (typeof window === 'undefined') return 3;
-    if (window.location.hash === '#roleswap') return 3;
+    if (window.location.hash === '#finale' || window.location.hash === '#bike') return 3;
     return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 3 : 0;
   });
-  const [chapterMorphing, setChapterMorphing] = useState<boolean>(false);
-  const [chapterMorphKey, setChapterMorphKey] = useState<number>(0);
   const [openingAudioBlocked, setOpeningAudioBlocked] = useState<boolean>(false);
-  const [transformCgElapsedSec, setTransformCgElapsedSec] = useState<number>(0);
-  const [finaleElapsedSec, setFinaleElapsedSec] = useState<number>(0);
-  const [roleSwap, setRoleSwap] = useState<RoleSwapState>(() => createRoleSwapState());
-  const [roleSwapShowIntro, setRoleSwapShowIntro] = useState<boolean>(true);
-  const [roleSwapCrossing, setRoleSwapCrossing] = useState<number>(0);
-  const [roleSwapScore, setRoleSwapScore] = useState<number | null>(null);
 
-  const roleSwapRef = useRef<RoleSwapState>(roleSwap);
-  const roleSwapTimeRef = useRef<number>(0);
-  const roleSwapCrossingRef = useRef<number>(0);
-  const roleSwapChirpRef = useRef<number>(0);
-  const roleSwapDoneRef = useRef<boolean>(false);
+  // Single-scene emotional arc states: 08:42 bike lift + ✦ 0/3 city micro-lights
+  const [cityLights, setCityLights] = useState<CityLightsState>({
+    bikeLifted: false,
+    warmStreet: false,
+    arrivedPharmacy: false,
+  });
+  const [cityLightToast, setCityLightToast] = useState<string | null>(null);
+  const [canLiftBike, setCanLiftBike] = useState<boolean>(false);
+  const [bikeLiftProgress, setBikeLiftProgress] = useState<number>(0);
+  const [helpUsedCount, setHelpUsedCount] = useState<number>(0);
+
+  const cityLightsRef = useRef<CityLightsState>(cityLights);
+  const cityLightToastTimerRef = useRef<number | null>(null);
+  const bikeLiftHoldUiRef = useRef<boolean>(false);
+  const bikeLiftHoldStartMsRef = useRef<number | null>(null);
+  const bikeLiftCompletedPendingRef = useRef<boolean>(false);
+  const bikeLiftProgressRef = useRef<number>(0);
+  const bikeBumpCakePlayedRef = useRef<boolean>(false);
+  const bikeCoffeePeekPlayedRef = useRef<boolean>(false);
   const soundCaptionRemainingRef = useRef<number>(0);
   const attractTimeRef = useRef<number>(0);
   const titleIntroActiveRef = useRef<boolean>(titleIntroActive);
-  const titleIntroElapsedRef = useRef<number>(titleIntroActive ? 0 : 8);
+  const titleIntroElapsedRef = useRef<number>(titleIntroActive ? 0 : INTRO_FINISH_SEC);
   const titleIntroBeatRef = useRef<TitleIntroBeat>(titleIntroBeat);
-  const chapterMorphRef = useRef<{
-    active: boolean;
-    elapsed: number;
-    duration: number;
-    fromClarity: number;
-    toClarity: number;
-  }>({
-    active: false,
-    elapsed: 2.0,
-    duration: 2.0,
-    fromClarity: 0.08,
-    toClarity: 0.08,
-  });
   const prologueTimeRef = useRef<number>(0);
-  const transformCgTimeRef = useRef<number>(0);
-  const finaleTimeRef = useRef<number>(0);
-  const autoCgTimerRef = useRef<number | null>(null);
-  const stage1SnapshotRef = useRef<SimulationState | null>(null);
-  const activeBarrierRef = useRef<BarrierId>('bike-cluster-1');
-  const inspectDragYawRef = useRef<number>(0);
 
   const simRef = useRef<SimulationState>(createSimulationState(createInitialRemodelState(), false));
   const [hudSnapshot, setHudSnapshot] = useState<SimulationState>(() => simRef.current);
@@ -149,28 +114,14 @@ export function App() {
   const walkTarget2DRef = useRef<Point | null>(null);
   const pendingSonarRef = useRef<boolean>(false);
   const pendingHelpRef = useRef<boolean>(false);
-  const shakeEnabledRef = useRef<boolean>(true);
-  const visionModeRef = useRef<VisionModeId>('low-vision');
   const peekingClearRef = useRef<boolean>(false);
   const remodelRef = useRef<RemodelState>(remodel);
-  const clarityAnimRef = useRef<number>(1);
-  const shockwaveTimersRef = useRef<number[]>([]);
+  const clarityAnimRef = useRef<number>(titleIntroActive ? 1 : 0);
+  const timersRef = useRef<number[]>([]);
 
   useEffect(() => {
     remodelRef.current = remodel;
   }, [remodel]);
-
-  useEffect(() => {
-    activeBarrierRef.current = activeBarrierId;
-  }, [activeBarrierId]);
-
-  useEffect(() => {
-    shakeEnabledRef.current = shakeEnabled;
-  }, [shakeEnabled]);
-
-  useEffect(() => {
-    visionModeRef.current = visionMode;
-  }, [visionMode]);
 
   useEffect(() => {
     peekingClearRef.current = peekingClear;
@@ -180,26 +131,53 @@ export function App() {
     soundEngine.setMuted(muted);
   }, [muted]);
 
-  useEffect(() => {
-    roleSwapRef.current = roleSwap;
-  }, [roleSwap]);
+  const scheduleTimer = useCallback((fn: () => void, ms: number) => {
+    const tid = window.setTimeout(() => {
+      timersRef.current = timersRef.current.filter((t) => t !== tid);
+      fn();
+    }, ms);
+    timersRef.current.push(tid);
+    return tid;
+  }, []);
+
+  const clearScheduledTimers = useCallback(() => {
+    for (const tid of timersRef.current) {
+      window.clearTimeout(tid);
+    }
+    timersRef.current = [];
+    if (cityLightToastTimerRef.current !== null) {
+      window.clearTimeout(cityLightToastTimerRef.current);
+      cityLightToastTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearScheduledTimers(), [clearScheduledTimers]);
+
+  const unlockCityLight = useCallback((key: keyof CityLightsState, toastLabel: string) => {
+    if (cityLightsRef.current[key]) return;
+    const next: CityLightsState = { ...cityLightsRef.current, [key]: true };
+    cityLightsRef.current = next;
+    setCityLights(next);
+    const total = (next.bikeLifted ? 1 : 0) + (next.warmStreet ? 1 : 0) + (next.arrivedPharmacy ? 1 : 0);
+    setCityLightToast(`✦ ${total}/3 · ${toastLabel}`);
+    if (cityLightToastTimerRef.current !== null) {
+      window.clearTimeout(cityLightToastTimerRef.current);
+    }
+    cityLightToastTimerRef.current = window.setTimeout(() => {
+      cityLightToastTimerRef.current = null;
+      setCityLightToast(null);
+    }, 3600);
+  }, []);
 
   const handleSkipTitleIntro = useCallback(() => {
     soundEngine.unlock();
     soundEngine.settleOpeningToTitleRain(true);
     setOpeningAudioBlocked(false);
     titleIntroActiveRef.current = false;
-    titleIntroElapsedRef.current = 10;
+    titleIntroElapsedRef.current = INTRO_FINISH_SEC;
     titleIntroBeatRef.current = 3;
     setTitleIntroActive(false);
     setTitleIntroBeat(3);
-    chapterMorphRef.current = {
-      active: true,
-      elapsed: 0,
-      duration: 0.9,
-      fromClarity: clarityAnimRef.current,
-      toClarity: 0.0,
-    };
   }, []);
 
   const handleEnableOpeningAudio = useCallback(() => {
@@ -215,22 +193,18 @@ export function App() {
   const handleReplayTitleIntro = useCallback(() => {
     soundEngine.unlock();
     soundEngine.stopOpeningCinemaBed();
+    soundEngine.stopSpeech();
     setPeekingClear(false);
-    setVisionMode('low-vision');
-    visionModeRef.current = 'low-vision';
-    setChapterMorphing(false);
-    chapterMorphRef.current.active = false;
-    world3dRef.current?.triggerChapterWarp('low-vision', true);
     clarityAnimRef.current = 1;
     titleIntroElapsedRef.current = 0;
     titleIntroBeatRef.current = 0;
     titleIntroActiveRef.current = true;
     setTitleIntroBeat(0);
     setTitleIntroActive(true);
-    setTitleClarityLabel('傍晚 20:30 · 真实街景');
+    setTitleClarityLabel('18:15 · 雨夜清晰街景');
   }, []);
 
-  // Cleanly stop Title/Opening audio bed only when actually leaving the Title screen
+  // Stop opening audio cleanly whenever leaving the Title screen
   useEffect(() => {
     if (screen !== 'title') {
       soundEngine.stopOpeningCinemaBed();
@@ -238,7 +212,7 @@ export function App() {
     }
   }, [screen]);
 
-  // Synchronized documentary opening film soundtrack & beat cues (piano melts naturally into quiet homepage rain!)
+  // Synchronized documentary opening narration & cinema piano + rain bed
   useEffect(() => {
     if (screen !== 'title' || !titleIntroActive) return;
 
@@ -268,7 +242,6 @@ export function App() {
         soundEngine.playOpeningCinemaBeat(2);
       }
     } else if (titleIntroBeat === 3) {
-      // Do NOT cut audio abruptly — piano finishes its silky 2.6s tail while soft rain lingers on Title!
       setOpeningAudioBlocked(false);
     }
   }, [screen, titleIntroActive, titleIntroBeat]);
@@ -285,338 +258,111 @@ export function App() {
     return () => window.removeEventListener('keydown', onSkipKey);
   }, [screen, titleIntroActive, titleIntroBeat, handleSkipTitleIntro]);
 
-  const clearAutoCgTimer = useCallback(() => {
-    if (autoCgTimerRef.current !== null) {
-      window.clearTimeout(autoCgTimerRef.current);
-      autoCgTimerRef.current = null;
-    }
-    for (const tid of shockwaveTimersRef.current) {
-      window.clearTimeout(tid);
-    }
-    shockwaveTimersRef.current = [];
-  }, []);
-
-  useEffect(() => () => clearAutoCgTimer(), [clearAutoCgTimer]);
-
   const startWalkRun = useCallback(
-    (
-      nextRemodel: RemodelState,
-      isRemodeledRun: boolean,
-      startAtCrosswalk = false,
-      challengeMode: ChallengeMode = 'full-300m',
-    ) => {
-      clearAutoCgTimer();
+    (startNearBike = false) => {
+      clearScheduledTimers();
       soundEngine.unlock();
       soundEngine.stopFinaleWarmPad();
+      soundEngine.stopSpeech();
       soundEngine.resetSpatialTimers();
       soundEngine.resumeUrbanAmbience();
-      const activeChapter = getChapterByVisionMode(visionModeRef.current);
+
+      const freshRemodel = createInitialRemodelState();
+      remodelRef.current = freshRemodel;
+      setRemodel(freshRemodel);
+
+      const initialLights: CityLightsState = {
+        bikeLifted: false,
+        warmStreet: false,
+        arrivedPharmacy: false,
+      };
+      cityLightsRef.current = initialLights;
+      setCityLights(initialLights);
+      setCityLightToast(null);
+      setHelpUsedCount(0);
+      setFinalReport(null);
+
+      bikeLiftHoldUiRef.current = false;
+      bikeLiftHoldStartMsRef.current = null;
+      bikeLiftCompletedPendingRef.current = false;
+      bikeLiftProgressRef.current = 0;
+      setBikeLiftProgress(0);
+      setCanLiftBike(false);
+      bikeBumpCakePlayedRef.current = false;
+      bikeCoffeePeekPlayedRef.current = false;
+      world3dRef.current?.setBikeLiftProgress(0);
+
+      const activeChapter = getChapterByVisionMode(SINGLE_VISION_MODE);
       const fresh = createSimulationState(
-        nextRemodel,
-        isRemodeledRun,
-        startAtCrosswalk,
+        freshRemodel,
+        false,
+        false,
         activeChapter.openingWhisper,
-        challengeMode,
+        'full-300m',
       );
+      if (startNearBike) {
+        fresh.player.x = 308;
+        fresh.player.y = 274;
+        fresh.player.angle = 0;
+        fresh.activeWhisper = '盲杖前方似乎挡着几辆单车——按住 F 可看清车筐，长按 E 将它抬回白线。';
+        fresh.whisperTimer = 6.0;
+      }
+
       simRef.current = fresh;
       walkTarget2DRef.current = null;
       pendingSonarRef.current = false;
       pendingHelpRef.current = false;
-      soundEngine.stopSpeech();
       pendingYawDeltaRef.current = 0;
       pitchRadRef.current = -0.055;
       clarityAnimRef.current = 0;
-      soundCaptionRemainingRef.current = 0;
-      setSoundCaption(
-        challengeMode === 'blind-return'
-          ? { text: '回程 · 真实全盲挑战 · 听盲杖与车流声返回路口', tone: 'traffic' }
-          : startAtCrosswalk
-            ? { text: '傍晚微雨 · 前方路口湿滑车流滚滚驶过', tone: 'traffic' }
-            : { text: '傍晚微雨 · 远处主干道车流声隐约传来', tone: 'ambient' },
-      );
       soundCaptionRemainingRef.current = 3.6;
+      setSoundCaption({ text: '傍晚微雨 · 远处主干道车流声隐约传来', tone: 'ambient' });
       setPeekingClear(false);
       setHudSnapshot(fresh);
       setScreen('walk');
       soundEngine.playCaneTap('tactile-dot', true);
       world3dRef.current?.triggerCaneTapAnimation();
     },
-    [clearAutoCgTimer],
+    [clearScheduledTimers],
   );
 
-  const selectInspectionBarrier = useCallback(
-    (id: BarrierId) => {
-      clearAutoCgTimer();
-      if (id !== activeBarrierRef.current) {
-        soundEngine.unlock();
-        soundEngine.playSceneWarpWhoosh(0.45);
-        world3dRef.current?.beginSceneWarp({
-          duration: 0.92,
-          arcHeight: 1.3,
-          fovKick: 8.5,
-          warpPeak: 0.52,
-          reducedMotion: !shakeEnabledRef.current,
-        });
-      }
-      activeBarrierRef.current = id;
-      setActiveBarrierId(id);
-      inspectDragYawRef.current = 0;
-    },
-    [clearAutoCgTimer],
-  );
-
-  const startTransformCg = useCallback(() => {
-    clearAutoCgTimer();
-    soundEngine.unlock();
-    soundEngine.stopUrbanAmbience();
-    soundEngine.stopFinaleWarmPad();
-    soundEngine.stopSpeech();
-    soundEngine.playSceneWarpWhoosh(0.75);
-    world3dRef.current?.beginSceneWarp({
-      duration: 0.95,
-      arcHeight: 1.8,
-      fovKick: 12,
-      warpPeak: 0.68,
-      reducedMotion: !shakeEnabledRef.current,
-    });
-    transformCgTimeRef.current = 0;
-    setTransformCgElapsedSec(0);
-    setPeekingClear(false);
-    setScreen('transform-cg');
-  }, [clearAutoCgTimer]);
-
-  const startFinaleCinema = useCallback(() => {
-    clearAutoCgTimer();
-    soundEngine.unlock();
-    soundEngine.stopUrbanAmbience();
-    soundEngine.stopSpeech();
-    soundEngine.startFinaleWarmPad();
-    soundEngine.playSceneWarpWhoosh(0.7);
-    world3dRef.current?.beginSceneWarp({
-      duration: 1.25,
-      arcHeight: 2.0,
-      fovKick: 11,
-      warpPeak: 0.64,
-      reducedMotion: !shakeEnabledRef.current,
-    });
-    finaleTimeRef.current = 0;
-    setFinaleElapsedSec(0);
-    setPeekingClear(false);
-    setScreen('finale');
-  }, [clearAutoCgTimer]);
-
-  const startRoleSwap = useCallback(
-    (showIntro = true) => {
-      clearAutoCgTimer();
-      soundEngine.unlock();
-      soundEngine.stopUrbanAmbience();
-      soundEngine.stopSpeech();
-      soundEngine.startFinaleWarmPad();
-      if (showIntro) {
-        soundEngine.playSceneWarpWhoosh(0.65);
-        world3dRef.current?.beginSceneWarp({
-          duration: 1.2,
-          arcHeight: 1.7,
-          fovKick: 10,
-          warpPeak: 0.6,
-          reducedMotion: !shakeEnabledRef.current,
-        });
-      }
-      const fresh = createRoleSwapState();
-      roleSwapRef.current = fresh;
-      setRoleSwap(fresh);
-      setRoleSwapShowIntro(showIntro);
-      roleSwapTimeRef.current = 0;
-      roleSwapCrossingRef.current = 0;
-      roleSwapChirpRef.current = 0;
-      setRoleSwapCrossing(0);
-      world3dRef.current?.resetRoleSwapCamera();
-      setPeekingClear(false);
-      setScreen('role-swap');
-    },
-    [clearAutoCgTimer],
-  );
-
-  const finishRoleSwap = useCallback((score: number | null) => {
-    roleSwapDoneRef.current = true;
-    if (score !== null) setRoleSwapScore(score);
-    soundEngine.stopUrbanAmbience();
-    soundEngine.stopSpeech();
-    soundEngine.startFinaleWarmPad();
-    soundEngine.playSceneWarpWhoosh(0.55);
-    world3dRef.current?.beginSceneWarp({
-      duration: 1.15,
-      arcHeight: 1.6,
-      fovKick: 9,
-      warpPeak: 0.55,
-      reducedMotion: !shakeEnabledRef.current,
-    });
-    setPeekingClear(false);
-    setScreen('epilogue');
-  }, []);
-
-  const handleRoleSwapPick = useCallback((optionId: string) => {
-    soundEngine.unlock();
-    const next = pickRoleSwapOption(roleSwapRef.current, optionId);
-    if (next === roleSwapRef.current) return;
-    roleSwapRef.current = next;
-    setRoleSwap(next);
-    if (getLastPickedOption(next)?.correct) {
-      soundEngine.playTactileRefound();
-    } else {
-      soundEngine.playTactileDotAlert();
-    }
-  }, []);
-
-  const handleRoleSwapAdvance = useCallback(() => {
-    const cur = roleSwapRef.current;
-    if (cur.phase === 'thanks') {
-      finishRoleSwap(cur.firstTryCorrect);
-      return;
-    }
-    const next = advanceRoleSwap(cur);
-    if (next === cur) return;
-    if (next.phase === 'crossing') {
-      roleSwapCrossingRef.current = 0;
-      roleSwapChirpRef.current = 0;
-      soundEngine.playCrosswalkChirp();
-    } else if (next.phase === 'guide') {
-      soundEngine.playCrosswalkChirp();
-    }
-    roleSwapRef.current = next;
-    setRoleSwap(next);
-  }, [finishRoleSwap]);
-
-  const handleFinaleComplete = useCallback(() => {
-    if (roleSwapDoneRef.current) {
-      soundEngine.stopSpeech();
-      setScreen('epilogue');
-    } else {
-      startRoleSwap(true);
-    }
-  }, [startRoleSwap]);
-
-  // Deep link: #roleswap jumps straight into「换你当路人」(handy for demos and judges short on time)
+  // Trigger 08:42 coffee-cup peek realization once when user holds F near the blocking blue bike!
   useEffect(() => {
-    if (window.location.hash !== '#roleswap') return;
-    const allFixed = createAllFixedRemodelState();
-    setRemodel(allFixed);
-    simRef.current = { ...simRef.current, remodel: allFixed };
-    startRoleSwap(false);
-  }, []);
-
-  const triggerRevealTransition = useCallback(() => {
-    clearAutoCgTimer();
-    soundEngine.unlock();
-    soundEngine.stopUrbanAmbience();
-    soundEngine.stopFinaleWarmPad();
-    soundEngine.stopSpeech();
-    soundEngine.playRevealDawn();
-    walkTarget2DRef.current = null;
-    setPeekingClear(false);
-    const activeSnap =
-      simRef.current.challengeMode === 'blind-return' &&
-      stage1SnapshotRef.current &&
-      simRef.current.metrics.totalWalkedPx < 30
-        ? { ...stage1SnapshotRef.current, remodel: { ...remodelRef.current } }
-        : { ...simRef.current, remodel: { ...remodelRef.current } };
-    simRef.current = activeSnap;
-    setHudSnapshot(activeSnap);
-    if (
-      !activeSnap.isRemodeledRun &&
-      activeSnap.challengeMode === 'full-300m' &&
-      activeSnap.metrics.totalWalkedPx > 20
-    ) {
-      setBaselineReport((prev) => prev ?? buildWalkReport(activeSnap));
+    if (screen !== 'walk' || !peekingClear) return;
+    if (bikeCoffeePeekPlayedRef.current || remodelRef.current['bike-cluster-1']) return;
+    const px = simRef.current.player.x;
+    if (px >= 235 && px <= 465) {
+      bikeCoffeePeekPlayedRef.current = true;
+      simRef.current.activeWhisper =
+        '车筐里，留着一杯今早 08:42 的咖啡纸杯。拦住脚步的往往不是恶意，只是赶时间多停出来的那半米。';
+      simRef.current.whisperTimer = 8.6;
+      setHudSnapshot({ ...simRef.current });
+      soundEngine.playVoiceClip('bike-coffee', 0.96);
     }
-    const firstUnfixed =
-      ALL_BARRIER_IDS.find((id) => !remodelRef.current[id]) ??
-      activeSnap.metrics.uniqueBarrierIdsHit[0] ??
-      'bike-cluster-1';
-    activeBarrierRef.current = firstUnfixed;
-    setActiveBarrierId(firstUnfixed);
-    inspectDragYawRef.current = 0;
-    soundEngine.playSceneWarpWhoosh(0.75);
-    world3dRef.current?.beginSceneWarp({
-      duration: 1.15,
-      arcHeight: 1.9,
-      fovKick: 12,
-      warpPeak: 0.72,
-      reducedMotion: !shakeEnabledRef.current,
-    });
-    world3dRef.current?.resetInspectionCamera(firstUnfixed);
-    setScreen('survey');
-  }, [clearAutoCgTimer]);
+  }, [screen, peekingClear]);
 
-  const handleRemodelBarrier = useCallback(
-    (id: BarrierId) => {
-      soundEngine.unlock();
-      clearAutoCgTimer();
-      activeBarrierRef.current = id;
-      setActiveBarrierId(id);
-      inspectDragYawRef.current = 0;
-
-      setRemodel((prev) => {
-        if (prev[id]) return prev;
-        const next = { ...prev, [id]: true };
-        simRef.current = { ...simRef.current, remodel: next };
-        soundEngine.playRemodelChime();
-        if (id === 'silent-crosswalk') {
-          window.setTimeout(() => soundEngine.playCrosswalkChirp(), 260);
-        }
-        world3dRef.current?.triggerRemodelShockwave(id);
-        setHudSnapshot({ ...simRef.current });
-
-        if (countFixedBarriers(next) === ALL_BARRIER_IDS.length) {
-          // All 4 remodeled live right in front of the player: let the warm clear street glow (~1.5s), then enter Finale!
-          autoCgTimerRef.current = window.setTimeout(() => {
-            autoCgTimerRef.current = null;
-            startFinaleCinema();
-          }, 1500);
-        } else {
-          // One-shot Steadicam glide smoothly to the next unfixed obstacle after 1.45s
-          const idx = ALL_BARRIER_IDS.indexOf(id);
-          const nextId =
-            ALL_BARRIER_IDS.find((bid, i) => i > idx && !next[bid]) ??
-            ALL_BARRIER_IDS.find((bid) => !next[bid]);
-          if (nextId) {
-            autoCgTimerRef.current = window.setTimeout(() => {
-              autoCgTimerRef.current = null;
-              soundEngine.playSceneWarpWhoosh(0.45);
-              world3dRef.current?.beginSceneWarp({
-                duration: 0.95,
-                arcHeight: 1.35,
-                fovKick: 8.5,
-                warpPeak: 0.52,
-                reducedMotion: !shakeEnabledRef.current,
-              });
-              activeBarrierRef.current = nextId;
-              setActiveBarrierId(nextId);
-              inspectDragYawRef.current = 0;
-            }, 1450);
-          }
-        }
-        return next;
-      });
-    },
-    [clearAutoCgTimer, startFinaleCinema],
-  );
-
-  const handleFixAllBarriers = useCallback(() => {
-    soundEngine.unlock();
-    clearAutoCgTimer();
-    const allFixed = createAllFixedRemodelState();
-    setRemodel(allFixed);
-    simRef.current = { ...simRef.current, remodel: allFixed };
-    soundEngine.playRemodelChime();
-    setHudSnapshot({ ...simRef.current });
-    startTransformCg();
-  }, [clearAutoCgTimer, startTransformCg]);
+  // Handy demo/QA deep links (#bike & #finale) without altering default user arrival!
+  useEffect(() => {
+    if (window.location.hash === '#bike') {
+      startWalkRun(true);
+    } else if (window.location.hash === '#finale') {
+      const lights: CityLightsState = {
+        bikeLifted: true,
+        warmStreet: true,
+        arrivedPharmacy: true,
+      };
+      cityLightsRef.current = lights;
+      setCityLights(lights);
+      setFinalReport(buildWalkReport(simRef.current));
+      setScreen('finale');
+    }
+  }, [startWalkRun]);
 
   // Keyboard controls during Walk mode
   useEffect(() => {
     if (screen !== 'walk') {
       keysRef.current.clear();
+      bikeLiftHoldUiRef.current = false;
       return;
     }
 
@@ -659,11 +405,20 @@ export function App() {
         e.preventDefault();
         soundEngine.unlock();
         walkTarget2DRef.current = null;
+        if (e.code === 'KeyE' && !e.repeat && bikeLiftHoldStartMsRef.current === null) {
+          bikeLiftHoldStartMsRef.current =
+            performance.now() - bikeLiftProgressRef.current * BIKE_LIFT_HOLD_SEC * 1000;
+        }
         keysRef.current.add(e.code);
       }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'KeyE' && bikeLiftHoldStartMsRef.current !== null) {
+        if (performance.now() - bikeLiftHoldStartMsRef.current >= BIKE_LIFT_HOLD_SEC * 1000) {
+          bikeLiftCompletedPendingRef.current = true;
+        }
+      }
       keysRef.current.delete(e.code);
       if (e.code === 'KeyF') setPeekingClear(false);
     };
@@ -678,7 +433,7 @@ export function App() {
 
   const is3DStage = view3D && webglAvailable;
 
-  // Mount ONE persistent full-screen Three.js world across the entire experience (ZERO screen-switch reload flashes!)
+  // Mount ONE persistent full-screen Three.js world across Title -> Prologue -> Walk
   useEffect(() => {
     if (!is3DStage) {
       if (world3dRef.current) {
@@ -709,11 +464,13 @@ export function App() {
     };
   }, [is3DStage]);
 
-  // Master 60fps Loop driving every full-screen 3D scene seamlessly
+  // Master 60fps Loop
   useEffect(() => {
     let rafId = 0;
     let lastTime = performance.now();
     let hudSyncAccum = 0;
+    let lastCanLift = false;
+    let lastLiftUi = 0;
 
     const handleResize = () => {
       if (is3DStage && glCanvasRef.current && world3dRef.current) {
@@ -747,49 +504,40 @@ export function App() {
         if (titleIntroActiveRef.current) {
           titleIntroElapsedRef.current += wallDt;
           const it = titleIntroElapsedRef.current;
-          // Continuous slow crane deceleration spanning all the way through homepage settlement (0..9.2s)
-          introProgress01 = Math.min(1, it / 9.2);
+          introProgress01 = Math.min(1, it / INTRO_FINISH_SEC);
 
-          // 0.0-3.5s: Beat 0 (clear street + fact 1)
-          // 3.5-6.8s: Beat 1 (2.0s live bokeh dissolve + fact 2)
-          // 6.8-7.8s: Beat 2 (1.0s breathless dissolve-out of caption + letterbox curtain glides open)
-          // 7.8-9.5s: Beat 3 (staggered homepage top bar & book-leaf emerge gracefully into place)
-          const nextBeat: TitleIntroBeat = it < 3.5 ? 0 : it < 6.8 ? 1 : it < 7.8 ? 2 : 3;
+          const nextBeat: TitleIntroBeat =
+            it < INTRO_BEAT1_START_SEC
+              ? 0
+              : it < INTRO_BEAT2_START_SEC
+                ? 1
+                : it < INTRO_BEAT3_START_SEC
+                  ? 2
+                  : 3;
           if (nextBeat !== titleIntroBeatRef.current) {
             titleIntroBeatRef.current = nextBeat;
             setTitleIntroBeat(nextBeat);
           }
 
-          // 0.0-3.5s: crystal-clear rainy street; 3.5-5.5s: 2.0s smooth optical dissolve to full severe low-vision blur (0.0!)
-          if (it < 3.5) {
+          // 0..6.8s: HDR-bloomed crystal-clear rainy street; 6.8..11.6s: silky optical dissolve into severe low-vision haze!
+          if (it < 6.8) {
             clarityAnimRef.current = 1;
-          } else if (it < 5.5) {
-            const u = (it - 3.5) / 2.0;
+          } else if (it < 11.6) {
+            const u = (it - 6.8) / 4.8;
             const cubic = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
             clarityAnimRef.current = 1 - cubic;
           } else {
-            clarityAnimRef.current = 0.0;
+            clarityAnimRef.current = 0;
           }
 
-          if (it >= 9.5) {
+          if (it >= INTRO_FINISH_SEC) {
             titleIntroActiveRef.current = false;
             setTitleIntroActive(false);
           }
         } else if (peekingClearRef.current) {
           clarityAnimRef.current += (1 - clarityAnimRef.current) * Math.min(1, wallDt * 6.5);
-        } else if (chapterMorphRef.current.active) {
-          const m = chapterMorphRef.current;
-          m.elapsed = Math.min(m.duration, m.elapsed + wallDt);
-          const u = m.elapsed / Math.max(0.001, m.duration);
-          const cubic = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
-          clarityAnimRef.current = m.fromClarity + (m.toClarity - m.fromClarity) * cubic;
-          if (m.elapsed >= m.duration) {
-            m.active = false;
-            setChapterMorphing(false);
-          }
         } else {
-          // Pure 100% optical impairment (zero sharp-image leak!) unless holding '按住看清晰街景'
-          clarityAnimRef.current += (0 - clarityAnimRef.current) * Math.min(1, wallDt * 2.4);
+          clarityAnimRef.current += (0 - clarityAnimRef.current) * Math.min(1, wallDt * 2.8);
         }
 
         if (is3DStage && world3dRef.current) {
@@ -797,7 +545,7 @@ export function App() {
             simRef.current.remodel,
             t,
             realDt,
-            visionModeRef.current,
+            SINGLE_VISION_MODE,
             clarityAnimRef.current,
             introProgress01,
             wallDt,
@@ -807,27 +555,24 @@ export function App() {
         hudSyncAccum += wallDt;
         if (hudSyncAccum >= 0.25) {
           hudSyncAccum = 0;
-          const ch = getChapterByVisionMode(visionModeRef.current);
           if (peekingClearRef.current || clarityAnimRef.current > 0.72) {
-            setTitleClarityLabel('傍晚 20:30 · 真实街景');
-          } else if (chapterMorphRef.current.active) {
-            setTitleClarityLabel(`正在渐入 · ${ch.shortLabel}`);
+            setTitleClarityLabel('18:15 · 雨夜清晰街景');
           } else {
-            setTitleClarityLabel(`当前视角 · ${ch.shortLabel}`);
+            setTitleClarityLabel('18:15 · 重度低视力视角');
           }
         }
       } else if (screen === 'prologue') {
         attractTimeRef.current += realDt;
         prologueTimeRef.current += realDt;
-        const diveProgress = Math.min(1, prologueTimeRef.current / 2.85);
+        const diveProgress = Math.min(1, prologueTimeRef.current / 2.4);
         if (is3DStage && world3dRef.current) {
           world3dRef.current.renderPrologueDiveIn(
             simRef.current.remodel,
             diveProgress,
             attractTimeRef.current,
             realDt,
-            visionModeRef.current,
-            !shakeEnabledRef.current,
+            SINGLE_VISION_MODE,
+            false,
           );
         }
       } else if (screen === 'walk') {
@@ -836,6 +581,76 @@ export function App() {
         pendingSonarRef.current = false;
         const requestHelp = pendingHelpRef.current;
         pendingHelpRef.current = false;
+
+        // Check proximity to unmoved #1 cobalt-blue 08:42 bike cluster
+        const pxNow = simRef.current.player.x;
+        const nearUnmovedBike =
+          !remodelRef.current['bike-cluster-1'] && pxNow >= 255 && pxNow <= 450;
+
+        if (nearUnmovedBike !== lastCanLift) {
+          lastCanLift = nearUnmovedBike;
+          setCanLiftBike(nearUnmovedBike);
+        }
+
+        // 1.5s wall-clock muscle-memory hold-to-lift interaction (exact across 60fps & slow software WebGL!)
+        const isHoldingLift = nearUnmovedBike && (keys.has('KeyE') || bikeLiftHoldUiRef.current);
+        if (bikeLiftCompletedPendingRef.current && nearUnmovedBike) {
+          bikeLiftProgressRef.current = 1;
+        } else if (isHoldingLift) {
+          if (bikeLiftHoldStartMsRef.current === null) {
+            bikeLiftHoldStartMsRef.current = now - bikeLiftProgressRef.current * BIKE_LIFT_HOLD_SEC * 1000;
+          }
+          bikeLiftProgressRef.current = Math.min(
+            1,
+            (now - bikeLiftHoldStartMsRef.current) / (BIKE_LIFT_HOLD_SEC * 1000),
+          );
+        } else {
+          bikeLiftHoldStartMsRef.current = null;
+          if (bikeLiftProgressRef.current > 0) {
+            bikeLiftProgressRef.current = Math.max(0, bikeLiftProgressRef.current - wallDt * 2.4);
+          }
+        }
+
+        world3dRef.current?.setBikeLiftProgress(bikeLiftProgressRef.current);
+
+        if (Math.abs(bikeLiftProgressRef.current - lastLiftUi) >= 0.015 || bikeLiftProgressRef.current === 0 || bikeLiftProgressRef.current >= 1) {
+          lastLiftUi = bikeLiftProgressRef.current;
+          setBikeLiftProgress(bikeLiftProgressRef.current);
+        }
+
+        // Complete the 1.5s lift live inside the exact same rainy street!
+        if (nearUnmovedBike && bikeLiftProgressRef.current >= 1) {
+          bikeLiftHoldStartMsRef.current = null;
+          bikeLiftCompletedPendingRef.current = false;
+          bikeLiftProgressRef.current = 0;
+          bikeLiftHoldUiRef.current = false;
+          lastLiftUi = 0;
+          lastCanLift = false;
+          setBikeLiftProgress(0);
+          setCanLiftBike(false);
+
+          const nextRemodel: RemodelState = {
+            ...remodelRef.current,
+            'bike-cluster-1': true,
+          };
+          remodelRef.current = nextRemodel;
+          setRemodel(nextRemodel);
+          simRef.current = {
+            ...simRef.current,
+            remodel: nextRemodel,
+            activeWhisper: '单车稳稳归进白线框了。脚下被切断的盲道，重新连上了。',
+            whisperTimer: 6.4,
+          };
+          world3dRef.current?.setBikeLiftProgress(0);
+          soundEngine.playBikeLiftComplete();
+          scheduleTimer(() => {
+            soundEngine.playVoiceClip('bike-lifted', 0.96);
+          }, 320);
+          unlockCityLight('bikeLifted', '顺手将 08:42 蓝单车抬回白线');
+          setSoundCaption({ text: '单车稳稳落进白线停放区 · 黄色盲道恢复畅通', tone: 'clear' });
+          soundCaptionRemainingRef.current = 3.8;
+          setHudSnapshot({ ...simRef.current });
+        }
 
         let nextState = simRef.current;
         let events: ReturnType<typeof stepSimulation>['events'] = [];
@@ -849,7 +664,8 @@ export function App() {
           if (keys.has('KeyA') || keys.has('ArrowLeft')) turn -= 1;
           if (keys.has('KeyD') || keys.has('ArrowRight')) turn += 1;
           if (keys.has('KeyQ')) strafe -= 1;
-          if (keys.has('KeyE')) strafe += 1;
+          // Dedicated KeyE for lifting when near the blue bike so player stays firmly planted while lifting!
+          if (keys.has('KeyE') && !nearUnmovedBike) strafe += 1;
 
           const yawDeltaRad = pendingYawDeltaRef.current;
           pendingYawDeltaRef.current = 0;
@@ -862,10 +678,10 @@ export function App() {
               walkTarget: null,
               triggerSonar,
               requestHelp,
-              shakeStrength: shakeEnabledRef.current ? 1 : 0,
+              shakeStrength: 1,
               firstPerson: {
-                forward: Math.max(-1, Math.min(1, forward)),
-                strafe: Math.max(-1, Math.min(1, strafe)),
+                forward: isHoldingLift ? 0 : Math.max(-1, Math.min(1, forward)),
+                strafe: isHoldingLift ? 0 : Math.max(-1, Math.min(1, strafe)),
                 turn: Math.max(-1, Math.min(1, turn)),
                 yawDeltaRad,
               },
@@ -898,7 +714,7 @@ export function App() {
               walkTarget: walkTarget2DRef.current,
               triggerSonar,
               requestHelp,
-              shakeStrength: shakeEnabledRef.current ? 1 : 0,
+              shakeStrength: 1,
             },
             realDt,
           );
@@ -948,19 +764,33 @@ export function App() {
                 : ev.barrierId === 'dead-end-pole'
                   ? 'pole'
                   : 'fence',
-              shakeEnabledRef.current,
+              true,
             );
+            // Emotional 08:42 cake-box punch on first collision with the blocking blue shared bike!
+            if (ev.barrierId === 'bike-cluster-1' && !bikeBumpCakePlayedRef.current) {
+              bikeBumpCakePlayedRef.current = true;
+              nextState.activeWhisper =
+                '盲杖磕到了冰凉的蓝单车车轮。你下意识护紧怀里的小蛋糕盒：“还好……没压扁。”';
+              nextState.whisperTimer = 6.2;
+              nextCaption = {
+                text: '蓝色共享单车横压在盲道上 · 按住 F 看车筐，长按 E 抬回白线',
+                tone: 'traffic',
+              };
+              scheduleTimer(() => {
+                soundEngine.playVoiceClip('bike-cake', 0.96);
+              }, 340);
+            }
             walkTarget2DRef.current = null;
             forceHudSync = true;
           } else if (ev.type === 'near-miss') {
             soundEngine.playBump('car-horn');
-            world3dRef.current?.triggerObstacleImpact('near-miss', shakeEnabledRef.current);
+            world3dRef.current?.triggerObstacleImpact('near-miss', true);
             nextCaption = { text: '急刹车声 · 轮胎划过湿柏油贴身刹停', tone: 'traffic' };
             walkTarget2DRef.current = null;
             forceHudSync = true;
           } else if (ev.type === 'crosswalk-chirp') {
             soundEngine.playCrosswalkChirp();
-            nextCaption = { text: '过街提示音 · 前方响起稳稳的绿灯“嘟—嘟”声', tone: 'clear' };
+            nextCaption = { text: '过街提示音 · 绿灯“嘟—嘟”声响起', tone: 'clear' };
           } else if (ev.type === 'car-pass') {
             soundEngine.playCarWhoosh(ev.pan);
             const dir = ev.pan < -0.22 ? '左前方' : ev.pan > 0.22 ? '右前方' : '正前方';
@@ -970,11 +800,13 @@ export function App() {
             nextCaption = { text: '鞋尖踩进冰凉的路面积水', tone: 'ambient' };
             forceHudSync = true;
           } else if (ev.type === 'warm-shop') {
-            nextCaption = { text: '左手边飘来面馆热气与微弱琴声', tone: 'ambient' };
+            nextCaption = { text: '左手边飘来巷口面馆的热气与微弱琴声', tone: 'clear' };
+            unlockCityLight('warmStreet', '听见巷口面馆的热气与善意');
             forceHudSync = true;
           } else if (ev.type === 'kind-tip') {
             soundEngine.playKindStrangerHelp(ev.line, ev.voiceId);
             nextCaption = { text: '擦肩路人放慢脚步，轻声提醒前方有施工围挡', tone: 'clear' };
+            unlockCityLight('warmStreet', '陌生人的善意提醒');
             forceHudSync = true;
           } else if (ev.type === 'tactile-turn') {
             soundEngine.playTactileDotAlert();
@@ -989,36 +821,37 @@ export function App() {
             nextCaption = {
               text:
                 ev.side === 'road'
-                  ? '脚尖踩到路缘石边缘！旁侧疾驰车流贴耳掠过'
+                  ? '脚尖踩到路缘石边缘！旁侧车流贴耳掠过'
                   : '盲杖擦到沿街商铺墙面，已偏离盲道',
               tone: 'traffic',
             };
             forceHudSync = true;
           } else if (ev.type === 'help-started') {
             soundEngine.playKindStrangerHelp(ev.line, ev.voiceId);
+            setHelpUsedCount((c) => c + 1);
+            unlockCityLight('warmStreet', '路人停下撑伞递出手肘');
             nextCaption = { text: '有位路人停下撑伞，伸出手肘轻声为你引路', tone: 'clear' };
             forceHudSync = true;
           } else if (ev.type === 'help-finished') {
             soundEngine.playKindStrangerHelp(ev.line, ev.voiceId, true);
-            nextCaption = { text: '路人轻轻松开手肘，你已安全回到盲道上', tone: 'clear' };
+            nextCaption = { text: '路人轻轻松开手肘，你已稳稳回到盲道上', tone: 'clear' };
             forceHudSync = true;
           } else if (ev.type === 'arrived') {
             soundEngine.stopSpeech();
+            soundEngine.stopUrbanAmbience();
             soundEngine.playPharmacyDoorChime();
             walkTarget2DRef.current = null;
             setPeekingClear(false);
-            if (!nextState.isRemodeledRun && nextState.challengeMode === 'full-300m') {
-              stage1SnapshotRef.current = { ...nextState };
-              setBaselineReport(buildWalkReport(nextState));
-            }
+            unlockCityLight('arrivedPharmacy', '安全抵达 24H 社区大药房');
+            setFinalReport(buildWalkReport(nextState));
             setHudSnapshot(nextState);
-            setScreen('arriving');
+            setScreen('finale');
             forceHudSync = true;
           }
         }
 
         if (nextCaption) {
-          soundCaptionRemainingRef.current = 3.2;
+          soundCaptionRemainingRef.current = 3.4;
           setSoundCaption(nextCaption);
         } else if (soundCaptionRemainingRef.current > 0) {
           soundCaptionRemainingRef.current = Math.max(0, soundCaptionRemainingRef.current - realDt);
@@ -1041,7 +874,7 @@ export function App() {
             nextState,
             pitchRadRef.current,
             realDt,
-            visionModeRef.current,
+            SINGLE_VISION_MODE,
             clarityAnimRef.current,
           );
         } else if (canvas2dRef.current) {
@@ -1060,101 +893,6 @@ export function App() {
             });
           }
         }
-      } else if (screen === 'arriving') {
-        simRef.current.timeSec += realDt;
-        if (is3DStage && world3dRef.current) {
-          world3dRef.current.render(
-            simRef.current,
-            pitchRadRef.current,
-            realDt,
-            visionModeRef.current,
-            clarityAnimRef.current,
-          );
-        }
-      } else if (screen === 'survey') {
-        // Full-screen street-level Steadicam inspection & live 3D remodel!
-        simRef.current.timeSec += realDt;
-        if (is3DStage && world3dRef.current) {
-          world3dRef.current.renderStreetInspection(
-            simRef.current,
-            activeBarrierRef.current,
-            inspectDragYawRef.current,
-            realDt,
-          );
-        }
-      } else if (screen === 'transform-cg') {
-        transformCgTimeRef.current = Math.min(
-          TRANSFORM_CG_DURATION_SEC,
-          transformCgTimeRef.current + realDt,
-        );
-        if (is3DStage && world3dRef.current) {
-          world3dRef.current.renderTransformCG(transformCgTimeRef.current, realDt);
-        }
-        hudSyncAccum += realDt;
-        if (hudSyncAccum >= 0.06) {
-          hudSyncAccum = 0;
-          setTransformCgElapsedSec(transformCgTimeRef.current);
-        }
-      } else if (screen === 'role-swap') {
-        roleSwapTimeRef.current += realDt;
-        const rs = roleSwapRef.current;
-        if (rs.phase === 'crossing') {
-          roleSwapCrossingRef.current = Math.min(
-            1,
-            roleSwapCrossingRef.current + realDt / ROLE_SWAP_CROSSING_SEC,
-          );
-          roleSwapChirpRef.current += realDt;
-          if (roleSwapChirpRef.current >= 1.05 && roleSwapCrossingRef.current < 0.95) {
-            roleSwapChirpRef.current = 0;
-            soundEngine.playCrosswalkChirp();
-          }
-          if (roleSwapCrossingRef.current >= 1) {
-            const next = advanceRoleSwap(rs);
-            roleSwapRef.current = next;
-            setRoleSwap(next);
-          }
-        }
-        if (is3DStage && world3dRef.current) {
-          world3dRef.current.renderRoleSwap(
-            {
-              phase: roleSwapRef.current.phase,
-              solved: roleSwapRef.current.solved,
-              crossingProgress: roleSwapCrossingRef.current,
-              timeSec: roleSwapTimeRef.current,
-            },
-            realDt,
-          );
-        }
-        hudSyncAccum += realDt;
-        if (hudSyncAccum >= 0.1) {
-          hudSyncAccum = 0;
-          setRoleSwapCrossing(roleSwapCrossingRef.current);
-        }
-      } else if (screen === 'finale' || screen === 'epilogue') {
-        if (screen === 'finale') {
-          finaleTimeRef.current = Math.min(
-            FINALE_TOTAL_DURATION_SEC,
-            finaleTimeRef.current + realDt,
-          );
-        } else {
-          finaleTimeRef.current = FINALE_TOTAL_DURATION_SEC;
-        }
-        if (is3DStage && world3dRef.current) {
-          world3dRef.current.renderFinaleCruise(
-            remodelRef.current,
-            finaleTimeRef.current,
-            FINALE_TOTAL_DURATION_SEC,
-            realDt,
-            FINALE_CRUISE_START_U,
-          );
-        }
-        if (screen === 'finale') {
-          hudSyncAccum += realDt;
-          if (hudSyncAccum >= 0.12) {
-            hudSyncAccum = 0;
-            setFinaleElapsedSec(finaleTimeRef.current);
-          }
-        }
       }
 
       rafId = requestAnimationFrame(frame);
@@ -1165,7 +903,7 @@ export function App() {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', handleResize);
     };
-  }, [screen, is3DStage]);
+  }, [screen, is3DStage, scheduleTimer, unlockCityLight]);
 
   const handle3DPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     soundEngine.unlock();
@@ -1189,14 +927,6 @@ export function App() {
     d.lastX = e.clientX;
     d.lastY = e.clientY;
     d.movedPx += Math.hypot(dx, dy);
-
-    if (screen === 'survey') {
-      inspectDragYawRef.current = Math.max(
-        -0.45,
-        Math.min(0.45, inspectDragYawRef.current - dx * 0.0038),
-      );
-      return;
-    }
 
     pendingYawDeltaRef.current -= dx * 0.0052;
     pitchRadRef.current = Math.max(-0.38, Math.min(0.22, pitchRadRef.current - dy * 0.003));
@@ -1228,22 +958,25 @@ export function App() {
     pendingSonarRef.current = true;
   };
 
-  const report = useMemo(() => buildWalkReport(hudSnapshot), [hudSnapshot]);
-  const interactive3D = screen === 'walk' || screen === 'survey';
+  const report = useMemo(() => finalReport ?? buildWalkReport(hudSnapshot), [finalReport, hudSnapshot]);
+  const cityLightsCount =
+    (cityLights.bikeLifted ? 1 : 0) +
+    (cityLights.warmStreet ? 1 : 0) +
+    (cityLights.arrivedPharmacy ? 1 : 0);
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-void select-none">
       {is3DStage ? (
         <canvas
           ref={glCanvasRef}
-          onPointerDown={interactive3D ? handle3DPointerDown : undefined}
-          onPointerMove={interactive3D ? handle3DPointerMove : undefined}
-          onPointerUp={interactive3D ? handle3DPointerUp : undefined}
-          onPointerCancel={interactive3D ? handle3DPointerUp : undefined}
+          onPointerDown={screen === 'walk' ? handle3DPointerDown : undefined}
+          onPointerMove={screen === 'walk' ? handle3DPointerMove : undefined}
+          onPointerUp={screen === 'walk' ? handle3DPointerUp : undefined}
+          onPointerCancel={screen === 'walk' ? handle3DPointerUp : undefined}
           className={`block h-full w-full ${
-            interactive3D ? 'cursor-grab touch-none active:cursor-grabbing' : ''
+            screen === 'walk' ? 'cursor-grab touch-none active:cursor-grabbing' : ''
           }`}
-          aria-label="第一人称 3D 雨夜实景与无障碍街头场景"
+          aria-label="第一人称 3D 雨夜盲道重度低视力场景"
         />
       ) : screen === 'walk' ? (
         <canvas
@@ -1253,111 +986,51 @@ export function App() {
           aria-label="2D 俯视声呐探索画布"
         />
       ) : (
-        <div className="h-full w-full bg-[#04070d]" />
+        <div className="h-full w-full bg-[#020408]" />
       )}
 
       {screen === 'title' && (
         <TitleScreen
-          selectedVisionMode={visionMode}
           peekingClear={peekingClear}
           liveClarityLabel={titleClarityLabel}
           introActive={titleIntroActive}
           introBeat={titleIntroBeat}
           openingAudioBlocked={openingAudioBlocked}
-          chapterMorphKey={chapterMorphKey}
-          chapterMorphing={chapterMorphing}
+          muted={muted}
+          onToggleMute={() => setMuted((m) => !m)}
           onEnableOpeningAudio={handleEnableOpeningAudio}
           onSkipIntro={handleSkipTitleIntro}
           onReplayIntro={handleReplayTitleIntro}
-          onSelectVisionMode={(mode) => {
-            if (mode === visionModeRef.current && !peekingClearRef.current) return;
-            soundEngine.unlock();
-            setPeekingClear(false);
-            setVisionMode(mode);
-            visionModeRef.current = mode;
-            const targetClarity = 0.0;
-            const duration = shakeEnabledRef.current ? 2.0 : 0.65;
-            chapterMorphRef.current = {
-              active: true,
-              elapsed: 0,
-              duration,
-              fromClarity: clarityAnimRef.current,
-              toClarity: targetClarity,
-            };
-            setChapterMorphing(true);
-            setChapterMorphKey((k) => k + 1);
-            const ch = getChapterByVisionMode(mode);
-            setTitleClarityLabel(`正在渐入 · ${ch.shortLabel}`);
-            soundEngine.playSceneWarpWhoosh(0.45);
-            world3dRef.current?.triggerChapterWarp(mode, !shakeEnabledRef.current);
-          }}
           onSetPeekingClear={setPeekingClear}
           onStartWalk={() => {
             soundEngine.unlock();
+            soundEngine.stopSpeech();
             soundEngine.resumeUrbanAmbience();
-            soundEngine.playSceneWarpWhoosh(0.92);
+            soundEngine.playSceneWarpWhoosh(0.88);
             setPeekingClear(false);
             const initial = createInitialRemodelState();
+            remodelRef.current = initial;
             setRemodel(initial);
             prologueTimeRef.current = 0;
             world3dRef.current?.capturePrologueStart();
             setScreen('prologue');
-          }}
-          onStartCrosswalkHighlight={() => {
-            soundEngine.unlock();
-            soundEngine.playSceneWarpWhoosh(0.85);
-            world3dRef.current?.beginSceneWarp({
-              duration: 1.15,
-              arcHeight: 2.2,
-              fovKick: 14,
-              warpPeak: 0.78,
-              reducedMotion: !shakeEnabledRef.current,
-            });
-            setPeekingClear(false);
-            const initial = createInitialRemodelState();
-            setRemodel(initial);
-            startWalkRun(initial, false, true);
-          }}
-          onSkipToReveal={() => {
-            setPeekingClear(false);
-            const initial = createInitialRemodelState();
-            setRemodel(initial);
-            simRef.current = createSimulationState(initial, false);
-            setHudSnapshot(simRef.current);
-            activeBarrierRef.current = 'bike-cluster-1';
-            setActiveBarrierId('bike-cluster-1');
-            inspectDragYawRef.current = 0;
-            soundEngine.unlock();
-            soundEngine.stopUrbanAmbience();
-            soundEngine.playRevealDawn();
-            soundEngine.playSceneWarpWhoosh(0.75);
-            world3dRef.current?.beginSceneWarp({
-              duration: 1.1,
-              arcHeight: 1.8,
-              fovKick: 12,
-              warpPeak: 0.7,
-              reducedMotion: !shakeEnabledRef.current,
-            });
-            world3dRef.current?.resetInspectionCamera('bike-cluster-1');
-            setScreen('survey');
           }}
         />
       )}
 
       {screen === 'prologue' && (
         <PrologueTransition
-          chapter={getChapterByVisionMode(visionMode)}
           onComplete={() => {
-            if (prologueTimeRef.current < 2.4) {
+            if (prologueTimeRef.current < 2.0) {
               world3dRef.current?.beginSceneWarp({
                 duration: 0.65,
                 arcHeight: 0.55,
                 fovKick: 8,
                 warpPeak: 0.45,
-                reducedMotion: !shakeEnabledRef.current,
+                reducedMotion: false,
               });
             }
-            startWalkRun(remodel, false, false);
+            startWalkRun(false);
           }}
         />
       )}
@@ -1365,18 +1038,31 @@ export function App() {
       {screen === 'walk' && (
         <WalkHud
           simState={hudSnapshot}
-          visionMode={visionMode}
           peekingClear={peekingClear}
           soundCaption={soundCaption}
           view3D={is3DStage}
-          webglAvailable={webglAvailable}
           muted={muted}
-          shakeEnabled={shakeEnabled}
-          onChangeVisionMode={setVisionMode}
+          cityLightsCount={cityLightsCount}
+          cityLightToast={cityLightToast}
+          canLiftBike={canLiftBike}
+          bikeLiftProgress={bikeLiftProgress}
+          onSetBikeLiftHold={(holding) => {
+            if (holding) {
+              soundEngine.unlock();
+              if (bikeLiftHoldStartMsRef.current === null) {
+                bikeLiftHoldStartMsRef.current =
+                  performance.now() - bikeLiftProgressRef.current * BIKE_LIFT_HOLD_SEC * 1000;
+              }
+            } else if (
+              bikeLiftHoldStartMsRef.current !== null &&
+              performance.now() - bikeLiftHoldStartMsRef.current >= BIKE_LIFT_HOLD_SEC * 1000
+            ) {
+              bikeLiftCompletedPendingRef.current = true;
+            }
+            bikeLiftHoldUiRef.current = holding;
+          }}
           onSetPeekingClear={setPeekingClear}
-          onToggleView3D={() => setView3D((v) => !v)}
           onToggleMute={() => setMuted((m) => !m)}
-          onToggleShake={() => setShakeEnabled((s) => !s)}
           onTriggerSonar={() => {
             soundEngine.unlock();
             pendingSonarRef.current = true;
@@ -1385,7 +1071,6 @@ export function App() {
             soundEngine.unlock();
             pendingHelpRef.current = true;
           }}
-          onTriggerReveal={triggerRevealTransition}
           onFpPad={(forward, turn) => {
             soundEngine.unlock();
             fpPadRef.current = { forward, turn };
@@ -1393,136 +1078,19 @@ export function App() {
         />
       )}
 
-      {screen === 'arriving' && (
-        <ArrivalEndingOverlay
-          isRemodeledRun={hudSnapshot.isRemodeledRun}
-          challengeMode={hudSnapshot.challengeMode}
-          onContinueToReveal={triggerRevealTransition}
-        />
-      )}
-
-      {screen === 'survey' && (
-        <StreetInspectionOverlay
-          simState={hudSnapshot}
-          report={report}
-          baselineReport={baselineReport}
-          remodel={remodel}
-          activeBarrierId={activeBarrierId}
-          webglAvailable={webglAvailable}
-          muted={muted}
-          onSelectBarrier={selectInspectionBarrier}
-          onRemodelBarrier={handleRemodelBarrier}
-          onFixAllBarriers={handleFixAllBarriers}
-          onPlayFinaleCinema={startFinaleCinema}
-          onRewalkInDarkness={() => {
-            clearAutoCgTimer();
-            soundEngine.playSceneWarpWhoosh(0.8);
-            world3dRef.current?.beginSceneWarp({
-              duration: 1.1,
-              arcHeight: 1.9,
-              fovKick: 12,
-              warpPeak: 0.7,
-              reducedMotion: !shakeEnabledRef.current,
-            });
-            startWalkRun(remodel, true);
-          }}
-          onOpenShareModal={() => setShareModalOpen(true)}
-          onResetOriginalWalk={() => {
-            soundEngine.playSceneWarpWhoosh(0.8);
-            world3dRef.current?.beginSceneWarp({
-              duration: 1.1,
-              arcHeight: 1.9,
-              fovKick: 12,
-              warpPeak: 0.7,
-              reducedMotion: !shakeEnabledRef.current,
-            });
-            const fresh = createInitialRemodelState();
-            stage1SnapshotRef.current = null;
-            roleSwapDoneRef.current = false;
-            setRoleSwapScore(null);
-            visionModeRef.current = 'low-vision';
-            setVisionMode('low-vision');
-            setRemodel(fresh);
-            setBaselineReport(null);
-            startWalkRun(fresh, false, false, 'full-300m');
-          }}
-          onToggleMute={() => setMuted((m) => !m)}
-        />
-      )}
-
-      {screen === 'transform-cg' && (
-        <TransformCgOverlay
-          elapsedSec={transformCgElapsedSec}
-          onComplete={startFinaleCinema}
-        />
-      )}
-
       {screen === 'finale' && (
-        <FinaleCinemaOverlay
-          elapsedSec={finaleElapsedSec}
+        <ParticleFinaleOverlay
+          report={report}
+          bikeLiftedByPlayer={cityLights.bikeLifted}
+          cityLightsCount={cityLightsCount}
+          helpUsedCount={helpUsedCount}
           muted={muted}
-          onToggleMute={() => setMuted((m) => !m)}
-          onComplete={handleFinaleComplete}
-        />
-      )}
-
-      {screen === 'role-swap' && (
-        <RoleSwapOverlay
-          state={roleSwap}
-          crossingProgress={roleSwapCrossing}
-          showIntro={roleSwapShowIntro}
-          muted={muted}
-          onToggleMute={() => setMuted((m) => !m)}
-          onPick={handleRoleSwapPick}
-          onAdvance={handleRoleSwapAdvance}
-          onSkip={() => finishRoleSwap(null)}
-        />
-      )}
-
-      {screen === 'epilogue' && (
-        <EpilogueOverlay
-          muted={muted}
-          baselineReport={baselineReport}
-          roleSwapScore={roleSwapScore}
           onToggleMute={() => setMuted((m) => !m)}
           onOpenShareModal={() => setShareModalOpen(true)}
-          onRewalkManually={() => {
-            soundEngine.playSceneWarpWhoosh(0.85);
-            world3dRef.current?.beginSceneWarp({
-              duration: 1.15,
-              arcHeight: 2.1,
-              fovKick: 13,
-              warpPeak: 0.74,
-              reducedMotion: !shakeEnabledRef.current,
-            });
-            startWalkRun(remodel, true, false, 'full-300m');
-          }}
-          onStartBlindReturn={() => {
-            soundEngine.playSceneWarpWhoosh(0.88);
-            world3dRef.current?.beginSceneWarp({
-              duration: 1.15,
-              arcHeight: 2.0,
-              fovKick: 14,
-              warpPeak: 0.78,
-              reducedMotion: !shakeEnabledRef.current,
-            });
-            visionModeRef.current = 'light-perception';
-            setVisionMode('light-perception');
-            startWalkRun(createInitialRemodelState(), false, false, 'blind-return');
-          }}
-          onReplayRoleSwap={() => {
-            startRoleSwap(true);
-          }}
-          onReplayCinema={() => {
-            startFinaleCinema();
-          }}
-          onBackToPanorama={() => {
+          onReplayWalk={() => {
             soundEngine.stopFinaleWarmPad();
             soundEngine.stopSpeech();
-            activeBarrierRef.current = 'bike-cluster-1';
-            setActiveBarrierId('bike-cluster-1');
-            world3dRef.current?.resetInspectionCamera('bike-cluster-1');
-            setScreen('survey');
+            startWalkRun(false);
           }}
         />
       )}
@@ -1532,8 +1100,8 @@ export function App() {
         onClose={() => setShareModalOpen(false)}
         simState={hudSnapshot}
         report={report}
-        baselineReport={baselineReport}
-        roleSwapScore={roleSwapScore}
+        baselineReport={report}
+        roleSwapScore={cityLights.bikeLifted ? 3 : null}
       />
     </div>
   );

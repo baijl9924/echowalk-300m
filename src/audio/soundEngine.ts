@@ -13,6 +13,12 @@ import { SurfaceType } from '../core/streetMap';
  * with stereo panning and automatic speech ducking.
  */
 export type VoiceClipId =
+  | 'intro-1'
+  | 'intro-2'
+  | 'bike-cake'
+  | 'bike-coffee'
+  | 'bike-lifted'
+  | 'ending-light'
   | 'kind-tip-fence'
   | 'kind-tip-fence-return'
   | 'help-bike'
@@ -61,9 +67,11 @@ const ALL_SFX_IDS: readonly SfxId[] = [
 
 const AMBIENT_NORMAL_GAIN = 0.24;
 const AMBIENT_DUCKED_GAIN = 0.08;
-const OPENING_RAIN_GAIN = 0.23;
+const OPENING_RAIN_GAIN = 0.22;
+const OPENING_RAIN_DUCKED_GAIN = 0.10;
 const TITLE_IDLE_RAIN_GAIN = 0.11;
-const OPENING_PIANO_GAIN = 0.5;
+const OPENING_PIANO_GAIN = 0.44;
+const OPENING_PIANO_DUCKED_GAIN = 0.18;
 const FINALE_PIANO_GAIN = 0.26;
 const FINALE_PIANO_DUCKED_GAIN = 0.1;
 
@@ -154,12 +162,18 @@ class EchoSoundEngine {
           ? 0.0001
           : this.openingSettledToTitle
             ? TITLE_IDLE_RAIN_GAIN
-            : OPENING_RAIN_GAIN;
+            : this.activeVoiceAudio
+              ? OPENING_RAIN_DUCKED_GAIN
+              : OPENING_RAIN_GAIN;
       this.openingRainGain.gain.setTargetAtTime(targetRain, now, 0.18);
     }
     if (this.openingPianoGain) {
       const targetPiano =
-        muted || !this.openingWanted || this.openingSettledToTitle ? 0.0001 : OPENING_PIANO_GAIN;
+        muted || !this.openingWanted || this.openingSettledToTitle
+          ? 0.0001
+          : this.activeVoiceAudio
+            ? OPENING_PIANO_DUCKED_GAIN
+            : OPENING_PIANO_GAIN;
       this.openingPianoGain.gain.setTargetAtTime(targetPiano, now, 0.18);
     }
     if (this.finaleGain) {
@@ -656,6 +670,14 @@ class EchoSoundEngine {
       const target = ducked ? AMBIENT_DUCKED_GAIN : AMBIENT_NORMAL_GAIN;
       this.ambientMasterGain.gain.setTargetAtTime(target, ctx.currentTime, 0.18);
     }
+    if (this.openingRainGain && this.openingWanted && !this.openingSettledToTitle) {
+      const target = ducked ? OPENING_RAIN_DUCKED_GAIN : OPENING_RAIN_GAIN;
+      this.openingRainGain.gain.setTargetAtTime(target, ctx.currentTime, 0.2);
+    }
+    if (this.openingPianoGain && this.openingWanted && !this.openingSettledToTitle) {
+      const target = ducked ? OPENING_PIANO_DUCKED_GAIN : OPENING_PIANO_GAIN;
+      this.openingPianoGain.gain.setTargetAtTime(target, ctx.currentTime, 0.22);
+    }
     if (this.finaleGain && this.finaleWanted) {
       const target = ducked ? FINALE_PIANO_DUCKED_GAIN : FINALE_PIANO_GAIN;
       this.finaleGain.gain.setTargetAtTime(target, ctx.currentTime, 0.22);
@@ -951,18 +973,23 @@ class EchoSoundEngine {
       });
     }
 
-    // Layer 2: Real emotional documentary cinematic piano recording
+    // Layer 2: Real emotional documentary cinematic piano recording (loops gently until Beat 2 silk fade-out)
     if (!this.openingPianoSrc) {
       void this.loadSfx('opening-piano').then((buf) => {
         if (!buf || !this.openingWanted || this.openingSettledToTitle || !this.ctx || this.openingPianoSrc) return;
         const now = this.ctx.currentTime;
         const src = this.ctx.createBufferSource();
         src.buffer = buf;
-        src.loop = false;
+        src.loop = true;
 
         const g = this.ctx.createGain();
+        const target = this.muted
+          ? 0.0001
+          : this.activeVoiceAudio
+            ? OPENING_PIANO_DUCKED_GAIN
+            : OPENING_PIANO_GAIN;
         g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(this.muted ? 0.0001 : OPENING_PIANO_GAIN, now + 0.8);
+        g.gain.linearRampToValueAtTime(target, now + 0.8);
 
         src.connect(g);
         g.connect(this.getOut(this.ctx));
@@ -986,6 +1013,9 @@ class EchoSoundEngine {
       window.clearTimeout(tid);
     }
     this.openingTimers = [];
+    if (fastSkip) {
+      this.stopSpeech();
+    }
 
     const ctx = this.ctx;
     if (!ctx) return;
@@ -1024,41 +1054,70 @@ class EchoSoundEngine {
   }
 
   /**
-   * Synchronized real foley accents for each opening cinema beat:
-   * - beat 0 (0.0s): distant wet-road car passing softly across the rainy boulevard
-   * - beat 1 (3.5s): two crisp real concrete-pavement white-cane taps as the 4mm tactile caption enters
-   * - beat 2 (6.8s): smooth silk tail fade of piano while rain settles softly onto the homepage
+   * Synchronized real foley accents & studio neural narration for each opening cinema beat:
+   * - beat 0: `intro-1.mp3` (8.40s) + distant wet-road car passing softly across the rainy boulevard
+   * - beat 1: `intro-2.mp3` (11.77s) + two crisp real concrete-pavement white-cane taps as the 4mm tactile caption enters
+   * - beat 2: smooth silk tail fade of piano while rain settles softly onto the homepage
    */
   public playOpeningCinemaBeat(beat: 0 | 1 | 2): void {
-    if (!this.getReadyContext()) return;
-
     if (beat === 0) {
-      const tid = window.setTimeout(() => {
+      const voiceTid = window.setTimeout(() => {
         if (this.openingWanted && !this.openingSettledToTitle) {
+          this.playVoiceClip('intro-1', 0.96);
+        }
+      }, 260);
+      const carTid = window.setTimeout(() => {
+        if (this.openingWanted && !this.openingSettledToTitle && this.getReadyContext()) {
           this.playSample('car-pass-wet', {
-            gain: 0.34,
+            gain: 0.22,
             pan: 0.42,
-            lowpassHz: 2200,
+            lowpassHz: 1950,
             offsetSec: 0.3,
             durationSec: 1.9,
             fadeOutSec: 0.55,
           });
         }
-      }, 950);
-      this.openingTimers.push(tid);
+      }, 4200);
+      this.openingTimers.push(voiceTid, carTid);
     } else if (beat === 1) {
-      // Real white-cane taps on stone right as "4 毫米高的盲道凸棱与盲杖回声" appears!
+      // Real white-cane taps on stone right as "4 毫米高的盲道凸棱与盲杖回声" appears, paired with `intro-2.mp3`!
       const t1 = window.setTimeout(() => {
-        if (this.openingWanted && !this.openingSettledToTitle) this.playCaneTap('tactile-line', true);
-      }, 850);
+        if (this.openingWanted && !this.openingSettledToTitle) {
+          this.playVoiceClip('intro-2', 0.96);
+        }
+      }, 240);
       const t2 = window.setTimeout(() => {
-        if (this.openingWanted && !this.openingSettledToTitle) this.playCaneTap('tactile-dot', true);
-      }, 1580);
-      this.openingTimers.push(t1, t2);
+        if (this.openingWanted && !this.openingSettledToTitle && this.getReadyContext()) {
+          this.playSample('cane-tap-1', { gain: 0.28, rate: 1.04, lowpassHz: 3800 });
+        }
+      }, 1500);
+      const t3 = window.setTimeout(() => {
+        if (this.openingWanted && !this.openingSettledToTitle && this.getReadyContext()) {
+          this.playSample('cane-tap-2', { gain: 0.26, rate: 1.12, lowpassHz: 4200 });
+        }
+      }, 2150);
+      this.openingTimers.push(t1, t2, t3);
     } else {
       // Natural film ending: zero abrupt cut — piano melts over ~2.6s while gentle rain stays alive on Title!
       this.settleOpeningToTitleRain(false);
     }
+  }
+
+  /** Metallic kickstand/wheel clack + warm relief chime when player lifts the 08:42 shared bike back into the white bay */
+  public playBikeLiftComplete(): void {
+    this.playSample('bike-clatter', {
+      gain: 0.42,
+      rate: 1.08,
+      lowpassHz: 3200,
+      durationSec: 0.48,
+      fadeOutSec: 0.16,
+    });
+    this.playSample('shop-chime', {
+      gain: 0.32,
+      rate: 1.12,
+      delaySec: 0.22,
+      lowpassHz: 2600,
+    });
   }
 
   public stopOpeningCinemaBed(): void {
